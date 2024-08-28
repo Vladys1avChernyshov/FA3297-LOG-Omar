@@ -1,0 +1,1 @@
+todo_template: Kurze Projektbeschreibung, idealerweise mit Bild vom Anlagenlayout.
