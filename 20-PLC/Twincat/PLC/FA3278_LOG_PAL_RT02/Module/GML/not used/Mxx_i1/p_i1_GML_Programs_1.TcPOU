@@ -1,0 +1,55 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.12">
+  <POU Name="p_i1_GML_Programs_1" Id="{a2eb7b21-847d-4e2d-a4aa-426938afe02b}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_i1_GML_Programs_1
+VAR
+	l_udi_occ :UDINT;
+	l_b_fisc :BOOL := TRUE;
+	
+	l_b_ERR_ActionStep_setJump			:BOOL; //corresponds to the error number Blum "31099"
+	l_b_PErr_unknownObject				:BOOL; //corresponds to the error number Blum "31100"
+	l_b_PErr_ToManyLoops					:BOOL; //corresponds to the error number Blum "31101"
+	l_b_INF_StepDeactivated				:BOOL; //corresponds to the error number Blum "31103"
+	l_b_PErr_Tokencollision				:BOOL; //corresponds to the error number Blum "31102"
+	l_b_PErr_ToManyObjects				:BOOL; //corresponds to the error number Blum "31104"
+	l_b_PErr_SSW_unknown_error			:BOOL; //corresponds to the error number Blum "31105"
+	l_b_INF_StepBreaked					:BOOL; //corresponds to the error number Blum "31109"
+	l_b_INF_TokenStop_Active				:BOOL; //corresponds to the error number Blum "31140"
+	l_b_INF_ChanWoSfWoAuto_Manipulated	:BOOL; //corresponds to the error number Blum "31107"
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+
+(*
+==============================
+= FIRST SCAN OR ONLINECHANGE =
+==============================
+*)
+IF l_b_fisc OR (_AppInfo.OnlineChangeCnt <> l_udi_occ) THEN
+	l_udi_occ := _AppInfo.OnlineChangeCnt;
+	l_b_fisc := FALSE;
+	p_i3_Gml_handling_fiscOrOc();
+END_IF
+
+
+
+(*
+============
+= HANDLING =
+============
+*)
+IF _modulInternal[_i_currModuleNumbTaskA].EnableHandling THEN
+	IF NOT(p_i3_handling.o_b_callGmlDrawingInEC) THEN	(* V2.06 *)
+		p_i3_handling();
+	END_IF
+END_IF
+p_i3_handling.a_CyclicFunctionCalls();]]></ST>
+    </Implementation>
+    <LineIds Name="p_i1_GML_Programs_1">
+      <LineId Id="3" Count="24" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

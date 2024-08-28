@@ -1,0 +1,230 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_adsGetHandleForVariableName" Id="{b42a5da0-e2df-45e4-9232-3c360427ad0f}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_adsGetHandleForVariableName
+(*
+short description :  ADS Get handle for variable name
+versionNo. 			:  2.00
+adaptationNo. 		:  1.00 <= for version control of system-dependent adjustments 
+date					:  2012-04-01
+programmer 			:  Mario Greisdorfer <grem>
+TwinCAT support	:  TC2 / TC3
+
+(c) Julius Blum GmbH, 2012
+
+changes to version 		: 1.00 	on <2018-08-20> by <grem>: - TwinCAT3 / 64Bit
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein holt sich ein ADS Handle für einen Variable mit dessen Namen.
+	Über dieses Handle können dann per "fb_adsWriteDataForHandle" oder "fb_adsReadDataForHandle" bzw. direkt
+	mit ADS Read / Write auf die Variable geschrieben werden.
+	Es muss dabei darauf geachtet werden, dass das Handle nach gebrauch auch wieder geschlossen wird, damit es nicht
+	zu einem Handle stall kommen kann.
+
+Anwendung:
+----------
+	Baustein parametrieren, "i_b_execute" auf TRUE setzen und zyklisch aufrufen. Die Kommandoausführung
+	läuft, sobald der Ausgang "o_b_busy" auf TRUE gesetzt wurde. Sobald der Ausgang "o_b_busy" wieder FALSE wird,
+	ist die Kommandoausführung abgeschlossen.
+	Sollte während der Kommandoausführung der Ausgang "o_b_error" TRUE werden ist ein Fehler aufgetreten.
+	Beide Zustände müssen mit einer negativen Flanke (FALSE) an "i_b_execute" terminiert werden.
+
+*)
+
+VAR_INPUT
+
+	i_netIdOfTargetMachine							:T_AmsNetId;											(* NetId des Zielrechners *)
+	i_portOfTargetRuntime							:T_AmsPort;												(* Port des Zielrechners *)
+	i_str_variableName								:STRING(lc_udi_maximumLenghtOfVariableName);	(* Name der Variable *)
+	i_t_timeOut											:TIME := lc_t_defaultAdsTimeout;					(* Timeout für ADS Funktion *)
+
+	i_b_execute											:BOOL;	(* Kommando ausführen *)
+
+END_VAR
+
+VAR_OUTPUT
+
+	o_b_busy												:BOOL;	(* Kommando ausführung läuft *)
+	o_dw_adsHandle										:DWORD;	(* ADS Handle der Variable *)
+	o_b_error											:BOOL;	(* Fehler *)
+	o_udi_adsErrorId									:UDINT;	(* ADS ErrorId *)
+
+END_VAR
+
+VAR
+
+	l_i_stepCounterMainSequence					:(	sc_waitForExecute								:= 0,		(* Schrittzähler Schrittkette *)
+																sc_getHandleForVariableName				,
+																sc_waitUntilHandleHasBeenRetrieved		,
+																sc_terminateGetHandleForVariableName	,
+																sc_operationCompletedSuccessfully		,
+																sc_error											:= 100
+															) := 0;
+
+	l_usi_iterationCounter							:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycle										:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+
+	l_fb_adsReadWrite									:ADSRDWRT;	(* Baustein ADS read/write *)
+
+END_VAR
+
+VAR CONSTANT
+
+	lc_usi_maximumNumberOfIterations				:USINT := USINT#50;					(* Maximale Anzahl von Iterationen der Schrittkette *)
+	lc_udi_maximumLenghtOfVariableName			:UDINT := MAX_STRING_LENGTH;		(* Maximale Länge des Variablennamens *)
+	lc_udi_adsIndexGroupHandleByVariableName	:UDINT := ADSIGRP_SYM_HNDBYNAME;	(* Index goup Handle für Variablennamen *)
+	lc_t_defaultAdsTimeout							:TIME  := DEFAULT_ADS_TIMEOUT;	(* Standard ADS Timeout *)
+
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_usi_iterationCounter := 0 TO lc_usi_maximumNumberOfIterations DO l_b_loopCycle := FALSE;
+
+	CASE l_i_stepCounterMainSequence OF
+
+
+		sc_waitForExecute:
+		(* Warte auf Kommando ausführen (execute) *)
+
+			IF i_b_execute THEN
+				o_b_busy := TRUE;
+				a_prepareForNewHandle();
+				a_nextStepMainSequence();
+			END_IF
+
+
+
+		sc_getHandleForVariableName:
+		(* Handle für Variablennamen holen *)
+
+			l_fb_adsReadWrite(
+				NETID		:= i_netIdOfTargetMachine,
+				PORT		:= i_portOfTargetRuntime,
+				IDXGRP	:= lc_udi_adsIndexGroupHandleByVariableName,
+				IDXOFFS	:= UDINT#0,
+				WRITELEN	:= INT_TO_UDINT(LEN(i_str_variableName)),
+				READLEN	:= SIZEOF(o_dw_adsHandle),
+				SRCADDR	:= ADR(i_str_variableName),
+				DESTADDR	:= ADR(o_dw_adsHandle),
+				WRTRD		:= TRUE,
+				TMOUT		:= i_t_timeout);
+
+			IF l_fb_adsReadWrite.ERR THEN
+				o_udi_adsErrorId 					:= l_fb_adsReadWrite.ERRID;
+				l_i_stepCounterMainSequence 	:= sc_error;
+				a_loopCycle();
+			ELSIF l_fb_adsReadWrite.BUSY THEN
+				a_nextStepMainSequence();
+				a_deleteLoopCycle();
+			END_IF
+
+
+
+		sc_waitUntilHandleHasBeenRetrieved:
+		(* Warten bis Handle für Variablennamen geholt wurde *)
+
+			l_fb_adsReadWrite(
+				SRCADDR	:= ADR(i_str_variableName),
+				DESTADDR	:= ADR(o_dw_adsHandle));
+
+			IF l_fb_adsReadWrite.ERR THEN
+				o_udi_adsErrorId 					:= l_fb_adsReadWrite.ERRID;
+				l_i_stepCounterMainSequence 	:= sc_error;
+				a_loopCycle();
+			ELSIF NOT l_fb_adsReadWrite.BUSY THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+
+		sc_terminateGetHandleForVariableName:
+		(* ADS Baustein terminieren *)
+
+			l_fb_adsReadWrite(WRTRD	:= FALSE);
+			a_nextStepMainSequence();
+
+
+
+		sc_operationCompletedSuccessfully:
+		(* Kommando erfolgreich ausgeführt *)
+
+			o_b_busy := FALSE;
+
+			IF NOT i_b_execute THEN
+				l_i_stepCounterMainSequence := sc_waitForExecute;
+			END_IF
+
+
+
+		sc_error:
+		(* Fehler bei Kommandoausführung (Quittieren mit negativer Flanke "i_b_execute") *)
+
+			o_b_error := TRUE;
+			o_b_busy	:= FALSE;
+
+			IF NOT i_b_execute THEN
+				l_fb_adsReadWrite(WRTRD	:= FALSE);
+				l_i_stepCounterMainSequence := sc_waitForExecute;
+				a_prepareForNewHandle();
+			END_IF
+
+
+	END_CASE
+
+	IF NOT l_b_loopCycle THEN
+		EXIT;
+	END_IF
+
+END_FOR]]></ST>
+    </Implementation>
+    <Action Name="a_deleteLoopCycle" Id="{1f4b6483-2798-4d30-850d-4621e9777e6f}">
+      <Implementation>
+        <ST><![CDATA[(* Anforderung nächsten Schritt im gleichen Zyklus aufrufen löschen *)
+
+l_b_loopCycle := FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_loopCycle" Id="{4b2e253c-6035-43c1-a456-31fd4ac578a6}">
+      <Implementation>
+        <ST><![CDATA[(* Anforderung nächsten Schritt im gleichen Zyklus aufrufen *)
+
+l_b_loopCycle := TRUE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_nextStepMainSequence" Id="{ce718166-4376-43f9-8dff-b30479cfdc95}">
+      <Implementation>
+        <ST><![CDATA[(* Gehe zu nächstem Schritt Hauptschrittkette *)
+
+l_i_stepCounterMainSequence := l_i_stepCounterMainSequence + INT#1;
+a_loopCycle();]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_prepareForNewHandle" Id="{c04ea387-0e96-4577-bb9b-42709dd6e447}">
+      <Implementation>
+        <ST><![CDATA[(* Auf neues Handle vorbereiten *)
+
+o_dw_adsHandle		:= DWORD#0;
+o_b_error 			:= FALSE;
+o_udi_adsErrorId	:= UDINT#0;]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="fb_adsGetHandleForVariableName">
+      <LineId Id="77" Count="97" />
+    </LineIds>
+    <LineIds Name="fb_adsGetHandleForVariableName.a_deleteLoopCycle">
+      <LineId Id="0" Count="2" />
+    </LineIds>
+    <LineIds Name="fb_adsGetHandleForVariableName.a_loopCycle">
+      <LineId Id="0" Count="2" />
+    </LineIds>
+    <LineIds Name="fb_adsGetHandleForVariableName.a_nextStepMainSequence">
+      <LineId Id="0" Count="3" />
+    </LineIds>
+    <LineIds Name="fb_adsGetHandleForVariableName.a_prepareForNewHandle">
+      <LineId Id="0" Count="4" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,83 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '' *)
+(* @SYMFILEFLAGS := '2048' *)
+PROGRAM p_example_BPS_send_supportroller
+VAR
+
+	l_fb_sendSupportRoller								:fb_BpsSupportRoller;
+	l_ui_occ													:UINT:= 65530;															(* OnlineChangeCounter *)
+
+
+	l_i_i														:INT;
+	l_MachineParameter								   :tMachineParameter_iX;												(* Vergleichsstruktur MachineParameter *)
+END_VAR
+(* @END_DECLARATION := '0' *)
+	(* Zuordnung Daten *)
+	IF systeminfo.onlineChangeCount <> l_ui_occ OR
+	MEMCMP(ADR(l_MachineParameter), ADR(p_machineparameter_iX), SIZEOF(l_MachineParameter)) <> 0 THEN
+
+		l_MachineParameter:= p_machineparameter_iX;
+		l_ui_occ:= systeminfo.onlineChangeCount;
+
+		l_fb_sendEnergyConsumption.i_str_IpAdrRemoteHost:= c_str_IPv4_ZP;												(* IPv4 Adresse wo BPS Dienst installiert *)
+		l_fb_sendSupportRoller.i_pt_data:= ADR(p_SupportRoller);
+		l_fb_sendSupportRoller.i_ptstr_orderProcessNumber:= ADR(_OrderInfo.str_OrderProcessNumber);			(* Auftragsnummer von Ausgabemodul *)
+
+		FOR l_i_i:= 1 TO c_i_SupportRoller DO
+			p_SupportRoller[l_i_i].b_active := FALSE;
+			CASE l_i_i OF
+				1..6:
+					p_SupportRoller[l_i_i].str_side:= 'L';
+					p_SupportRoller[l_i_i].str_position:= 'innen';
+				7..12:
+					p_SupportRoller[l_i_i].str_side:= 'L';
+					p_SupportRoller[l_i_i].str_position:= 'außen';
+				13..18:
+					p_SupportRoller[l_i_i].str_side:= 'R';
+					p_SupportRoller[l_i_i].str_position:= 'innen';
+				19..24:
+					p_SupportRoller[l_i_i].str_side:= 'R';
+					p_SupportRoller[l_i_i].str_position:= 'außen';
+			END_CASE
+
+			CASE l_i_i OF
+				1,7,13,19:
+					IF p_machineparameter_iX.FromZpointWithSave.selection1 <> 0 THEN
+						p_SupportRoller[l_i_i].b_active:= TRUE;
+					END_IF
+					p_SupportRoller[l_i_i].str_identification:= '01111111';
+				2,8,14,20:
+					IF p_machineparameter_iX.FromZpointWithSave.selection2 <> 0 THEN
+						p_SupportRoller[l_i_i].b_active:= TRUE;
+					END_IF
+					p_SupportRoller[l_i_i].str_identification:= '02222222';
+				3,9,15,21:
+					IF p_machineparameter_iX.FromZpointWithSave.selection3 <> 0 THEN
+						p_SupportRoller[l_i_i].b_active:= TRUE;
+					END_IF
+					p_SupportRoller[l_i_i].str_identification:= '03333333';
+				4,10,16,22:
+					IF p_machineparameter_iX.FromZpointWithSave.selection4 <> 0 THEN
+						p_SupportRoller[l_i_i].b_active:= TRUE;
+					END_IF
+					p_SupportRoller[l_i_i].str_identification:= '04444444';
+				5,11,17,23:
+					IF p_machineparameter_iX.FromZpointWithSave.selection5 <> 0 THEN
+						p_SupportRoller[l_i_i].b_active:= TRUE;
+					END_IF
+					p_SupportRoller[l_i_i].str_identification:= '05555555';
+				6,12,18,24:
+					IF p_machineparameter_iX.FromZpointWithSave.selection6 <> 0 THEN
+						p_SupportRoller[l_i_i].b_active:= TRUE;
+					END_IF
+					p_SupportRoller[l_i_i].str_identification:= '06666666';
+			END_CASE
+
+		END_FOR
+	END_IF
+
+	(* Rückmeldung Stützrollenverbrauch *)
+	l_fb_sendSupportRoller(
+		i_b_active:= NOT p_machineparameter_iX.FromZpoint.udi_PlcInfo2.0);
+END_PROGRAM

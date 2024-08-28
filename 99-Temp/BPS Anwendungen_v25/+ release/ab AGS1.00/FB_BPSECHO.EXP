@@ -1,0 +1,214 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/standard optional\/BypassProcessingService\/variant' *)
+(* @OBJECTFLAGS := '0, 8' *)
+(* @SYMFILEFLAGS := '2048' *)
+FUNCTION_BLOCK fb_BpsEcho
+(*
+short description	:	BPS Testumgebung
+versionNo.			:	1.04
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-10-01
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2011
+
+
+changes to version		:	1.03		on <2015-04-13> by <gap>:  - Pointer zyklisch beim send und receive übergeben
+changes to version		:	1.02 		on <2014-12-13> by <alt>: - l_fb_bps Parametrierung für BPS V1.30 angepasst.
+changes to version		:	1.00 		on <2014-08-18> by <gap>:  - c_udi_TcpIp_DataSize durch c_udi_BPS_DataSize ersetzt
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+
+functional description:
+	Aufbereitung der via BPS empfangenen Daten
+
+
+
+
+Benötigte Bausteine:
+	fb_BypassProcessingService 		(Version >= 1.00)
+
+BPS-BEFEHLE:
+
+Anfrage:
+z.B.
+GET_PZ_DOKID#AAAAAAAAAAAAA
+GET_ARTKTXT#AAAAAAAAAAAAA
+...
+
+A = Auftragskennung 
+
+
+
+Antwort:
+Nummer Feldinhalt
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+	i_str_key										:STRING(20);										(* BPS Schlüssel *)
+	i_str_data										:STRING(c_udi_BPS_DataSize);					(* Dateninhalt *)
+	i_b_start										:BOOL;												(* Abfragestart *)
+	i_i_errorOffset								:INT:= 941;											(* Offset zur internen Fehlernummer *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_b_valid										:BOOL;												(* gültige Daten vorhanden *)
+	o_str_data										:STRING(c_udi_BPS_DataSize);					(* Dateninhalt *)
+END_VAR
+
+
+VAR
+	l_fb_bps											:fb_BypassProcessingService;					(* BypassProcessingService *)
+	l_str_temp										:STRING(255);										(* Temporäredaten *)
+	l_str_dataSend									:STRING(c_udi_BPS_DataSize);					(* Sendedaten *)
+	l_str_dataReceive								:STRING(c_udi_BPS_DataSize);					(* Empfangsdaten *)
+	l_str_command									:STRING(255);										(* Kommando *)
+
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+
+	l_i_posDataDelimiter							:INT;													(* Position Trennzeichen *)
+	l_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+	l_str_errorText								:STRING(60);										(* Empfangsdatenfehler *)
+END_VAR
+
+
+
+(* @END_DECLARATION := '0' *)
+	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				l_fb_ton_wait(IN:= FALSE);
+				l_fb_bps.i_b_execute:= FALSE;
+				l_str_dataSend:= '';
+				l_str_dataReceive:= '';
+				l_str_command:= '';
+				l_str_temp:= '';
+				o_b_valid:= FALSE;
+				o_b_busy:= FALSE;
+				MEMSET(ADR(o_str_data), 0, SIZEOF(o_str_data));
+				l_i_sc:= 100;
+
+
+			100: (* Abfragestart oder Auftragsnummer geändert *)
+				IF i_str_orderProcessNumber <> '' AND i_str_key <> '' THEN
+					IF i_str_orderProcessNumber <> l_str_orderProcessNumber THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					ELSIF i_b_start THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					END_IF
+				END_IF
+
+			110: (* Konfiguration Kommunikation *)
+				l_fb_bps(
+					i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer,
+					i_ptstr_command:= ADR(l_str_command),
+					i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+					i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				l_str_orderProcessNumber:= i_str_orderProcessNumber;
+				o_b_valid:= FALSE;
+				o_b_busy:= TRUE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 120;
+
+			120:(* Sendedaten zusammenstellen *)
+				l_str_command:= i_str_key;											(* Befehl Anforderung *)
+				l_str_dataSend:= l_str_orderProcessNumber;					(* Anforderungsdaten übertragen *)
+				MEMSET(ADR(l_str_dataSend), 0, SIZEOF(l_str_dataSend));
+				MEMCPY(ADR(l_str_dataSend), ADR(i_str_data), f_xLEN(ADR(i_str_data)));
+(*				l_str_dataSend:= i_str_data;										(* Daten *)	*)
+				l_b_repeat:= TRUE;
+				l_i_sc:= 130;
+
+	
+			130:(* Daten übertragen *)
+				l_fb_bps(i_b_execute:= TRUE,
+							i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_busy THEN
+					l_fb_bps.i_b_execute:= FALSE;
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Daten empfangen *)
+				l_fb_bps(i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_error THEN
+					MEMSET(ADR(o_str_data), 0, SIZEOF(o_str_data));
+					o_b_busy:= FALSE;
+					l_i_sc:= 160;
+				ELSIF NOT l_fb_bps.o_b_busy THEN
+					MEMSET(ADR(o_str_data), 0, SIZEOF(o_str_data));
+					l_b_repeat:= TRUE;
+					l_i_sc:= 150;
+				END_IF
+
+			150:(* Daten auswerten *)
+				IF f_xLEN(ADR(l_str_dataReceive)) > 0 THEN
+					MEMCPY(ADR(o_str_data), ADR(l_str_dataReceive), f_xLEN(ADR(l_str_dataReceive)));
+					o_b_valid:= TRUE;
+				ELSE
+					o_b_valid:= FALSE;
+				END_IF
+				o_b_busy:= FALSE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 160;
+
+			160: (* start zurückgenommen *)
+				IF NOT i_b_start THEN
+					l_b_repeat:= TRUE;
+					l_i_sc:= 100;
+				END_IF
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+
+
+ 	(* Fehleranzeige *)
+	a_errordisplay;
+END_FUNCTION_BLOCK
+ACTION	a_errordisplay:
+ (*a_errordisplay*)
+
+	IF l_str_errorText <> '' THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_errorOffset;
+		_fb_displayErrRepA.i_str_e_text1			:= SCONCAT(i_str_key, ':');
+		_fb_displayErrRepA.i_str_e_text1			:= SCONCAT(_fb_displayErrRepA.i_str_e_text1, l_str_errorText);
+		_fb_displayErrRepA.i_i_e_mode				:= report;
+		_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA;
+
+		IF _fb_displayErrRepA.o_b_tryToQuit THEN
+			l_str_errorText:= '';
+		END_IF
+	END_IF
+END_ACTION
+

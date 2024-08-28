@@ -1,0 +1,620 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/standard optional\/BypassProcessingService\/variant' *)
+(* @OBJECTFLAGS := '0, 8' *)
+(* @SYMFILEFLAGS := '2048' *)
+FUNCTION_BLOCK fb_BpsOrderdata
+(*
+short description	:	Datenanforderung via BPS für Auftragsdaten
+versionNo.			:	2.02
+adaptationNo. 		:	1.01 <= for version control of system-dependent adjustments 
+date					:	2016-03-07
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2016
+
+changes to version		:	2.01 		on <2018-07-18> by <gap>:  - a_extraktData bei der Rüstanweisung bei Str = 0 keine Aktion
+changes to version		:	2.00 		on <2018-07-18> by <gap>:  - lreal_pieceTime	in lr_pieceTime geändert
+changes to version		:	1.00 		on <2017-04-24> by <lest>: - a_extraktData angepasst, da sich die Struktur tBpsOrderData geändert hat																	 
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	1.00 		on <2017-12-15> by <fma> : - l_str_errorText vorher löschen
+
+
+
+functional description:
+	Aufbereitung der via BPS empfangenen Daten der Auftragsinformationen
+
+
+
+
+Benötigte Bausteine:
+	fb_BypassProcessingService 		(Version >= 1.00)
+
+BPS-BEFEHLE:
+
+Anfrage:
+GET_ORDERDATA#AK#AS
+
+AK = Auftragskennung 				(13stellig)
+AuftragsNr(6) Arbeitsfolge(4) AfoIndex(1) AfoGruppe(2)	
+z.B. 1234560021050
+
+AS= Auftragsstatus 				(2stellig)
+mögliche Auftragsstatus: z.B. 62 oder 64 oder 70
+z.B. 62
+
+Antwort:
+AK#AS#MA#BM#PN#PI#FN#ID#IC#KT#SP#CR#PP#VW#GU#AU#NA#NP#MF#PZ#RS#RP#RA
+
+
+AK = Auftragskennung					(13stellig)
+AS = Auftragsstatus					(2stellig)
+MA = Maschine (MC_2 BAZUWDAT)		(10stellig)
+BM = Betriebsmittel Nr.				(8stellig)
+PN = Prüfplan Nr.						(5stellig)
+PI = Prüfplanindex					(2stellig)
+FN = Fertigungsnummer				(6stellig)
+ID = Identnummer 						(8stellig)
+IC = IC-Identnummer 					(1stellig)
+KT = Kurztext	 						(25stellig)
+SP = SPS-Text	 						(20stellig)
+CR = Chargenrelevant 				(1stellig)
+PP = PP-Auftrag	 					(6stellig)
+VW = AFO-Vorwahl						(7stellig) 
+GU = Gutmenge							(7stellig)
+AU = Ausschuss							(7stellig)
+NA = nächste AFO						(4stellig)
+NP = nächster APZ						(7stellig)
+MF = Mengenfaktor						(5stellig)
+PZ = Prozesszeit						(10stellig)
+RS = Rüststatus						(2stellig)
+RP = Rüstparameter					(5stellig)
+RA = Rüstanweisung					(5stellig)
+
+
+
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_str_orderProcessNumber					:STRING(13);										(* Auftragsnummer komplett *)
+	i_str_orderStatus								:STRING(2);											(* Auftragsstatus 62 64 66 70 *)
+	i_b_start										:BOOL;												(* Abfragestart *)
+	i_i_errorOffset								:INT:= 941;											(* Offset zur internen Fehlernummer *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_data											:tBpsOrderdata;										(* Datenstruktur für Verpackungsinformationen *)
+END_VAR
+
+
+VAR
+	l_fb_bps											:fb_BypassProcessingService;					(* BypassProcessingService *)
+	l_str_temp										:STRING(255);										(* Temporäredaten *)
+	l_str_dataSend									:STRING(c_udi_BPS_DataSize);					(* Sendedaten *)
+	l_str_dataReceive								:STRING(c_udi_BPS_DataSize);					(* Empfangsdaten *)
+	l_str_command									:STRING(255);										(* Kommando *)
+
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+
+	l_i_size											:INT;													(* Größe empfangen *)
+	l_i_posDataDelimiter							:INT;													(* Position Trennzeichen *)
+	l_str_orderProcessNumber					:STRING(13);										(* Auftragsnummer *)
+	l_str_oderStatus								:STRING(2);											(* Auftragsstatus *)
+	l_str_errorText								:STRING(60);										(* Empfangsdatenfehler *)
+END_VAR
+
+
+
+(* @END_DECLARATION := '0' *)
+	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				l_fb_ton_wait(IN:= FALSE);
+				l_fb_bps.i_b_execute:= FALSE;
+				l_str_dataSend:= '';
+				l_str_dataReceive:= '';
+				l_str_command:= '';
+				l_str_temp:= '';
+				o_b_busy:= FALSE;
+				MEMSET(ADR(o_data), 0, SIZEOF(o_data));
+				l_i_sc:= 100;
+
+
+			100: (* Abfragestart oder Auftragsnummer geändert *)
+				IF i_str_orderProcessNumber <> '' OR i_str_orderStatus <> '' THEN
+					IF i_str_orderProcessNumber <> l_str_orderProcessNumber OR i_str_orderStatus <> l_str_oderStatus THEN
+						l_str_orderProcessNumber:= i_str_orderProcessNumber;
+						l_str_oderStatus:= i_str_orderStatus;
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					ELSIF i_b_start THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					END_IF
+				END_IF
+
+			110: (* Konfiguration Kommunikation *)
+				l_fb_bps(
+					i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer,
+					i_ptstr_command:= ADR(l_str_command),
+					i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+					i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive),
+					i_by_config				 := 2#00000010);
+
+				o_data.b_valid:= FALSE;
+				o_b_busy:= TRUE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 120;
+
+			120:(* Sendedaten zusammenstellen *)
+				l_str_command:= 'GET_ORDERDATA';									(* Befehl Auftragsinformationen *)
+				l_str_temp:= CONCAT(i_str_orderProcessNumber, '#');		(* Anforderungsdaten übertragen *)
+				l_str_temp:= CONCAT(l_str_temp, i_str_orderStatus);		(* Anforderungsdaten übertragen *)
+				l_str_dataSend:= l_str_temp;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 130;
+
+			130:(* Daten anfordern *)
+				l_fb_bps(i_b_execute:= TRUE,
+							i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_busy THEN
+					l_fb_bps.i_b_execute:= FALSE;
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Daten empfangen *)
+				l_fb_bps(i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+
+				IF l_fb_bps.o_b_error OR l_fb_bps.o_b_falseReceived THEN
+					MEMSET(ADR(o_data), 0, SIZEOF(o_data));
+					o_b_busy:= FALSE;
+					l_i_sc:= 160;
+				ELSIF NOT l_fb_bps.o_b_busy THEN
+					MEMSET(ADR(o_data), 0, SIZEOF(o_data));
+					l_b_repeat:= TRUE;
+					l_i_sc:= 150;
+				END_IF
+
+			150:(* Daten auswerten *)
+				IF f_xLEN(ADR(l_str_dataReceive)) <= 255 THEN
+					MEMCPY(ADR(l_str_temp), ADR(l_str_dataReceive), 255);
+					a_extraktData;
+				ELSE
+					l_str_errorText:= 'receivestring to long';
+				END_IF
+				o_b_busy:= FALSE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 160;
+
+			160: (* start zurückgenommen *)
+				IF NOT i_b_start THEN
+					l_b_repeat:= TRUE;
+					l_i_sc:= 100;
+				END_IF
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+
+
+ 	(* Fehleranzeige *)
+	a_errordisplay;
+END_FUNCTION_BLOCK
+ACTION	a_errordisplay:
+ (*a_errordisplay*)
+
+	IF l_str_errorText <> '' THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_errorOffset;
+		_fb_displayErrRepA.i_str_e_text1			:= SCONCAT('OrderData:', l_str_errorText);
+		_fb_displayErrRepA.i_i_e_mode				:= report;
+		_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA;
+
+		IF _fb_displayErrRepA.o_b_tryToQuit THEN
+			l_str_errorText:= '';
+			l_str_orderProcessNumber:='';
+		END_IF
+	END_IF
+END_ACTION
+
+ACTION	a_extraktData:
+	(*a_extraktData*)
+
+	l_str_errorText := '';
+
+	l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+	IF l_i_posDataDelimiter = 0 THEN
+		(* Datenstring nicht korrekt  - kein Trennzeichen gefunden *)
+		l_str_errorText:= 'data delimiter';
+
+	ELSE
+		o_data.b_valid:= TRUE;
+
+		(* Auftragskennung *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_orderNumber);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'AK';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_orderNumber:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'AK';
+		END_IF
+
+		(* Auftragsstatus *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_oderStatus);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'AS';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_oderStatus:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'AS';
+		END_IF
+
+		(* Maschine (MC_2 BAZUWDAT) *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_machine);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'MA';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_machine:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'MA';
+		END_IF
+
+		(* Betriebsmittel Nr. *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_machineID);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'BM';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_machineID:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'BM';
+		END_IF
+
+		(* Prüfplan Nr. *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_manufacturingSpecificationPlan);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'PN';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_manufacturingSpecificationPlan:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'PN';
+		END_IF
+
+		(* Prüfplanindex *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_manufacturingSpecificationPlanIndex);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'PI';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_manufacturingSpecificationPlanIndex:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'PI';
+		END_IF
+
+		(* Fertigungsnummer *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_bindingNumber);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'FN';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_bindingNumber:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'FN';
+		END_IF
+
+		(* Identnummer *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_itemNumber);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'ID';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_itemNumber:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'ID';
+		END_IF
+
+		(* IC-Identnummer *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_itemNumberCode);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'IC';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_itemNumberCode:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'IC';
+		END_IF
+
+		(* Kurztext *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_text);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'KT';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_text:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'KT';
+		END_IF
+
+		(* SPS-Text *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_plcText);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'SP';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_plcText:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'SP';
+		END_IF
+
+		(* Chargenrelevant *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_relevantBatch);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'CR';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_relevantBatch:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'CR';
+		END_IF
+
+		(* PP-Auftrag *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_pporder);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'PP';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_pporder:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'PP';
+		END_IF	
+
+		(* AFO-Vorwahl *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 10 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'VW';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.udi_orderQuanity:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'VW';
+		END_IF
+
+		(* Gutmenge *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 10 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'GU';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.udi_goodParts:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'GU';
+		END_IF
+
+		(* Ausschuss *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 10 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'AU';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.udi_rejectParts:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'AU';
+		END_IF
+
+		(* nächste AFO *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_nextOrderSequence);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'NA';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_nextOrderSequence:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'NA';
+		END_IF
+
+		(* nächster APZ *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_nextWorkcenter);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'NP';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_nextWorkcenter:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'NP';
+		END_IF
+
+		(* Mengenfaktor *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 5 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'ME';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.ui_volumeFactor:= STRING_TO_UINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'ME';
+		END_IF
+
+		(* Prozesszeit *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 22 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'PZ';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.lr_pieceTime:= STRING_TO_LREAL(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'PZ';
+		END_IF
+
+		(* Rüststatus *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_recipeStatus);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'RS';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_recipeStatus:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'RS';
+		END_IF
+
+		(* Rüstparameter *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_data.str_recipe);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'RP';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_recipe:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'RP';
+		END_IF
+
+		(* Rüstanweisung *)
+		l_i_size:= SIZEOF(o_data.str_setupInfo);
+		IF NOT o_data.b_valid THEN
+			;(* letzter Eintrag wird anders behandelt *)
+		ELSIF LEN(l_str_temp) = 0 THEN
+			;(* letzter Eintrag wird anders behandelt *)
+		ELSIF LEN(l_str_temp) > l_i_size THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'RA';
+		ELSE
+			o_data.str_setupInfo:= l_str_temp;
+			l_str_temp:= '';
+		END_IF
+
+	END_IF
+END_ACTION
+

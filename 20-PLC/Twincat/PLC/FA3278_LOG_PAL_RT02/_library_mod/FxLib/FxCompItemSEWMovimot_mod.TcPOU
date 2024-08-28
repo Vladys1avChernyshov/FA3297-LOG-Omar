@@ -1,0 +1,181 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompItemSEWMovimot_mod" Id="{1af65266-34ff-465d-b100-ab829055d9c0}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Ansteuerungsbaustein für SEW-Movimot-Antrieb
+==========================================================
+Unterstützung der Umschaltung auf die 2.Geschwindigkeit  (Standard: F1=schnell, F2=langsam).
+Über die Methodenzugriffe kann einfach und komfortabel ausgewählt werden, in welcher Geschwindigkeit 
+verfahren werden soll. Die Standardmethode (AutoFW,AutoBW) wählt dabei die schnelle Geschwindigkeit (F1) an.
+Im Handbetrieb wird immer erst mit F2 (langsam) gestartet.
+
+Meldungen:
+	- err1: Antriebsregler nicht bereit
+	- err2: Überwachung maximale Laufzeit
+	- wrn1: Handfunktion verriegelt
+
+Ansteuerung über Standard-Handfunktionstastenbelegung:
+	- Vorwärts Action 0: Toggle Vorwärts-Rückwärts
+	- Vorwärts Action 1: Vorwärts, solange Taste gedrückt 
+	- Vorwärts Action 2: Vorwärts dauerhaft aus
+	- Vorwärts Action 3: Vorwärts dauerhaft ein, nochmaliger Tastendruck wechselt die Geschwindigkeit
+	- Rückwärts Action 0: Toggle Vorwärts-Rückwärts
+	- Rückwärts Action 1: Rückwärts, solange Taste gedrückt
+	- Rückwärts Action 2: Rückwärts dauerhaft aus
+	- Rückwärts Action 3: Rückwärts dauerhaft ein, nochmaliger Tastendruck wechselt die Geschwindigkeit
+
+:V1_HG_190228:
+	- Grundentwicklung.
+	- Erweiterung um Möglichkeit zum Geschwindigkeitswechsel beim Handbetrieb.
+
+*(c) 2019 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompItemSEWMovimot_mod EXTENDS FxCompItemConveyor_V3_mod
+VAR_INPUT
+	bAutoF2: BOOL;					//Anwahl Geschwindigkeit F2 (wenn FALSE, dann F1) 
+END_VAR
+VAR_OUTPUT
+	oF2					: BOOL;		//Anwahl zweite Geschwindigkeit
+	oReset				: BOOL;		//Fehlerquittierung für Antriebsregler
+END_VAR
+
+VAR
+	TP_Reset: TP;
+	R_TRIG_HandMoveFW: R_TRIG;
+	R_TRIG_HandMoveBW: R_TRIG;
+	m_HandF2: BOOL;
+END_VAR
+
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[SUPER^.M_Execute(); //Aufruf Basisklasse
+SUPER^.A_HandAction();
+SUPER^.A_General();
+SUPER^.A_GeneralST();
+
+A_GeneralST();
+]]></ST>
+    </Implementation>
+    <Action Name="A_GeneralST" Id="{124bead9-4315-4eb2-9671-932ec59e0a4e}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Fehlerquittierung Movimot
+TP_Reset(IN:=m_ControlPar.SysInfo.MsgConfirm AND (NOT iDriveOK), PT:=T#200MS, Q=>, ET=> );
+oReset:=TP_Reset.Q;
+
+//----------------------------------------------------------
+//Geschwindigkeitsanwahl
+
+//Überwachung Umschalten im Bandbetrieb über Taste "dauerhaft ein"
+R_TRIG_HandMoveFW(CLK:=FxHandFuncSelFunc_V4_1.Action3 AND oFW, Q=> );
+R_TRIG_HandMoveBW(CLK:=FxHandFuncSelFunc_V4_2.Action3 AND obW, Q=> );
+
+//Überwachung doppelter Tastendruck im Handbetrieb
+IF (NOT oFW) AND (NOT oBW) THEN
+	m_HandF2:=TRUE; //Standard: F2 (langsam)
+END_IF
+IF m_ModeHandActive AND (R_TRIG_HandMoveFW.Q OR R_TRIG_HandMoveBw.Q) THEN
+	m_HandF2:=NOT m_HandF2; //Geschwindigkeit wechseln
+END_IF
+
+oF2:=TRUE; //Standard: F2 (langsam)
+IF m_ModeHandActive THEN
+	oF2:=m_HandF2;
+END_IF
+IF m_ModeAutoActive THEN
+	oF2:=bAutoF2;
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_AutoBW" Id="{999e3911-dc92-479a-9139-f69c25ce5289}">
+      <Declaration><![CDATA[METHOD M_AutoBW : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt den Eingang AutoBW, Geschwindigkeit F1
+
+AutoFW 	:= FALSE;
+AutoBW 	:= TRUE;
+bAutoF2 := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_AutoBW_F2" Id="{6551fb0b-64d9-4cf7-bb25-aa1b346be35e}">
+      <Declaration><![CDATA[METHOD M_AutoBW_F2 : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt den Eingang AutoBW, Geschwindigkeit F2
+
+AutoFW 	:= FALSE;
+AutoBW 	:= TRUE;
+bAutoF2 := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_AutoFW" Id="{43e98196-133d-4682-9eea-770947d2afb0}">
+      <Declaration><![CDATA[METHOD M_AutoFW : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt den Eingang AutoFW, Geschwindigkeit F1
+
+AutoFW 	:= TRUE;
+AutoBW 	:= FALSE;
+bAutoF2 := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_AutoFW_F2" Id="{5955b450-0eca-464a-8409-941f6fe1cc1a}">
+      <Declaration><![CDATA[METHOD M_AutoFW_F2 : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt den Eingang AutoFW, Geschwindigkeit F2
+
+AutoFW 	:= TRUE;
+AutoBW 	:= FALSE;
+bAutoF2 := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{41cd64a3-5e34-4ea3-81b3-2b2cd0bfe328}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SUPER^.M_Init();
+//keine Anpassungen der Meldungsanzahl]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxCompItemSEWMovimot_mod">
+      <LineId Id="3" Count="5" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimot_mod.A_GeneralST">
+      <LineId Id="2" Count="25" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimot_mod.M_AutoBW">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimot_mod.M_AutoBW_F2">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimot_mod.M_AutoFW">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimot_mod.M_AutoFW_F2">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimot_mod.M_Init">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

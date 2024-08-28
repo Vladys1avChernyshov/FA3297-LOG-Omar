@@ -1,0 +1,312 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/standard optional\/BypassProcessingService\/variant' *)
+(* @OBJECTFLAGS := '0, 8' *)
+(* @SYMFILEFLAGS := '2048' *)
+FUNCTION_BLOCK fb_BpsGetLabelQuery
+(*
+short description	:	Datenanforderung via BPS für Etikettenabfrage
+versionNo.			:	1.
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2020-09-18
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2020
+
+															 
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+
+functional description:
+	Aufbereitung der via BPS empfangenen Daten 
+	Etikettenabfrage - Abfrage von Druckintervallen und Anzahl 
+
+
+
+
+Benötigte Bausteine:
+	fb_BypassProcessingService 		(Version >= 1.00)
+
+BPS-BEFEHLE:
+
+Anfrage:
+GET_LABEL_DATA#AK#ID
+
+	AK = Auftragskennung 						(13stellig)
+	ID	= Drucker-ID								(5stellig)
+
+
+Antwort:
+GET_LABEL_DATA#TRUE#DR#AIP#AIG#AEP
+
+	DR 	Drucker aktiv							(5stellig)
+	AIP	Anforderungsintervall Palette		(10stellig)
+	AIG	Anforderungsintervall Gebinde		(10stellig)
+	AEP	Anzahl Etiketten						(10stellig)
+
+
+
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_str_orderProcessNumber					:STRING(13);										(* Auftragsnummer komplett *)
+	i_str_printerID								:STRING(5);											(* Drucker ID *)
+	i_b_start										:BOOL;												(* Abfragestart *)
+	i_i_errorOffset								:INT:= 941;											(* Offset zur internen Fehlernummer *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_b_valid										:BOOL;												(* gültige Daten vorhanden *)
+	o_b_printer_activ								:BOOL;												(* Drucker aktiv *)
+	o_udi_requestIntervalPalette				:UDINT;												(* Anforderungsintervall Palette *)
+	o_udi_requestIntervalPackage				:UDINT;												(* Anforderungsintervall Gebinde *)
+	o_udi_numberOfLabels							:UDINT;												(* Anzahl Etiketten *)
+END_VAR
+
+
+VAR
+	l_fb_bps											:fb_BypassProcessingService;					(* BypassProcessingService *)
+	l_str_temp										:STRING(255);										(* Temporäredaten *)
+	l_str_dataSend									:STRING(c_udi_BPS_DataSize);					(* Sendedaten *)
+	l_str_dataReceive								:STRING(c_udi_BPS_DataSize);					(* Empfangsdaten *)
+	l_str_command									:STRING(255);										(* Kommando *)
+
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+
+	l_i_posDataDelimiter							:INT;													(* Position Trennzeichen *)
+	l_str_orderProcessNumber					:STRING(13);										(* Auftragsnummer *)
+	l_str_printerID								:STRING(2);											(* Printer ID *)
+	l_str_errorText								:STRING(60);										(* Empfangsdatenfehler *)
+END_VAR
+
+
+
+(* @END_DECLARATION := '0' *)
+	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				l_fb_ton_wait(IN:= FALSE);
+				l_fb_bps.i_b_execute:= FALSE;
+				l_str_dataSend:= '';
+				l_str_dataReceive:= '';
+				l_str_command:= '';
+				l_str_temp:= '';
+				o_b_busy:= FALSE;
+				o_b_valid:= FALSE;
+				o_b_printer_activ:= FALSE;
+				o_udi_requestIntervalPalette:= 0;
+				o_udi_requestIntervalPackage:= 0;
+				o_udi_numberOfLabels:= 0;
+				l_i_sc:= 100;
+
+
+			100: (* Abfragestart oder Auftragsnummer/PrinterID geändert *)
+				IF i_str_orderProcessNumber <> '' OR i_str_printerID <> '' THEN
+					IF i_str_orderProcessNumber <> l_str_orderProcessNumber OR i_str_printerID <> l_str_printerID THEN
+						l_str_orderProcessNumber:= i_str_orderProcessNumber;
+						l_str_printerID:= i_str_printerID;
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					ELSIF i_b_start THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					END_IF
+				END_IF
+
+			110: (* Konfiguration Kommunikation *)
+				l_fb_bps(
+					i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer,
+					i_ptstr_command:= ADR(l_str_command),
+					i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+					i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive),
+					i_by_config				 := 2#00000010);
+
+				o_b_valid:= FALSE;
+				o_b_busy:= TRUE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 120;
+
+			120:(* Sendedaten zusammenstellen *)
+				l_str_command:= 'GET_LABEL_QUERY';								(* Befehl Etikettenabfrage *)
+				l_str_temp:= CONCAT(i_str_orderProcessNumber, '#');		(* Trennzeichen *)
+				l_str_temp:= CONCAT(l_str_temp, i_str_printerID);			(* Printer ID *)
+				l_str_dataSend:= l_str_temp;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 130;
+
+			130:(* Daten anfordern *)
+				l_fb_bps(i_b_execute:= TRUE,
+							i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_busy THEN
+					l_fb_bps.i_b_execute:= FALSE;
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Daten empfangen *)
+				l_fb_bps(i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+
+				IF l_fb_bps.o_b_error OR l_fb_bps.o_b_falseReceived THEN
+					o_b_printer_activ:= FALSE;
+					o_udi_requestIntervalPalette:= 0;
+					o_udi_requestIntervalPackage:= 0;
+					o_udi_numberOfLabels:= 0;
+					o_b_busy:= FALSE;
+					l_i_sc:= 160;
+				ELSIF NOT l_fb_bps.o_b_busy THEN
+					o_b_printer_activ:= FALSE;
+					o_udi_requestIntervalPalette:= 0;
+					o_udi_requestIntervalPackage:= 0;
+					o_udi_numberOfLabels:= 0;
+					l_b_repeat:= TRUE;
+					l_i_sc:= 150;
+				END_IF
+
+			150:(* Daten auswerten *)
+				IF f_xLEN(ADR(l_str_dataReceive)) <= 255 THEN
+					MEMCPY(ADR(l_str_temp), ADR(l_str_dataReceive), 255);
+					a_extraktData;
+				ELSE
+					l_str_errorText:= 'receivestring to long';
+				END_IF
+				o_b_busy:= FALSE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 160;
+
+			160: (* start zurückgenommen *)
+				IF NOT i_b_start THEN
+					l_b_repeat:= TRUE;
+					l_i_sc:= 100;
+				END_IF
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+
+
+ 	(* Fehleranzeige *)
+	a_errordisplay;
+END_FUNCTION_BLOCK
+ACTION	a_errordisplay:
+ (*a_errordisplay*)
+
+	IF l_str_errorText <> '' THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_errorOffset;
+		_fb_displayErrRepA.i_str_e_text1			:= SCONCAT('OrderData:', l_str_errorText);
+		_fb_displayErrRepA.i_i_e_mode				:= report;
+		_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA;
+
+		IF _fb_displayErrRepA.o_b_tryToQuit THEN
+			l_str_errorText:= '';
+			l_str_orderProcessNumber:='';
+		END_IF
+	END_IF
+END_ACTION
+
+ACTION	a_extraktData:
+	(*a_extraktData*)
+
+	l_str_errorText := '';
+
+	l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+	IF l_i_posDataDelimiter = 0 THEN
+		(* Datenstring nicht korrekt  - kein Trennzeichen gefunden *)
+		l_str_errorText:= 'data delimiter';
+
+	ELSE
+		o_b_valid:= TRUE;
+		o_b_printer_activ:= FALSE;
+		o_udi_requestIntervalPalette:= 0;
+		o_udi_requestIntervalPackage:= 0;
+		o_udi_numberOfLabels:= 0;
+
+
+		(* Drucker aktiv *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 5 + 1 THEN
+			o_b_valid:= FALSE;
+			l_str_errorText:= 'DR';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_b_printer_activ:= STRING_TO_BOOL(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_b_valid:= FALSE;
+			l_str_errorText:= 'DR';
+		END_IF
+
+		IF o_b_printer_activ THEN
+			(* Anforderungsintervall Palette *)
+			l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+			IF l_i_posDataDelimiter > 10 + 1 THEN
+				o_b_valid:= FALSE;
+				l_str_errorText:= 'AIP';
+			ELSIF l_i_posDataDelimiter = 1 THEN
+				l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+			ELSIF l_i_posDataDelimiter > 1 THEN
+				o_udi_requestIntervalPalette:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+				l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+			ELSE
+				o_b_valid:= FALSE;
+				l_str_errorText:= 'AIP';
+			END_IF
+	
+			(* Anforderungsintervall Gebinde *)
+			l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+			IF l_i_posDataDelimiter > 10 + 1 THEN
+				o_b_valid:= FALSE;
+				l_str_errorText:= 'AIG';
+			ELSIF l_i_posDataDelimiter = 1 THEN
+				l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+			ELSIF l_i_posDataDelimiter > 1 THEN
+				o_udi_requestIntervalPackage:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+				l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+			ELSE
+				o_b_valid:= FALSE;
+				l_str_errorText:= 'AIG';
+			END_IF
+	
+			(* Anzahl Etiketten *)
+			IF NOT o_b_valid THEN
+				;(* letzter Eintrag wird anders behandelt *)
+			ELSIF LEN(l_str_temp) = 0 THEN
+				;(* letzter Eintrag wird anders behandelt *)
+			ELSIF LEN(l_str_temp) > 10 THEN
+				o_b_valid:= FALSE;
+				l_str_errorText:= 'AEP';
+			ELSE
+				o_udi_numberOfLabels:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+				l_str_temp:= '';
+			END_IF
+		END_IF
+
+	END_IF
+END_ACTION
+

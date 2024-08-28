@@ -1,0 +1,262 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/standard optional\/BypassProcessingService\/variant' *)
+(* @OBJECTFLAGS := '0, 8' *)
+(* @SYMFILEFLAGS := '2048' *)
+(* @OBJECTFLAGS := '0, 8' *)
+FUNCTION_BLOCK fb_BpsGetLeInfo
+(*
+short description	:	LE (LadeEinheit) Inhalt abfragen
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2018-07-15
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2018
+
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+
+functional description:
+	Inhalte der LE abfragen --> Identnummer und Anzahl
+
+
+
+Benötigte Bausteine:
+	fb_BypassProcessingService 		(Version >= 1.00)
+
+BPS-BEFEHLE:
+
+Anfrage:
+GET_LE_INFO#LE
+
+LE = Ladeeinheit 					(6stellig)
+z.B. A23G45
+
+
+Antwort:
+ID#AZ
+
+ID= Identnummer 					(8stellig)
+z.B. 87654321
+AZ= Anzahl	 						(8stellig)
+z.B. 12345678
+
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_str_LE											:STRING(6);											(* LE Nummer *)
+	i_b_start										:BOOL;												(* Abfragestart *)
+	i_i_errorOffset								:INT:= 941;											(* Offset zur internen Fehlernummer *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_b_valid										:BOOL;												(* gültige Daten vorhanden *)
+	o_str_itemNumber								:STRING(8);											(* Identnummer *)
+	o_udi_quantity									:UDINT;												(* Anzahl Teile für LE *)
+END_VAR
+
+
+VAR
+	l_fb_bps											:fb_BypassProcessingService;					(* BypassProcessingService *)
+	l_str_temp										:STRING(255);										(* Temporäredaten *)
+	l_str_dataSend									:STRING(c_udi_BPS_DataSize);					(* Sendedaten *)
+	l_str_dataReceive								:STRING(c_udi_BPS_DataSize);					(* Empfangsdaten *)
+	l_str_command									:STRING(255);										(* Kommando *)
+
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+
+	l_i_size											:INT;													(* Größe empfangen *)
+	l_i_posDataDelimiter							:INT;													(* Position Trennzeichen *)
+	l_str_errorText								:STRING(60);										(* Empfangsdatenfehler *)
+END_VAR
+
+
+
+(* @END_DECLARATION := '0' *)
+	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				l_fb_ton_wait(IN:= FALSE);
+				l_fb_bps.i_b_execute:= FALSE;
+				l_str_dataSend:= '';
+				l_str_dataReceive:= '';
+				l_str_command:= '';
+				l_str_temp:= '';
+				o_b_valid:= FALSE;
+				o_b_busy:= FALSE;
+				l_i_sc:= 100;
+
+
+			100: (* Abfragestart *)
+				IF i_str_LE <> '' THEN
+					IF i_b_start THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					END_IF
+				END_IF
+
+			110: (* Konfiguration Kommunikation *)
+				l_fb_bps(
+					i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer,
+					i_ptstr_command:= ADR(l_str_command),
+					i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+					i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				o_b_valid:= FALSE;
+				o_b_busy:= TRUE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 120;
+
+			120:(* Sendedaten zusammenstellen *)
+				l_str_command:= 'GET_LE_INFO';															(* Befehl Inhalte der LE abfragen *)
+				l_str_dataSend:= i_str_LE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 130;
+
+
+			130:(* Daten anfordern *)
+				l_fb_bps(i_b_execute:= TRUE,
+					i_ptstr_command:= ADR(l_str_command),
+					i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+					i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_busy THEN
+					l_fb_bps.i_b_execute:= FALSE;
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Daten empfangen *)
+				l_fb_bps(i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_error THEN
+					o_b_busy:= FALSE;
+					l_i_sc:= 160;
+				ELSIF NOT l_fb_bps.o_b_busy THEN
+					l_b_repeat:= TRUE;
+					l_i_sc:= 150;
+				END_IF
+
+			150:(* Daten auswerten *)
+				IF f_xLEN(ADR(l_str_dataReceive)) <= 255 THEN
+					MEMCPY(ADR(l_str_temp), ADR(l_str_dataReceive), 255);
+					a_extraktData;
+				ELSE
+					l_str_errorText:= 'receivestring to long';
+				END_IF
+				o_b_busy:= FALSE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 160;
+
+			160:(* Abf Start log.0 *)
+				IF NOT i_b_start THEN
+					l_i_sc:= 170;
+				END_IF
+
+			170:(* Abf kein Fehler BPS *)
+				l_fb_bps();
+				IF NOT l_fb_bps.o_b_error THEN
+					l_i_sc:= 100;
+				END_IF
+
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+
+
+ 	(* Fehleranzeige *)
+	a_errordisplay;
+END_FUNCTION_BLOCK
+ACTION	a_errordisplay:
+ (*a_errordisplay*)
+
+	IF l_str_errorText <> '' THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_errorOffset;
+		_fb_displayErrRepA.i_str_e_text1			:= SCONCAT('GET_LE', ':');
+		_fb_displayErrRepA.i_str_e_text1			:= SCONCAT(_fb_displayErrRepA.i_str_e_text1, l_str_errorText);
+		_fb_displayErrRepA.i_i_e_mode				:= report;
+		_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA;
+
+		IF _fb_displayErrRepA.o_b_tryToQuit THEN
+			l_str_errorText:= '';
+		END_IF
+	END_IF
+END_ACTION
+
+ACTION	a_extraktData:
+	(*a_extraktData*)
+
+	l_str_errorText := '';
+
+	l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+	IF l_i_posDataDelimiter = 0 THEN
+		(* Datenstring nicht korrekt  - kein Trennzeichen gefunden *)
+		l_str_errorText:= 'data delimiter';
+
+	ELSE
+		o_b_valid:= TRUE;
+
+		(* Identnummer  *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		l_i_size:= SIZEOF(o_str_itemNumber);
+		IF l_i_posDataDelimiter > l_i_size + 1 THEN
+			o_b_valid:= FALSE;
+			l_str_errorText:= 'ID';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_str_itemNumber:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_b_valid:= FALSE;
+			l_str_errorText:= 'ID';
+		END_IF
+
+		(* Anzahl *)
+		IF NOT o_b_valid THEN
+			;(* letzter Eintrag wird anders behandelt *)
+		ELSIF LEN(l_str_temp) = 0 THEN
+			o_b_valid:= FALSE;
+			l_str_errorText:= 'AZ';
+		ELSIF LEN(l_str_temp) >= 10 THEN (* 999999999 möglich *)
+			o_b_valid:= FALSE;
+			l_str_errorText:= 'AZ';
+		ELSE
+			o_udi_quantity:= STRING_TO_UDINT(l_str_temp);
+			l_str_temp:= '';
+		END_IF
+
+
+	END_IF
+
+
+
+
+
+
+END_ACTION
+

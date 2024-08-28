@@ -1,0 +1,206 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="MultiControl" Id="{93ae0fa4-4266-46c4-89fa-5fbc971c4d09}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK MultiControl EXTENDS FxComponent_V2_mod
+
+(*MultiControl
+Sensoren und Aktoren müssen von außen angeschlossen werden, da diese auf globale EA's gemapped werden*)
+
+VAR_INPUT	
+	nConfig							:BYTE:= 2#0000_0000;	//Konfiguration FB
+													//BIT 0 - Do not Display Error "ProtectiveDoors open"
+													//BIT 1 - Do not Display Error "Motor manual Stop"
+													//BIT 2 - Deactivate MotorVoltage Error on OpenDoors
+													//BIT 3 - Reserve *)
+													//BIT 4 - 1 = Motor 1 exist / 0 = not exist
+													//BIT 5 - 1 = Motor 2 exist / 0 = not exist
+													//BIT 6 - 1 = Motor 3 exist / 0 = not exist
+													//BIT 7 - 1 = Motor 4 exist / 0 = not exist
+	nMaxCurrentMotor				:ARRAY[1..MAX_COUNT_MOTOR] OF INT(0..6000) := [5000, 5000, 5000, 5000]; //Maximaler Strom Motor [1..4]
+
+	//Ansteuerung der Rollen
+	iSafetyDoorsClosed				:BOOL:=TRUE;	//Schutztürkreis geschlossen
+	iEnergyOk						:BOOL:=FALSE;	//Energie eingeschaltet
+	iFuseMotorOK					:BOOL:=TRUE;	//Sicherung Motor ein
+	iFuseLogicOK					:BOOL:=TRUE;	//Sicherung Logik ein
+
+	MCControlParMotor1				: MCControlPar;	//ControlPar Motor 1
+	MCControlParMotor2				: MCControlPar;	//ControlPar Motor 2
+	MCControlParMotor3				: MCControlPar;	//ControlPar Motor 3
+	MCControlParMotor4				: MCControlPar;	//ControlPar Motor 4
+
+	//Interroll
+	MotorError						:ARRAY[1..MAX_COUNT_MOTOR] OF BOOL;		//Fehler Motor [1..4]
+	nMotorActualCurrent				:ARRAY[1..MAX_COUNT_MOTOR] OF INT;		//Aktueller Strom Motor [1..4]
+	nMotorActualSpeedPosition		:ARRAY[1..MAX_COUNT_MOTOR] OF SINT;		//Aktuelle Geschwindigkeit Motor [1..4]
+
+	//MultiControler Interroll
+	iMultiCtrlWcState				:BOOL;				//WcState Multicontroller [0 = Data Valid / 1 = Data Invalid]
+
+	nMultiCtrlMotorVoltage			:INT;				//Motorspannung Multicontroller in mV
+	nMultiCtrlLogicVoltage			:INT;				//Logicspannung Multicontroller in mV
+	nMultiCtrlTemperature			:INT;				//Temperature Multicontroller in 1/10°C
+
+	nMultiCtrlMinVoltage			:INT(20..23):= 22;	//Minimale Spannung Multicontroller [V]
+	nMultiCtrlMaxTemp				:INT(30..55):= 50;	//Maximale  Temperature Multicontroller [°C]
+	
+	nDelErrorConditions				:TIME	:= T#3S;	//Verzögerungszeit für Fehlerüberwachungen
+	nDelErrorMaxCurrentMotor		:TIME	:= T#5S;	//Verzögerungszeit für Fehler bei Maximalstromüberschreitung
+	nDelErrorDirection				:TIME	:= T#1S;	//Verzögerungszeit bei Fehler Richtungsangabe 
+	
+END_VAR	
+VAR_OUTPUT
+	ItemInfo						: Fx_CompItemInfo;	//Status MultiControl
+	{attribute 'OPC.UA.DA' := '1'}	
+	ItemInfoMotor1					: Fx_CompItemInfo;	//Status Motor 1 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	ItemInfoMotor2					: Fx_CompItemInfo;	//Status Motor 2 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	ItemInfoMotor3					: Fx_CompItemInfo;	//Status Motor 3 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	ItemInfoMotor4					: Fx_CompItemInfo;	//Status Motor 4 für Anzeige im FlexOP
+	
+	arrMotorVelocity				:ARRAY[1..MAX_COUNT_MOTOR] OF SINT;	//Geschwindigkeitsvorgabe an Motor
+	MCStatusPar						: MCStatusPar;		//Statusstruktur MultiControl
+		
+	{attribute 'OPC.UA.DA'  := '1'}
+	nInfoCode						: DINT;				//alle Infomeldungen, wird zur Anzeige im FlexOP verwendet
+	{attribute 'OPC.UA.DA'  := '1'}
+	nWarnCode						: DINT;				//alle Warnmeldungen, wird zur Anzeige im FlexOP verwendet
+	{attribute 'OPC.UA.DA'  := '1'}
+	nErrorCode						: DINT;				//alle Fehlermeldungen, wird zur Anzeige im FlexOP verwendet
+
+END_VAR
+VAR
+	fbDriveMC	: FxCompItemInterrollMC_V2_dev_mod;	
+	
+	//Fehlermeldungen
+	fbErrMinMotorVoltage		: FxCompMsgErr_V2;		//Eingangsspannung Motor unterhalb Minimal Grenze
+	fbErrMinLogicVoltage		: FxCompMsgErr_V2;		//Eingangsspannung Logik unterhalb Minimal Grenze
+	fbErrTemperature			: FxCompMsgErr_V2;		//Temperaturfehler am MultiControl
+	fbErrMotor1					: FxCompMsgErr_V2;		//Motorfehler Motor 1
+	fbErrMotor2					: FxCompMsgErr_V2;		//Motorfehler Motor 2
+	fbErrMotor3					: FxCompMsgErr_V2;		//Motorfehler Motor 3
+	fbErrMotor4					: FxCompMsgErr_V2;		//Motorfehler Motor 4
+	fbErrMaxCurrentMotor1		: FxCompMsgErr_V2;		//Motorstrom Überschreitung Motor 1
+	fbErrMaxCurrentMotor2		: FxCompMsgErr_V2;		//Motorstrom Überschreitung Motor 2
+	fbErrMaxCurrentMotor3		: FxCompMsgErr_V2;		//Motorstrom Überschreitung Motor 3
+	fbErrMaxCurrentMotor4		: FxCompMsgErr_V2;		//Motorstrom Überschreitung Motor 4
+	fbErrWcState				: FxCompMsgErr_V2;		//Ungültige Echtzeitkommunikation
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	m_MotorOn1					:BOOL;					//Motor 1 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	m_MotorOn2					:BOOL;					//Motor 2 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	m_MotorOn3					:BOOL;					//Motor 3 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	m_MotorOn4					:BOOL;					//Motor 4 eingeschaltet
+END_VAR
+VAR CONSTANT
+	MAX_COUNT_MOTOR				:BYTE	:= 4;			//Maximale Anzahl der Motoren an einem Multicontroller
+END_VAR	
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+//Set Initialposition
+Statuspar.InitialPosition := NOT Statuspar.Error;
+
+fbDriveMC(
+	//Eingänge 
+	nConfig:= nConfig, 
+	nMaxCurrentMotor:= nMaxCurrentMotor, 
+	iSafetyDoorsClosed:= iSafetyDoorsClosed, 
+	iEnergyOk:= iEnergyOk, 
+	iFuseMotorOK:= iFuseMotorOK, 
+	iFuseLogicOK:= iFuseLogicOK, 
+	MCControlParMotor1:= MCControlParMotor1,
+	MCControlParMotor2:= MCControlParMotor2, 
+	MCControlParMotor3:= MCControlParMotor3, 
+	MCControlParMotor4:= MCControlParMotor4, 
+	MotorError:= MotorError, 
+	nMotorActualCurrent:= nMotorActualCurrent, 
+	nMotorActualSpeedPosition:= nMotorActualSpeedPosition, 
+	iMultiCtrlWcState:= iMultiCtrlWcState, 
+	nMultiCtrlMotorVoltage:= nMultiCtrlMotorVoltage, 
+	nMultiCtrlLogicVoltage:= nMultiCtrlLogicVoltage, 
+	nMultiCtrlTemperature:= nMultiCtrlTemperature, 
+	nMultiCtrlMinVoltage:= nMultiCtrlMinVoltage, 
+	nMultiCtrlMaxTemp:= nMultiCtrlMaxTemp, 
+	nDelErrorConditions:= nDelErrorConditions, 
+	nDelErrorMaxCurrentMotor:= nDelErrorMaxCurrentMotor, 
+	nDelErrorDirection:= nDelErrorDirection, 
+	//Ausgänge
+	ItemInfo=> ItemInfo, 
+	strDiag=> , 
+	ItemInfoMotor1=> ItemInfoMotor1, 
+	ItemInfoMotor2=> ItemInfoMotor2, 
+	ItemInfoMotor3=> ItemInfoMotor3, 
+	ItemInfoMotor4=> ItemInfoMotor4, 
+	arrMotorVelocity=> arrMotorVelocity, 
+	MCStatusPar=> MCStatusPar,
+	MotorOn1=> m_MotorOn1, 
+	MotorOn2=> m_MotorOn2, 
+	MotorOn3=> m_MotorOn3, 
+	MotorOn4=> m_MotorOn4,
+	nInfoCode=> nInfoCode, 
+	nWarnCode=> nWarnCode, 
+	nErrorCode=> nErrorCode);]]></ST>
+    </Implementation>
+    <Action Name="A_Msg" Id="{b23a0f13-b6cf-43f4-8a6e-f3d5ef68aa57}">
+      <Implementation>
+        <ST><![CDATA[
+
+//Fehlerausgabe
+
+//Fehler Multicontroller
+fbErrMinMotorVoltage			(IN:= fbDriveMC.ItemInfo.err1);
+fbErrMinLogicVoltage			(IN:= fbDriveMC.ItemInfo.err2);
+fbErrTemperature				(IN:= fbDriveMC.ItemInfo.err3);
+//Ungültige Echtzeitkommunikation
+fbErrWcState					(In:= fbDriveMC.ItemInfo.err4);
+
+//Fehler Motorrollen
+fbErrMotor1						(IN:= fbDriveMC.ItemInfoMotor1.err1);
+fbErrMotor2						(IN:= fbDriveMC.ItemInfoMotor2.err1);
+fbErrMotor3						(IN:= fbDriveMC.ItemInfoMotor3.err1);
+fbErrMotor4						(IN:= fbDriveMC.ItemInfoMotor4.err1);
+
+//Fehler Maximalstrom Motorrolle überschritten
+fbErrMaxCurrentMotor1			(IN:= fbDriveMC.ItemInfoMotor1.err2);
+fbErrMaxCurrentMotor2			(IN:= fbDriveMC.ItemInfoMotor2.err2);
+fbErrMaxCurrentMotor3			(IN:= fbDriveMC.ItemInfoMotor3.err2);
+fbErrMaxCurrentMotor4			(IN:= fbDriveMC.ItemInfoMotor4.err2);
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_Init" Id="{dab4c53e-5bcb-4fc5-9c34-71058123f43e}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="MultiControl">
+      <LineId Id="354" Count="2" />
+      <LineId Id="498" Count="0" />
+      <LineId Id="497" Count="0" />
+      <LineId Id="496" Count="0" />
+      <LineId Id="357" Count="39" />
+      <LineId Id="9" Count="0" />
+    </LineIds>
+    <LineIds Name="MultiControl.A_Msg">
+      <LineId Id="2" Count="7" />
+      <LineId Id="25" Count="0" />
+      <LineId Id="24" Count="0" />
+      <LineId Id="10" Count="11" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="MultiControl.M_Init">
+      <LineId Id="3" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

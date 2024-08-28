@@ -1,0 +1,366 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/standard optional\/BypassProcessingService\/variant' *)
+(* @OBJECTFLAGS := '0, 8' *)
+(* @SYMFILEFLAGS := '2048' *)
+FUNCTION_BLOCK fb_BpsPacking
+(*
+short description	:	Datenanforderung via BPS für Verpackungsdaten
+versionNo.			:	1.05
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-10-01
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2011
+
+changes to version		:	1.04		on <2016-03-17> by <gap>: - von S150 in S160 verschoben "l_str_orderProcessNumber:= i_str_orderProcessNumber"
+changes to version		:	1.03		on <2015-04-13> by <gap>: - Pointer zyklisch beim send und receive übergeben
+changes to version		:	1.02 		on <2014-12-13> by <alt>: - l_fb_bps Parametrierung für BPS V1.30 angepasst.
+changes to version		:	1.01 		on <2014-09-04> by <gap>: - c_udi_TcpIp_DataSize durch c_udi_BPS_DataSize ersetzt
+changes to version		:	1.00 		on <2013-03-25> by <alt>: - l_str_orderProcessNumber:= i_str_orderProcessNumber; in Schritt 150 verschoben.
+																					 l_str_orderProcessNumber löschen wenn ein Fehler beim Daten lesen auftritt.																					 
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+
+functional description:
+	Aufbereitung der via BPS empfangenen Daten der Verpackungsinformationen
+
+
+
+
+Benötigte Bausteine:
+	fb_BypassProcessingService 		(Version >= 1.00)
+
+BPS-BEFEHLE:
+
+Anfrage:
+GET_PACKING#AAAAAAAAAAAAA 
+
+A = Auftragskennung 
+
+Antwort:
+VPE1#VPE2#VPE3#BEHVW#BEHANZ#KLHG#THM#LHM#SPSLE
+
+
+VPE1 		= Verpackungsinformation1
+VPE2 		= Verpackungsinformation2
+VPE3 		= Verpackungsinformation3
+BEHVW		= Behältervorwahl
+BEHANZ	= Behälteranzahl
+KLHG		= Klassifizierungshauptgruppe
+THM		= Transporthilfmittel
+LHM		= Ladehilfsmittel
+SPSLE		= SPS Ladeeinheit
+
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+	i_b_start										:BOOL;												(* Abfragestart *)
+	i_i_errorOffset								:INT:= 941;											(* Offset zur internen Fehlernummer *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_data											:tBpsPacking;										(* Datenstruktur für Verpackungsinformationen *)
+END_VAR
+
+
+VAR
+	l_fb_bps											:fb_BypassProcessingService;					(* BypassProcessingService *)
+	l_str_temp										:STRING(255);										(* Temporäredaten *)
+	l_str_dataSend									:STRING(c_udi_BPS_DataSize);				(* Sendedaten *)
+	l_str_dataReceive								:STRING(c_udi_BPS_DataSize);				(* Empfangsdaten *)
+	l_str_command									:STRING(255);										(* Kommando *)
+
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+
+	l_i_posDataDelimiter							:INT;													(* Position Trennzeichen *)
+	l_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+	l_str_errorText								:STRING(60);										(* Empfangsdatenfehler *)
+END_VAR
+
+
+
+(* @END_DECLARATION := '0' *)
+	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				l_fb_ton_wait(IN:= FALSE);
+				l_fb_bps.i_b_execute:= FALSE;
+				l_str_dataSend:= '';
+				l_str_dataReceive:= '';
+				l_str_command:= '';
+				l_str_temp:= '';
+				o_b_busy:= FALSE;
+				MEMSET(ADR(o_data), 0, SIZEOF(o_data));
+				l_i_sc:= 100;
+
+
+			100: (* Abfragestart oder Auftragsnummer geändert *)
+				IF i_str_orderProcessNumber <> '' THEN
+					IF i_str_orderProcessNumber <> l_str_orderProcessNumber THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					ELSIF i_b_start THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					END_IF
+				END_IF
+
+			110: (* Konfiguration Kommunikation *)
+				l_fb_bps(
+					i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer,
+					i_ptstr_command:= ADR(l_str_command),
+					i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+					i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+
+				o_data.b_valid:= FALSE;
+				o_b_busy:= TRUE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 120;
+
+			120:(* Sendedaten zusammenstellen *)
+				l_str_command:= 'GET_PACKING';									(* Befehl Verpackungsinformationen *)
+				l_str_temp:= i_str_orderProcessNumber;							(* Anforderungsdaten übertragen *)
+				l_str_dataSend:= l_str_temp;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 130;
+
+			130:(* Daten anfordern *)
+				l_fb_bps(i_b_execute:= TRUE,
+							i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_busy THEN
+					l_fb_bps.i_b_execute:= FALSE;
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Daten empfangen *)
+				l_fb_bps(i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_error THEN
+					MEMSET(ADR(o_data), 0, SIZEOF(o_data));
+					o_b_busy:= FALSE;
+					l_i_sc:= 160;
+				ELSIF NOT l_fb_bps.o_b_busy THEN
+					MEMSET(ADR(o_data), 0, SIZEOF(o_data));
+					l_b_repeat:= TRUE;
+					l_i_sc:= 150;
+				END_IF
+
+			150:(* Daten auswerten *)
+				IF f_xLEN(ADR(l_str_dataReceive)) <= 255 THEN
+					MEMCPY(ADR(l_str_temp), ADR(l_str_dataReceive), 255);
+					a_extraktData;
+				ELSE
+					l_str_errorText:= 'receivestring to long';
+				END_IF
+				o_b_busy:= FALSE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 160;
+
+			160: (* start zurückgenommen *)
+				IF NOT i_b_start THEN
+					l_str_orderProcessNumber:= i_str_orderProcessNumber;
+					l_b_repeat:= TRUE;
+					l_i_sc:= 100;
+				END_IF
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+
+
+ 	(* Fehleranzeige *)
+	a_errordisplay;
+END_FUNCTION_BLOCK
+ACTION	a_errordisplay:
+ (*a_errordisplay*)
+
+	IF l_str_errorText <> '' THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_errorOffset;
+		_fb_displayErrRepA.i_str_e_text1			:= SCONCAT('Packing:', l_str_errorText);
+		_fb_displayErrRepA.i_i_e_mode				:= report;
+		_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA;
+
+		IF _fb_displayErrRepA.o_b_tryToQuit THEN
+			l_str_errorText:= '';
+			l_str_orderProcessNumber:='';
+		END_IF
+	END_IF
+END_ACTION
+
+ACTION	a_extraktData:
+	(*a_extraktData*)
+
+	l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+	IF l_i_posDataDelimiter = 0 THEN
+		(* Datenstring nicht korrekt  - kein Trennzeichen gefunden *)
+		l_str_errorText:= 'data delimiter';
+
+	ELSE
+		o_data.b_valid:= TRUE;
+
+		(* Verpackungsinformation1 *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 10 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'VPE1';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.udi_VPE1:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'VPE1';
+		END_IF
+
+		(* Verpackungsinformation2 *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 10 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'VPE2';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.udi_VPE2:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'VPE2';
+		END_IF
+
+		(* Verpackungsinformation3 *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 10 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'VPE3';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.udi_VPE3:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'VPE3';
+		END_IF
+
+		(* Behältervorwahl *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 10 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'BEHVW';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.udi_BEHVW:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'BEHVW';
+		END_IF
+
+		(* Behälteranzahl *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 10 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'BEHANZ';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.udi_BEHANZ:= STRING_TO_UDINT(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'BEHANZ';
+		END_IF
+
+		(* Klassifizierungshauptgruppe *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 1 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'KLHG';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_KLHG:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'KLHG';
+		END_IF
+
+		(* Transporthilfmittel *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 3 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'THM';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_THM:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'THM';
+		END_IF
+
+		(* Ladehilfsmittel *)
+		l_i_posDataDelimiter:= FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 3 + 1 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'LHM';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_data.str_LHM:= LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+			l_str_temp:= DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'LHM';
+		END_IF
+
+		(* SPS Ladeeinheit *)
+		IF NOT o_data.b_valid THEN
+			;(* letzter Eintrag wird anders behandelt *)
+		ELSIF LEN(l_str_temp) = 0 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'SPSLE';
+		ELSIF LEN(l_str_temp) > 10 THEN
+			o_data.b_valid:= FALSE;
+			l_str_errorText:= 'SPSLE';
+		ELSE
+			o_data.udi_SPSLE:= STRING_TO_UDINT(l_str_temp);
+			l_str_temp:= '';
+		END_IF
+
+
+	END_IF
+END_ACTION
+

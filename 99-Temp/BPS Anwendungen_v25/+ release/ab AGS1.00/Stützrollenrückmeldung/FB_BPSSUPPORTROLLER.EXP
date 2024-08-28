@@ -1,0 +1,206 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/standard optional\/BypassProcessingService\/variant' *)
+(* @OBJECTFLAGS := '0, 8' *)
+(* @SYMFILEFLAGS := '2048' *)
+FUNCTION_BLOCK fb_BpsSupportRoller
+(*
+short description	:	Rückmeldung Verbrauch Stützrollen 7xx
+versionNo.			:	1.03
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-10-01
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2011
+
+changes to version		:	1.02		on <2015-04-13> by <gap>:  - Pointer zyklisch beim send und receive übergeben
+changes to version		:	1.01 		on <2014-12-13> by <alt>: - l_fb_bps Parametrierung für BPS V1.30 angepasst.
+changes to version		:	1.00 		on <2014-09-04> by <gap>:  - c_udi_TcpIp_DataSize durch c_udi_BPS_DataSize ersetzt
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+
+functional description:
+	Aufbereitung des Stützrollenverbrauchs und senden via BPS ans BDK
+
+
+BPS-BEFEHLE:
+
+Sendung:
+REPORT_SUPPORT_ROLLER#AAAAAAAAAAAAA#SS&PPPPP&IIIIIIII&CCCCC*SS&PPP.. 
+
+A = Auftragskennung 
+S = Seite 
+P = Position
+I = Identnummer
+C = Anzahl
+ 
+
+
+
+*)
+VAR_INPUT
+	i_b_active										:BOOL:= TRUE;										(* Kommunikation aktivieren *)
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_ptstr_orderProcessNumber					:POINTER TO STRING(50);							(* Auftragsnummer komplett *)
+	i_t_polling										:TIME:= t#1h;										(* Sendeeintervall *)
+	i_pt_data										:POINTER TO ARRAY[1..c_i_SupportRoller] OF tBpsSupportRoller;	(* Datenbereich *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_b_error										:BOOL;												(* Fehler Rückmeldung *)
+END_VAR
+
+VAR
+	l_fb_bps											:fb_BypassProcessingService;					(* BypassProcessingService *)
+	l_str_temp										:STRING(255);										(* Temporäredaten *)
+	l_str_dataSend									:STRING(c_udi_BPS_DataSize);				(* Sendedaten *)
+	l_str_dataReceive								:STRING(c_udi_BPS_DataSize);				(* Empfangsdaten *)
+	l_str_command									:STRING(255);										(* Kommando *)
+
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+
+	l_udi_quantity									:ARRAY[1..c_i_SupportRoller] OF UDINT;		(* Zählerstand Sendespeicher *)
+	l_i_i												:INT;													(* Zeiger *)
+	l_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+END_VAR
+
+
+
+(* @END_DECLARATION := '0' *)
+	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				l_fb_ton_wait(IN:= FALSE);
+				l_fb_bps.i_b_execute:= FALSE;
+				l_str_dataSend:= '';
+				l_str_dataReceive:= '';
+				l_str_command:= '';
+				l_str_temp:= '';
+				o_b_error:= FALSE;
+				o_b_busy:= FALSE;
+				MEMSET(ADR(l_str_dataSend), 0, SIZEOF(l_str_dataSend));
+				MEMSET(ADR(l_udi_quantity), 0, SIZEOF(l_udi_quantity));
+				l_i_sc:= 10;
+
+			10: (* Pointer zugewiesen *)
+				IF i_pt_data <> 0 THEN
+					IF i_ptstr_orderProcessNumber <> 0 THEN
+						l_i_sc:= 100;
+					END_IF
+				END_IF
+
+
+			100: (* Sendeeintervall oder Auftragsnummer geändert *)
+				l_fb_ton_wait(IN:= i_ptstr_orderProcessNumber^ <> '',
+								  PT:= i_t_polling);
+				IF l_fb_ton_wait.Q THEN
+					l_fb_ton_wait(IN:= FALSE);
+					l_b_repeat:= TRUE;
+					l_i_sc:= 110;
+				ELSIF i_ptstr_orderProcessNumber^ <> l_str_orderProcessNumber THEN
+					IF l_str_orderProcessNumber = '' THEN
+						l_str_orderProcessNumber:= i_ptstr_orderProcessNumber^;
+					ELSE
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;					
+					END_IF
+					l_fb_ton_wait(IN:= FALSE);
+				END_IF
+
+			110: (* Konfiguration Kommunikation *)
+				l_fb_bps(
+					i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer,
+					i_ptstr_command:= ADR(l_str_command),
+					i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+					i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				MEMSET(ADR(l_str_dataSend), 0, SIZEOF(l_str_dataSend));
+				MEMSET(ADR(l_udi_quantity), 0, SIZEOF(l_udi_quantity));
+				o_b_error:= FALSE;
+				o_b_busy:= TRUE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 120;
+
+			120:(* Sendedaten zusammenstellen *)
+				l_str_command:= 'REPORT_SUPPORT_ROLLER';						(* Befehl Stützrollenverbrauch *)
+				a_mergeData;
+				l_str_orderProcessNumber:= i_ptstr_orderProcessNumber^;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 130;
+
+	
+			130:(* Daten senden *)
+				l_fb_bps(i_b_execute:= TRUE,
+							i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_busy THEN
+					l_fb_bps.i_b_execute:= FALSE;
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Daten fertig *)
+				l_fb_bps(i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_error THEN
+					o_b_error:= TRUE;
+					o_b_busy:= FALSE;
+					l_i_sc:= 100;
+				ELSIF NOT l_fb_bps.o_b_busy THEN
+					l_i_sc:= 150;
+				END_IF
+
+			150: (* gesendete Zählerwerte abziehen *)
+				FOR l_i_i:= 1 TO c_i_SupportRoller DO
+					i_pt_data^[l_i_i].udi_quantity:= i_pt_data^[l_i_i].udi_quantity - l_udi_quantity[l_i_i];
+				END_FOR
+				o_b_busy:= FALSE;
+				l_i_sc:= 100;
+
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+END_FUNCTION_BLOCK
+ACTION	a_mergeData:
+	(*a_mergeData*)
+
+	l_str_temp:= SCONCAT(l_str_orderProcessNumber, '#');		(* Anforderungsdaten übertragen *)
+	MEMCPY(ADR(l_str_dataSend) + f_xLEN(ADR(l_str_dataSend)), ADR(l_str_temp), LEN(l_str_temp));
+	FOR l_i_i:= 1 TO c_i_SupportRoller DO
+		IF i_pt_data^[l_i_i].b_active THEN
+			l_str_temp:= SCONCAT(i_pt_data^[l_i_i].str_side, '&');
+			MEMCPY(ADR(l_str_dataSend) + f_xLEN(ADR(l_str_dataSend)), ADR(l_str_temp), LEN(l_str_temp));
+	
+			l_str_temp:= SCONCAT(i_pt_data^[l_i_i].str_position, '&');
+			MEMCPY(ADR(l_str_dataSend) + f_xLEN(ADR(l_str_dataSend)), ADR(l_str_temp), LEN(l_str_temp));
+	
+			l_str_temp:= SCONCAT(i_pt_data^[l_i_i].str_identification, '&');
+			MEMCPY(ADR(l_str_dataSend) + f_xLEN(ADR(l_str_dataSend)), ADR(l_str_temp), LEN(l_str_temp));
+	
+			l_str_temp:= SCONCAT(UDINT_TO_STRING(i_pt_data^[l_i_i].udi_quantity), '*');
+			MEMCPY(ADR(l_str_dataSend) + f_xLEN(ADR(l_str_dataSend)), ADR(l_str_temp), LEN(l_str_temp));
+	
+			l_udi_quantity[l_i_i]:= i_pt_data^[l_i_i].udi_quantity;
+		END_IF
+	END_FOR
+END_ACTION
+

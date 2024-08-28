@@ -1,0 +1,26 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '' *)
+(* @SYMFILEFLAGS := '2048' *)
+PROGRAM p_example_BPS_printer
+VAR_INPUT
+	(* Druckeranforderung *)
+	l_fb_printer											:fb_BpsPrinter:= (
+																	i_str_machine:= 'ILxxG',										(* Anlagenname *)
+																	i_str_variant:= 'TOP',											(* Etikettenvariante *)
+																	i_udint_number:= 999999);										(* Anzahl zu druckenden Etiketten *)
+	l_ui_occ													:UINT:= 65530;															(* OnlineChangeCounter *)
+END_VAR
+
+
+
+(* @END_DECLARATION := '0' *)
+
+	IF systeminfo.onlineChangeCount <> l_ui_occ THEN
+		l_ui_occ:= systeminfo.onlineChangeCount;
+		l_fb_printer.i_str_IpAdrRemoteHost:= c_str_IPv4_ZP;																(* IPv4 Adresse wo BPS Dienst installiert *)
+	END_IF
+	l_fb_printer();
+
+
+END_PROGRAM

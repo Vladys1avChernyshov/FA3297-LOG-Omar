@@ -1,0 +1,1270 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="PftFoerdererSEW" Id="{674ccc06-13fb-43a9-b2c8-ff20837c455b}" SpecialFunc="None">
+    <Declaration><![CDATA[//----------------------------------------------------------
+//Funktionsbaustein Palettenfördertechnik (PFT) für Baugruppe "Foerderer"
+//- SEW MoviMot
+//Kann für Kettenförderer oder Rollenförderer verwendet werden
+//
+(*SEW
+Baustein kann mit 4DI und 2DO oder 6DI betrieben werden, diese werden über das arrSEW_In bzw. arrSEW_Out eingelesen, Sensor- und Aktorsignale werden von außen am Baustein abgegriffen bzw. angelegt*)
+(*MultiControl
+Sensoren und Aktoren müssen von Außen angeschlossen werden, da diese auf globale EA's gemapped werden*)
+
+FUNCTION_BLOCK PftFoerdererSEW EXTENDS FxComponent_V2_mod
+
+VAR_IN_OUT
+	PalDat1					: StructPalData;	//Palettendaten von Förderer an Seite 1
+	PalDat					: StructPalData;	//Palettendaten von diesem Platz
+	PalDat2					: StructPalData;	//Palettendaten von Förderer an Seite 2
+	PalDatClr				: StructPalData;	//leerer Palettendatensatz um die Daten zu löschen
+END_VAR
+
+VAR_INPUT	//Konfigurationseingänge müssen mit TRUE oder FALSE belegt werden
+	ConfigMoviMotEtc			: BOOL := TRUE;		//MoviMot mit direkter EtherCat Anbindung
+	ConfigCheckDrive			: BOOL := TRUE;		//Aktivierung/Deaktivierung der Motorschutz-Überwachung
+	ConfigCheckTransportTime	: BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
+	ConfigDriveRotationInvers	: BOOL := FALSE;	//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;	
+	ConfigExtLogicActive		: BOOL := FALSE;	//Logik wird durch einen zusätzlichen Baustein gesteuert
+	
+	OptionStopper				: BOOL;		//Stopper vorhanden := TRUE; ohne Stopper := FALSE;
+	OptionStation				: BOOL;		//Station vorhanden, Förderer muss warten bis die Station das Austakten freigibt	
+	OptionBackward				: BOOL;		//Option Rückwärtstakten
+END_VAR
+
+VAR_INPUT
+	ExtTransferMode				: INT;		//ExtTransfermode steuert aus dem externen Automatikablauf das TransferPar, es darf KEINE Variable außen angehängt werden
+	InTransferPar1				: Fx_TransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer
+	InTransferPar2				: Fx_TransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	
+	
+	nReceiveCmd					: INT;		//Schnittstelle zum Logikbaustein, empfängt Kommandos
+	
+	nHandFuncNoStart			: INT;		//Startnummer der Handfunktionen, Vorwärts, Rückwärts +1, Stopper ausfahren +2, Stopper einfahren+3
+	{attribute 'OPC.UA.DA' := '1'}
+	CorrDataReq					: BOOL;		//Datenmanipulation / Korrektur starten
+	{attribute 'OPC.UA.DA' := '1'}
+	nCorrDataType				: INT;		//Welche art der Datenmanipulation soll ausgeführt werden
+	
+	//Eingänge für SEW Antrieb
+	arrIn						: ARRAY [1..10] OF WORD;	//Ansteuerung SEW MoviMot Eingangssignale
+	DO0							: BOOL; 	//Beschaltung Ausgang DO 0 SEW EA-Modul
+	DO1		         			: BOOL;		//Beschaltung Ausgang DO 1 SEW EA-Modul
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	iConveyorSensor1_occupied	: BOOL;		//Sensor Föreder Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	{attribute 'OPC.UA.DA' := '1'}
+	iConveyorSensor2_occupied	: BOOL;		//Sensor Föreder Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	{attribute 'OPC.UA.DA' := '1'}	
+	iStopperOut					: BOOL;		//Sensor Stopper ausgefahren
+	{attribute 'OPC.UA.DA' := '1'}
+	iStopperIn					: BOOL;		//Sensor Stopper eingefahren
+	
+	MoveBw						: BOOL;		//Rückwärtsfahren aktiv, wenn in beide Richtungen Paletten gefahren werden müssen
+	ExtStationFinished			: BOOL;		//Bearbeitung Fertig der Station
+	
+	iBSRelaisTor_OK			: BOOL;
+	iSLT_Fehler				: BOOL;
+	{attribute 'OPC.UA.DA'  := '1'}
+	iSLT_Offen				: BOOL;
+	{attribute 'OPC.UA.DA'  := '1'}
+	iSLT_Geschlossen		: BOOL;
+
+END_VAR
+
+
+
+VAR_INPUT PERSISTENT	
+	{attribute 'OPC.UA.DA' := '1'}
+	nMaxTransportTime		: TIME := T#20S;		//Maximale Transportzeit, darf nicht überschritten werden  
+	{attribute 'OPC.UA.DA' := '1'}
+	nMinTransportTime		: TIME := T#500MS;		//Minimale Transportzeit, darf nicht unterschritten werden  
+	{attribute 'OPC.UA.DA' := '1'}
+	nTimeOutStopper			: TIME := T#5S;			//Timeout Zeit für den Stopper betrifft aus- und einfahren
+	{attribute 'OPC.UA.DA' := '1'}
+	nDelConveyorOccupied	: TIME := T#750MS;		//Verzögerungszeit Förderer belegt, entprellt den "Stoppsensor"
+	{attribute 'OPC.UA.DA' := '1'}
+	nDelConveyorEmpty		: TIME := T#500MS;		//Verzögerungszeit Förderer leer
+	{attribute 'OPC.UA.DA' := '1'}
+	nDelCylInPos			: TIME := T#500MS;		//Verzögerungszeit Zylinder InPos
+	{attribute 'OPC.UA.DA' := '1'}
+	nVel					: INT := 100;			//Geschwindigkeit Förderer [1 - 100 %]
+	{attribute 'OPC.UA.DA' := '1'}
+	nVelSlow				: INT := 50;			//reduzierte Geschwindigkeit Förderer
+	{attribute 'OPC.UA.DA' := '1'}
+	nAcc					: INT := 100;			//Beschleunigung Förderer [100 - 10000 ms] 	
+	{attribute 'OPC.UA.DA' := '1'}
+	IgnoreData				: BOOL := FALSE;		//Transport mit Datentransfer := FALSE; ohne Datentransfer := TRUE;
+	
+END_VAR
+
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	itemInfDrive			: Fx_CompItemInfo;		//Item Info Antrieb Förderer
+	{attribute 'OPC.UA.DA' := '1'}
+	itemInfStopper			: Fx_CompItemInfo; 		//Item Info Stopper
+	{attribute 'OPC.UA.DA' := '1'}
+	itemInfSLT				: Fx_CompItemInfo; 		//Item Info Schnelllauftor
+	
+	OutTransferPar1			: Fx_TransferPar2;		//TransferPar zwischen diesem Förderer und dem vorherigen
+	OutTransferPar2			: Fx_TransferPar2;		//TransferPar zwischen diesem Förderer und dem nächsten	
+	PlaceOccupied			: BOOL;					//Platz belegt	
+	
+	oSLT_Auf				: BOOL;
+	oSLT_Ab					: BOOL;
+END_VAR
+VAR_OUTPUT PERSISTENT
+	nSendCmd				: INT;					//Schnittstelle zum LogikBaustein, sendet Kommandos
+	ExtStationRequest		: BOOL;					//Freigabe zur Bearbeitung durch eine Station
+	{attribute 'OPC.UA.DA' := '1'}
+	nTransferMode			: INT;					//Aktueller TransferMode
+	
+END_VAR
+VAR_OUTPUT	
+	//Ausgänge für SEW Antrieb
+	oFW						: BOOL;					//Bitweise Ansteuerung Vorwärts; für Antrieb ohne direkte EtherCat Anbindung
+	oBW						: BOOL;					//Bitweise Ansteuerung Rückwärts; für Antrieb ohne direkte EtherCat Anbindung
+	oF2						: BOOL;					//zweite Geschwindigkeit für Antrieb ohne direkte EtherCat Anbindung 
+	ResetMoviMot			: BOOL;					//MoviMot zurücksetzen wenn Fehler ansteht
+	
+	arrOut					: ARRAY [1..10] OF WORD;//Ansteuerung SEW MoviMot mit EtherCat
+	nDriveErrNo				: BYTE;					//Error Nummer aus dem SEW Baustein			
+	StateDI0				: BOOL;					//Zustand DI 0 
+	StateDI1				: BOOL;					//Zustand DI 1 
+	StateDI2				: BOOL;					//Zustand DI 2 
+	StateDI3				: BOOL;					//Zustand DI 3 
+	StateDI4_DO0			: BOOL;					//Zustand DI 4 bzw. DO 0
+	StateDI5_DO1			: BOOL;					//Zustand DI 5 bzw. DO 1
+	
+	{attribute 'OPC.UA.DA'  := '1'}
+	oStopperOut				: BOOL;					//Ansteuerung Ventil Stopper ausfahren
+	{attribute 'OPC.UA.DA'  := '1'}				
+	oStopperIn				: BOOL;					//Ansteuerung Ventil Stopper einfahren		
+	
+	{attribute 'OPC.UA.DA'  := '1'}
+	nInfoCode				: DINT;					//alle Infomeldungen, wird zur Anzeige im FlexOP verwendet
+	{attribute 'OPC.UA.DA'  := '1'}
+	nWarnCode				: DINT;					//alle Warnmeldungen, wird zur Anzeige im FlexOP verwendet
+	{attribute 'OPC.UA.DA'  := '1'}
+	nErrorCode				: DINT;					//alle Fehlermeldungen, wird zur Anzeige im FlexOP verwendet
+	
+END_VAR
+
+//Interne Variablen
+VAR PERSISTENT
+	nState					: INT;	//Schrittkettenvariable
+END_VAR
+
+VAR
+	fbFxCmdToAutoCycle			: FxCmdToAutoCycle_V3;
+	{attribute 'OPC.UA.DA' := '1'}
+	fbDrive_1						: FxCompItemSEWMovimot_mod;
+	{attribute 'OPC.UA.DA' := '1'}
+	fbDriveEtc_1					: FxCompItemSEWMovimotMFE72_V2_mod;
+	{attribute 'OPC.UA.DA' := '1'}
+	fbStopper					: FxCompItemCylinder_V4_mod;
+	//Meldungen
+	fberrHasDataNoPallet		: FxCompMsgErr_V2;
+	fberrHasPalletNoData		: FxCompMsgErr_V2;
+	fbErrMinTransportTime		: FxCompMsgErr_V2;
+	fbErrConfigBw				: FxCompMsgErr_V2;
+	fbErrTransportTime			: FxCompMsgErr_V2;
+	fbErrDeleteData				: FxCompMsgErr_V2;
+	FxMultiBoolToDint_Info		: FxMultiBoolToDInt_V3;
+	FxMultiBoolToDint_Warnung	: FxMultiBoolToDInt_V3;
+	FxMultiBoolToDint_Error		: FxMultiBoolToDInt_V3;
+
+	TON_Sensor1					: TON;				//entprellen Sensor 1
+	TON_Sensor2					: TON;				//entprellen Sensor 2
+	TON_MinTransTime			: TON;				//minimale Transportzeit von Platz zu Platz
+	TOF_ConveyorEmpty			: TOF;				//entprellen Förderer leer
+	TP_CorrData					: TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
+	
+	//lokale Variablen	
+	{attribute 'OPC.UA.DA'  := '1'}
+	DisplayPalDat				: StructPalData;	//Für die Anzeige der Daten im FlexOP
+	m_bGotoNextState			: BOOL;				//Variable für die Automatikschrittkette, Weiterschaltbedingung/Transition erfüllt
+	m_AutoActive				: BOOL;				//Baugruppe Automatik Aktiv
+	m_AutoFw					: BOOL;				//Ansteuerung Förderer Vorwärts
+	m_AutoBw					: BOOL;				//Ansteuerung Förderer Rückwärts
+	m_Trigger_CorrData			: BOOL;				//Hilfsvariable für Datenkorrektur
+	{attribute 'OPC.UA.DA' := '1'}
+	m_Conveyor_Sensor1			: BOOL;				//entprelltes/Invertiertes Signal Sensor 1
+	{attribute 'OPC.UA.DA' := '1'}
+	m_Conveyor_Sensor2			: BOOL;				//entprelltes/Invertiertes Signal Sensor 2
+	
+	m_AutoStopperDown			: BOOL;				//Ansteuerung Stopper TRUE := ab; FALSE := auf;
+	{attribute 'OPC.UA.DA' := '1'}
+	m_StopperOut				: BOOL;				//entprelltes Sensor Signal Stopper oben
+	{attribute 'OPC.UA.DA' := '1'}
+	m_StopperIn					: BOOL;				//entprelltes Sensor Signal Stopper unten
+
+	m_MinTransportTimeOk		: BOOL;				//Minimale Transportzeit überschritten			
+	m_VelSlow					: BOOL;				//Umschaltung Geschwindigkeit nVelSlow
+	m_Vel						: INT;				//aktuelle Sollgeschwindigkeit
+	m_TransportActive			: BOOL;				//Transport aktiv
+	m_ExtStationFinished		: BOOL;				//Station Aktion beendet
+	mVisuVel: INT;
+	mVisuAcc: DINT;
+	Err_DatenGeloescht		: BOOL;				//Err Variable wenn Daten auf dem Platz gelöscht wurden
+
+	{attribute 'OPC.UA.DA'  := '1'}
+	m_Pal					: BOOL;
+	{attribute 'OPC.UA.DA'  := '1'}
+	m_Warn					: BOOL;
+	{attribute 'OPC.UA.DA'  := '1'}
+	m_Error					: BOOL;
+END_VAR
+//Kommandos externe Logik
+VAR CONSTANT
+	CLEAR_DATA		: INT := -1;
+	WAIT_FOR_CMD	: INT := 1;
+	SEND_PAL_1		: INT := 10;
+	SEND_PAL_2		: INT := 20;
+	RECEIVE_PAL_2	: INT := 50;
+	RECEIVE_PAL_1	: INT := 60;
+	PAL_INPOS		: INT := 100;
+END_VAR
+
+//TransferMode
+VAR CONSTANT
+	TransferReady			: INT := 1;	//Platz bereit für Transfer
+	TransferSendSide1		: INT := 2;	//senden Seite 1
+	TransferSendSide2		: INT := 3;	//senden Seite 2
+	TransferSendSide3		: INT := 4; //senden Seite 3
+	TransferReceiveSide1	: INT := 5;	//empfangen Seite 1
+	TransferReceiveSide2	: INT := 6;	//empfangen Seite 2	
+	TransferReceiveSide3	: INT := 7; //empfangen Seite 3
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_General();
+A_Init();
+A_Msg();
+A_TransferMode();
+
+//MoviMot mit direkter EtherCat Anbindung
+IF ConfigMoviMotEtc THEN
+	A_ItemEtc();
+ELSE
+	A_Item();	
+END_IF
+
+//Logik im Automatikablauf in Logikbaustein ausgelagert
+IF ConfigExtLogicActive THEN
+	A_InterfaceLogic();
+END_IF;
+//Stopper aktiv
+IF OptionStopper THEN
+	A_ItemStopper();
+END_IF;
+//Automaitkablauf in Externen Editor ausgelagert
+IF NOT ExtCmdActive THEN
+	A_SFC_Auto();
+	A_SFC_Reset();
+END_IF;
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_General" Id="{4b850de2-807e-4afa-ad2d-85f1b72dfa75}">
+      <Implementation>
+        <ST><![CDATA[
+fbFxCmdToAutoCycle(
+	ControlPar:= m_ControlPar, 
+	StatusPar:= StatusPar, 
+	nHandFuncNoStart:= 1, 
+	ModeSingle:= , 
+	CmdCycleStep:= , 
+	CmdAutoStop:= , 
+	CmdResetStop:= , 
+	Disable:= , 
+	AutoActive=> m_AutoActive, 
+	AutoCycleActive=> Statuspar.AutoCycleActive, 
+	ResetActive=> Statuspar.ResetActive, 
+	TrgAutoCycle=> , 
+	TrgAutoCycleStart=> , 
+	TrgAutoCycleStop=> , 
+	TrgReset=> , 
+	TrgResetStart=> , 
+	TrgResetStop=> );
+	
+//Betriebsmodus angewählt
+m_OpModeValid := m_ControlPar.SysInfo.ModeHand OR m_ControlPar.SysInfo.ModeAuto;
+
+//Nachlaufzeit, Sensor 1 Band anfang, Lichttaster
+TON_Sensor1(IN:=iConveyorSensor1_occupied,PT:=nDelConveyorOccupied,Q=>m_Conveyor_Sensor1);
+
+//Nachlaufzeit, Sensor 2 Band Ende, Lichttaster
+TON_Sensor2(IN:=iConveyorSensor2_occupied,PT:=nDelConveyorOccupied,Q=>m_Conveyor_Sensor2);
+
+//Minimale Transportzeit erreicht
+TON_MinTransTime(IN:= (m_AutoFw OR m_AutoBw) AND m_AutoActive, PT:= nMinTransportTime);
+IF TON_MinTransTime.Q THEN
+	m_MinTransportTimeOk := TRUE;
+END_IF;
+
+//Datenmanipulation
+TP_CorrData(IN:= CorrDataReq, PT:= T#500MS, Q=> CorrDataReq);
+
+//Dalettendaten an OPC UA Struct übergeben
+DisplayPalDat := PalDat;
+
+TOF_ConveyorEmpty(IN:= m_Conveyor_Sensor1 OR m_Conveyor_Sensor2, PT:= nDelConveyorEmpty, Q=> PlaceOccupied);
+
+//Sollgeschwindigkeit übergeben
+IF m_VelSlow THEN
+	m_Vel := nVelSlow;
+ELSE
+	m_Vel := nVel;
+END_IF;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Init" Id="{22d52ef4-38c3-438a-9f1a-3ab11efb0f6b}">
+      <Implementation>
+        <ST><![CDATA[
+//Reset ? (todo, noch unklar was hier passieren soll)
+IF Statuspar.ResetActive THEN
+	nState:= 0;						
+END_IF;
+
+StatusPar.InitialPosition:=TRUE; //todo
+
+//manuelle Datenmanipulation (1 delete, 2 copy from PalDat1, 3 copy from PalDat2, 4 set DataHandle)
+IF (CorrDataReq AND m_Trigger_CorrData) THEN
+	m_Trigger_CorrData := FALSE;
+	
+	CASE nCorrDataType OF 
+		//------------------------------------------------------
+		1: //delete Data (z.B. nach man.Entnahme des Transportgutes vom Förderer)
+			nCorrDataType:= 0;
+			PalDat:= PalDatClr;
+			Err_DatenGeloescht:= TRUE;
+			nState := 0;
+			nSendCmd := CLEAR_DATA;
+			
+		2: //copy from PalDat Seite 1
+			nCorrDataType:= 0;
+			PalDat:= PalDat1;
+			PalDat1:= PalDatClr;
+		
+		3: //copy from PalDat Seite 2
+			nCorrDataType:= 0;
+			PalDat:= PalDat2;
+			PalDat2:= PalDatClr;
+		
+		4: //set DataHandle (manuelles einbuchen eines def.DatenHandels)
+			nCorrDataType:= 0;
+			PalDat:= PalDatClr;
+			PalDat.Handle:= 1;
+			PalDat.PaletteLeer := FALSE;
+	END_CASE;
+	
+END_IF
+
+IF (NOT CorrDataReq) THEN
+	m_Trigger_CorrData:= TRUE;
+	Err_DatenGeloescht:= FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_InterfaceLogic" Id="{bce5ec87-c4ba-4aa7-a0f5-0a23e8d13a21}">
+      <Implementation>
+        <ST><![CDATA[//Initialisierung, nSendCmd darf nicht 0 sein
+IF nSendCmd = 0 THEN
+	nSendCmd := WAIT_FOR_CMD;
+END_IF;
+
+//Cmd abgeschlossen
+IF nReceiveCmd = nSendCmd THEN
+	nSendCmd := WAIT_FOR_CMD;
+END_IF;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Item" Id="{f21cc117-753b-433a-8384-149789038cdb}">
+      <Implementation>
+        <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
+(*
+IF ExtCmdActive THEN
+	m_AutoFw := fbDrive.AutoFW; 
+	m_AutoBw := fbDrive.AutoBW;
+	nMaxTransportTime := fbDrive.nDelTOutErr; 
+ELSE
+	fbDrive.AutoFW := m_AutoFw; 
+	fbDrive.AutoBW := m_AutoBw;
+	fbDrive.nDelTOutErr := nMaxTransportTime; 
+END_IF;
+*)
+
+//Antriebförderer MoviMot
+fbDrive_1(
+	//Eingänge
+	nHandFuncNoStart:= nHandFuncNoStart, 
+	ModeSingle:= , 
+	AutoActive:= m_AutoActive, 
+	AutoFW:= m_AutoFw, 
+	AutoBW:= m_AutoBw, 
+	DisableFW:= , 
+	DisableBW:= , 
+	iDriveOK:= , 
+	CheckDrive:= ConfigCheckDrive, 
+	CheckTOut:= ConfigCheckTransportTime, 
+	nDelDriveErr:= T#1S, 
+	nDelTOutErr:= ,
+	bAutoF2:= , 
+	
+	//Ausgänge
+	ItemInfo=> itemInfDrive, 
+	strDiag=> ,
+	oFW=> oFW, 
+	oBW=> oBW, 	 
+	oF2=> oF2, 
+	oReset=> ResetMoviMot);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemEtc" Id="{82072f8b-90fa-4360-b3f4-14f5cdc004bd}">
+      <Implementation>
+        <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
+
+IF ExtCmdActive THEN
+	m_AutoFw := fbDriveEtc_1.AutoFW; 
+	m_AutoBw := fbDriveEtc_1.AutoBW;
+ELSE
+	fbDriveEtc_1.AutoFW := m_AutoFw; 
+	fbDriveEtc_1.AutoBW := m_AutoBw;
+	fbDriveEtc_1.nDelTOutErr := nMaxTransportTime; 
+	fbDriveEtc_1.nVel := m_Vel;
+	fbDriveEtc_1.nAcc := nAcc;
+END_IF;
+
+
+//Antriebförderer MoviMot mit direkter EtherCat Anbindung
+fbDriveEtc_1(
+	//Eingänge	
+	nHandFuncNoStart:= nHandFuncNoStart, 
+	ModeSingle:= , 
+	AutoActive:= m_AutoActive, 
+	AutoFW:= , 
+	AutoBW:= , 
+	DisableFW:= , 
+	DisableBW:= , 
+	iDriveOK:= , 
+	CheckDrive:= ConfigCheckDrive, 
+	CheckTOut:= ConfigCheckTransportTime, 
+	nDelDriveErr:= T#1S, 
+	nDelTOutErr:= , 
+	ModeInverse:= ConfigDriveRotationInvers, 
+	iPIArr:= arrIn, 
+	DO0:= DO0, 
+	DO1:= DO1, 
+	nVel:= , 
+	nAcc:= , 
+	nVelIncManual:= ,
+	
+	//Ausgänge 
+	ItemInfo=> itemInfDrive,
+	strDiag=> ,
+	oFW=> , 
+	oBW=> ,
+	oPOArr=> arrOut, 
+	nCurrVel=> mVisuVel, 
+	nCurrAct=> mVisuAcc, 
+	nEncoderVal=> , 
+	nCounterVal=> , 
+	nErrNo=> nDriveErrNo, 
+	nErrCodeMFE=> , 
+	StateDI0=> StateDI0, 
+	StateDI1=> StateDI1, 
+	StateDI2=> StateDI2, 
+	StateDI3=> StateDI3, 
+	StateDI4_DO0=> StateDI4_DO0, 
+	StateDI5_DO1=> StateDI5_DO1);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemStopper" Id="{5d4ed738-0890-4e90-8388-18c1664fba90}">
+      <Implementation>
+        <ST><![CDATA[
+//Zuweisung ExtCmd
+IF NOT ExtCmdActive THEN
+	
+//ELSE
+	fbStopper.AutoOut := NOT m_AutoStopperDown; 
+	fbStopper.AutoIn := m_AutoStopperDown;
+	fbStopper.nTimeOutEndPos := nTimeOutStopper; 
+END_IF;
+
+//Stopper am Ende des Förderers
+fbStopper(
+	//Eingänge
+	nHandFuncNoStart:= nHandFuncNoStart + 2,
+	ModeSingle:= , 
+	ModeContinuousSelfHolding:= , 
+	AutoActive:= m_AutoActive, 
+	AutoOut:= , 
+	AutoIn:= , 
+	iPosOut:= iStopperOut, 
+	iPosIn:= iStopperIn, 
+	DisableOut:= FALSE, 
+	DisableIn:= FALSE, 
+	CheckEndPos:= OptionStopper AND (m_AutoActive OR StatusPar.ResetActive), 
+	eCheckMode:= , 
+	bShowDetailErr:= TRUE, 
+	nDelEndPos:= nDelCylInPos, 
+	nTimeOutEndPos:= nTimeOutStopper, 
+	nRefillPulse:= , 
+	nVzFillOK:= , 
+	nFillUndefPulse:= T#0S, 
+	nFillUndefPause:= ,
+	
+	//Ausgänge
+	ItemInfo=> itemInfStopper, 
+	strDiag=> ,  
+	inPosOut=> m_StopperOut, 
+	inPosIn=> m_StopperIn, 
+	oMoveOut=> oStopperOut, 
+	oMoveIn=> oStopperIn);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg" Id="{e922fb74-12ed-4f2e-b402-c0547d4ca618}">
+      <Implementation>
+        <ST><![CDATA[
+//Daten vorhanden. obwohl Segemnt leer?
+fberrHasDataNoPallet(
+	//Eingänge
+	In:= m_ModeAutoActive AND NOT (fbDriveEtc_1.AutoBW OR fbDriveEtc_1.AutoFW) AND (nTransferMode = TransferReady) AND (NOT PlaceOccupied AND PalDat.Handle > 0), 
+	Inactive:= IgnoreData, 
+	nDelOn:= T#20MS, 
+	nDelOff:= , 
+	ResetOnErr:= , 
+	AllowQuitInModeHand:= ,
+	//Ausgänge
+	Q=> ,  
+	ResetReq=> , 
+	TrgOn=> );
+	
+//keine Daten vorhanden, obwohl Segment belegt?
+fberrHasPalletNoData(
+	//Eingänge
+	In:= m_ModeAutoActive AND NOT (fbDriveEtc_1.AutoBW OR fbDriveEtc_1.AutoFW) AND (nTransferMode = TransferReady) AND (PlaceOccupied AND PalDat.Handle <= 0),
+	Inactive:= IgnoreData, 
+	nDelOn:= T#20MS, 
+	nDelOff:= , 
+	ResetOnErr:= , 
+	AllowQuitInModeHand:= ,
+	//Ausgänge
+	Q=> ,  
+	ResetReq=> , 
+	TrgOn=> );
+	
+//Minimaletransportzeit unterschritten beim eintakten
+fbErrMinTransportTime(
+	//Eingänge
+	In:= (NOT m_MinTransportTimeOk AND m_Conveyor_Sensor2 AND m_AutoFw AND nState < 20 AND nState > 0) 
+			OR (NOT m_MinTransportTimeOk AND m_Conveyor_Sensor1 AND m_AutoBw AND nState < 40 AND nState > 30), 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= , 
+	ResetOnErr:= , 
+	AllowQuitInModeHand:= ,
+	//Ausgänge
+	Q=> ,  
+	ResetReq=> , 
+	TrgOn=> );
+	
+//Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
+fbErrConfigBw(
+	//Eingänge
+	In:= NOT OptionBackward AND MoveBw,
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= , 
+	ResetOnErr:= , 
+	AllowQuitInModeHand:= ,
+	//Ausgänge
+	Q=> ,  
+	ResetReq=> , 
+	TrgOn=> );
+	
+//Maximale Transportzeit ist <= Minimaletransportzeit
+fbErrTransportTime(
+	//Eingänge
+	In:= nMaxTransportTime < nMinTransportTime,
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= , 
+	ResetOnErr:= , 
+	AllowQuitInModeHand:= ,
+	//Ausgänge
+	Q=> ,  
+	ResetReq=> , 
+	TrgOn=> );
+
+//Daten würden auf den Platz gelöscht 
+fbErrDeleteData(
+	In:= Err_DatenGeloescht, 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= , 
+	ResetOnErr:= TRUE, 
+	AllowQuitInModeHand:= , 
+	//Ausgänge
+	Q=> ,
+	ResetReq=> , 
+	TrgOn=> );	
+	
+//erstellen Errorcode
+FxMultiBoolToDint_Error(
+	Bit0:= itemInfDrive.err1, 
+	Bit1:= itemInfDrive.err2, 
+	Bit2:= itemInfStopper.err1, 
+	Bit3:= itemInfStopper.err2, 
+	Bit4:= itemInfStopper.err3, 
+	Bit5:= fberrHasDataNoPallet.Q, 
+	Bit6:= fberrHasPalletNoData.Q, 
+	Bit7:= fbErrMinTransportTime.Q,
+	Bit8:= fbErrConfigBw.Q, 
+	Bit9:= fbErrTransportTime.Q, 
+	Bit10:= fbErrDeleteData.Q, 
+	Bit11:= , 
+	Bit12:= , 
+	Bit13:= , 
+	Bit14:= , 
+	Bit15:= , 
+	Bit16:= , 
+	Bit17:= , 
+	Bit18:= , 
+	Bit19:= , 
+	Bit20:= , 
+	Bit21:= , 
+	Bit22:= , 
+	Bit23:= , 
+	Bit24:= , 
+	Bit25:= , 
+	Bit26:= , 
+	Bit27:= , 
+	Bit28:= , 
+	Bit29:= , 
+	Bit30:= , 
+	Bit31:= , 
+	nDint=> nErrorCode);
+	
+//erstellen Warncode
+FxMultiBoolToDint_Warnung(
+	Bit0:= itemInfDrive.wrn1,
+	Bit1:= ,
+	nDint=> nWarnCode);
+//erstellen Infocode
+FxMultiBoolToDint_Info(
+	Bit0:= ,
+	nDint=> nInfoCode);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Auto" Id="{f8983d08-b61f-4f29-aa6c-8b12668ca7be}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+
+	//init... 
+	m_VelSlow := FALSE;
+	
+	IF ExtStationFinished THEN
+		ExtStationRequest := FALSE;
+		m_ExtStationFinished := TRUE;
+	END_IF;
+	IF NOT OptionStation THEN
+		m_ExtStationFinished := TRUE;
+	END_IF;
+
+	
+//----------------------------------------------------------
+//ST-Schrittkette für Automatikablauf
+m_bGotoNextState:=FALSE;
+CASE nState OF 
+	//------------------------------------------------------
+	0: //Grundstellung -> prüfen, ob Aktion ansteht
+
+		(*
+		eintakten 0-99
+		nState:= 10		Palette eintakten von Seite 1, vorwärts einfahren
+		nState:= 30		Palette eintakten von Seite 2, rückwärts einfahren
+		austakten 100-199
+		nState:= 100	Palette austakten nach Seite 1, rückwärts ausfahren	
+		nState:= 120	Palette austakten nach Seite 2, vorwärts ausfahren			
+		*)
+
+		(* init... *)
+		m_AutoFw:= FALSE;
+		m_AutoBw:= FALSE;
+		
+		//vorwärts einfahren ?
+		IF (ConfigExtLogicActive AND (nReceiveCmd = WAIT_FOR_CMD)) OR (NOT ConfigExtLogicActive) THEN		
+			IF (NOT PlaceOccupied) AND InTransferPar1.SendOK AND NOT MoveBw THEN 
+				IF (PalDat.Handle = 0) OR IgnoreData THEN
+					nSendCmd := WAIT_FOR_CMD;
+					nState:= 10;
+					IF ConfigExtLogicActive THEN
+						nSendCmd := nReceiveCmd;
+					END_IF;						
+				END_IF;
+			END_IF;
+		END_IF;
+		
+		//vorwärts ausfahren ?
+		IF (ConfigExtLogicActive AND (nReceiveCmd = SEND_PAL_2)) OR (NOT ConfigExtLogicActive) THEN
+			IF m_ModeAutoActive AND PlaceOccupied AND m_ExtStationFinished AND NOT MoveBw THEN
+				nTransferMode := TransferSendSide2; //TransferSendSide1
+			END_IF;
+		END_IF;
+		IF OutTransferPar2.SendOK AND InTransferPar2.ReceiveReq THEN 
+			IF (PalDat.Handle > 0) OR IgnoreData THEN
+				nState:= 120;
+				IF ConfigExtLogicActive THEN
+					nSendCmd := nReceiveCmd;
+				END_IF;						
+			END_IF;
+		END_IF;	
+
+		//rückwärts einfahren?
+		IF (ConfigExtLogicActive AND (nReceiveCmd = RECEIVE_PAL_1)) OR (NOT ConfigExtLogicActive) THEN	
+			IF (NOT PlaceOccupied) AND InTransferPar2.SendOK AND OptionBackward AND m_ExtStationFinished AND MoveBw THEN 
+				IF (PalDat.Handle = 0) OR IgnoreData THEN
+					nSendCmd := WAIT_FOR_CMD;
+					nState:= 30;	
+					IF ConfigExtLogicActive THEN
+						nSendCmd := nReceiveCmd;
+					END_IF;					
+				END_IF;
+			END_IF;
+		END_IF;
+		
+		//rückwärts ausfahren?
+		IF (ConfigExtLogicActive AND (nReceiveCmd = SEND_PAL_1)) OR (NOT ConfigExtLogicActive) THEN
+			IF m_ModeAutoActive AND PlaceOccupied AND OptionBackward AND m_ExtStationFinished AND MoveBw THEN
+				nTransferMode := TransferSendSide1;					// nTransferMode := TransferReceiveSide2;						
+			END_IF;	
+		END_IF;
+		IF OutTransferPar1.SendOK AND InTransferPar1.ReceiveReq THEN 
+			nState:= 100;	
+			IF ConfigExtLogicActive THEN
+				nSendCmd := nReceiveCmd;
+			END_IF;
+		END_IF;
+		
+		//Auto aktiv ?
+		IF (NOT m_ModeAutoActive) THEN 
+			nState:= 0;			
+			nTransferMode := TransferReady;			
+		END_IF;
+
+		
+	//------------------------------------------------------
+	//Palette eintakten von Seite 1, vorwärts einfahren
+	10: //Stopper vorhanden?
+		IF OptionStopper THEN
+			m_AutoStopperDown := FALSE;
+			//transition
+			m_bGotoNextState := m_StopperOut;
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF
+		
+	11: //Palette eintakten
+		m_AutoFw:= InTransferPar1.SendOK AND InTransferPar1.MoveEnable AND (NOT m_Conveyor_Sensor2);
+		
+		//TransferMode vorwärts eintakten
+		nTransferMode := TransferReceiveSide1;	
+		IF iConveyorSensor2_occupied THEN
+			m_VelSlow := TRUE;		//Geschw./Beschl. heruntersetzen um letztes Stück langsam zu fahren
+		END_IF
+		IF m_AutoFw THEN
+			m_TransportActive := TRUE;
+		END_IF;
+		
+		//transition
+		m_bGotoNextState:= m_ModeAutoActive AND m_Conveyor_Sensor2;
+		
+	12: //Takt Daten 
+		IF (NOT IgnoreData) THEN
+			PalDat:= PalDat1;
+			PalDat1:= PalDatClr;
+		END_IF;
+		nSendCmd := RECEIVE_PAL_1;
+		//transition
+			m_bGotoNextState:= TRUE;
+		(*//Cmd bestätigen
+		IF ConfigExtLogicActive THEN
+			IF (nReceiveCmd = WAIT_FOR_CMD) THEN
+				nSendCmd := RECEIVE_PAL_1;
+			END_IF;
+			//transition
+			m_bGotoNextState:= (nReceiveCmd = RECEIVE_PAL_1);
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF;*)
+		
+	13: //Station vorhanden?
+		IF OptionStation THEN
+			ExtStationRequest := TRUE;
+			//transition
+			m_bGotoNextState:= TRUE;
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF;
+		
+	14: //Palette InPos an Logic
+		IF ConfigExtLogicActive THEN
+			IF (nReceiveCmd = WAIT_FOR_CMD) THEN
+				nSendCmd := PAL_INPOS;
+			END_IF;
+			//transition
+			m_bGotoNextState:= (nReceiveCmd = PAL_INPOS);
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF;
+			
+	15: //Ende
+		nSendCmd := WAIT_FOR_CMD;
+		m_MinTransportTimeOk := FALSE;
+		nTransferMode := TransferReady;
+		nState:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	//Palette eintakten von Seite 2, rückwärts einfahren
+	30: //Stopper vorhanden?
+		IF OptionStopper THEN
+			m_AutoStopperDown := TRUE;
+			//transition
+			m_bGotoNextState := m_StopperIn;
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF	
+		
+	31: //Palette eintakten
+		m_AutoBw:= InTransferPar2.SendOK AND InTransferPar2.MoveEnable AND NOT m_Conveyor_Sensor1;
+		//TransferMode rückwärts eintakten
+		nTransferMode := TransferReceiveSide2;	//TransferReceiveSide1
+		IF m_AutoBw THEN
+			m_TransportActive := TRUE;
+		END_IF;
+		
+		//transition
+		m_bGotoNextState:= m_ModeAutoActive AND m_Conveyor_Sensor1;
+		
+	32: //Takt Daten 
+		IF (NOT IgnoreData) THEN
+			PalDat:= PalDat2;
+			PalDat2:= PalDatClr;
+		END_IF;
+		//Cmd bestätigen
+		IF ConfigExtLogicActive THEN
+			IF (nReceiveCmd = WAIT_FOR_CMD) THEN
+				nSendCmd := RECEIVE_PAL_2;
+			END_IF;
+			//transition
+			m_bGotoNextState:= (nReceiveCmd = RECEIVE_PAL_2);
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF;
+		
+	33: //Palette InPos an Logic
+		IF ConfigExtLogicActive THEN
+			IF (nReceiveCmd = WAIT_FOR_CMD) THEN
+				nSendCmd := PAL_INPOS;
+				//transition
+				m_bGotoNextState:= (nReceiveCmd = PAL_INPOS);
+			END_IF;
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF;
+		
+	34: //Ende
+		nSendCmd := WAIT_FOR_CMD;
+		m_MinTransportTimeOk := FALSE;
+		nTransferMode := TransferReady;
+		nState:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	//Palette austakten nach Seite 1, rückwärts ausfahren
+	100: //Stoppper vorhanden?
+		(*
+		IF OptionStopper THEN										//Gibt es beim Rückwärts austakten einen Stopper?
+			m_AutoStopperDown := TRUE;
+			//transition
+			m_bGotoNextState := m_StopperIn;
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF	
+		*)
+		m_bGotoNextState:= TRUE;
+	101: //Palette austakten
+		m_AutoBw:= m_ModeAutoActive AND InTransferPar1.ReceiveActive AND InTransferPar1.MoveEnable;
+		//TransferMode Rückwärts austakten
+		nTransferMode := TransferSendSide1;	
+		IF m_AutoBw THEN
+			m_TransportActive := TRUE;
+		END_IF;
+		
+		//transition
+		m_bGotoNextState:= m_ModeAutoActive AND (NOT InTransferPar1.ReceiveReq);
+		
+	102: //Cmd bestätigen
+		IF ConfigExtLogicActive THEN
+			nSendCmd := SEND_PAL_1;
+			//transition
+			m_bGotoNextState:= (nReceiveCmd = WAIT_FOR_CMD);			
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF;
+		
+	103: //Ende
+		nSendCmd := WAIT_FOR_CMD;
+		m_TransportActive := FALSE;
+		m_ExtStationFinished := FALSE;
+		nTransferMode := TransferReady;
+		nState:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	//Palette austakten nach Seite 2, vorwärts ausfahren
+	120: //Stopper vorhanden?
+		IF OptionStopper THEN
+			m_AutoStopperDown := TRUE;
+			//transition
+			m_bGotoNextState := m_StopperIn;
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF	
+		
+	121: //Palette austakten
+		m_AutoFw:= m_ModeAutoActive AND InTransferPar2.ReceiveActive AND InTransferPar2.MoveEnable;
+		//TransferMode vorwärts austakten
+		nTransferMode := TransferSendSide2;	
+		IF m_AutoFw THEN
+			m_TransportActive := TRUE;
+		END_IF;
+		
+		//transition
+		m_bGotoNextState:= m_ModeAutoActive AND (NOT m_Conveyor_Sensor2) AND (NOT InTransferPar2.ReceiveReq);
+		
+	122: //Cmd bestätigen
+		IF ConfigExtLogicActive THEN
+			nSendCmd := SEND_PAL_2;
+			//transition
+			m_bGotoNextState:= (nReceiveCmd = WAIT_FOR_CMD);			
+		ELSE
+			//transition
+			m_bGotoNextState:= TRUE;
+		END_IF;
+		
+	123: //Ende
+		nSendCmd := WAIT_FOR_CMD;
+		nTransferMode := TransferReady;
+		m_ExtStationFinished := FALSE;
+		nState:=0; //Zurück in Grundstellung	
+
+END_CASE
+
+
+IF m_bGotoNextState THEN
+	nState:=nState+1;
+END_IF
+m_bGotoNextState:=FALSE;
+
+
+
+
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Reset" Id="{99a646ba-d93f-497f-b9ff-f110aa562aa8}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Grundstellungsfahrt/Automatik-Reset
+//übergeordnete Überwachungen
+IF fbFxCmdToAutoCycle.TrgReset THEN
+//	nState:=1000; //starte Grundstellungsablauf
+	IF ExtTransferMode < 1 THEN
+		nTransferMode := TransferReady;
+	END_IF;
+	StatusPar.InitialPosition := TRUE;
+END_IF
+IF NOT fbFxCmdToAutoCycle.ResetActive AND (nState>1000) THEN
+//	nState:=0; // Schrittkette zurücksetzen
+END_IF
+
+
+//----------------------------------------------------------
+//ST-Schrittkette für Grundstellungsablauf
+m_bGotoNextState:=FALSE;
+CASE nState OF 
+	//------------------------------------------------------
+	0: //Grundstellung->nothing to do...	
+	
+	//------------------------------------------------------
+	1000: //Resetstart erkannt
+		//ruecksetzen.....
+		StatusPar.InitialPosition := FALSE; //Reset aktiv
+		m_bGotoNextState:= TRUE;
+
+	1001: 
+		nState:=1099;
+
+	//------------------------------------------------------
+	1099: //Reset-End - warten, bis Schrittkette zurückgesetzt wird
+		StatusPar.InitialPosition := TRUE;
+		
+END_CASE
+IF m_bGotoNextState THEN
+	nState:=nState+1;
+END_IF
+m_bGotoNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_TransferMode" Id="{baaed6bc-6d05-4c50-aa92-47ec36a0c8ba}">
+      <Implementation>
+        <ST><![CDATA[//TransferMode bedient das TransferPar
+IF nTransferMode < 1 THEN
+	nTransferMode := TransferReady;
+END_IF;
+
+//MoveEnable TransferPar
+OutTransferPar1.MoveEnable:= m_PeriEnable AND m_ModeAutoActive;
+OutTransferPar2.MoveEnable:= m_PeriEnable AND m_ModeAutoActive;
+
+
+IF ExtCmdActive THEN
+	nTransferMode := ExtTransferMode;
+END_IF;
+
+CASE nTransferMode OF
+	1,4,7: //Transfer Ready
+	//Reset TransferPar 1
+	OutTransferPar1.ReceiveReq := NOT (m_Conveyor_Sensor1 OR m_Conveyor_Sensor2);
+	OutTransferPar1.ReceiveActive := FALSE;
+	OutTransferPar1.SendActive := FALSE;
+	OutTransferPar1.SendOK := FALSE;
+	//Reset TransferPar 2
+	OutTransferPar2.ReceiveReq := NOT m_Conveyor_Sensor2 AND NOT m_Conveyor_Sensor1; //AND NOT m_Conveyor_Sensor1; hinzugefügt
+	OutTransferPar2.ReceiveActive := FALSE;
+	OutTransferPar2.SendActive := FALSE;
+	OutTransferPar2.SendOK := FALSE;
+	//Transferaktiv
+	m_TransportActive := FALSE;
+	
+	2: //Palette rückwärts austakten
+	//SET TransferPar 1 send
+	OutTransferPar1.SendOK := TRUE;
+	OutTransferPar1.SendActive := fbDriveEtc_1.oFW OR fbDriveEtc_1.oBW;
+	//Transferaktiv
+	IF OutTransferPar1.SendActive THEN
+		m_TransportActive := TRUE;
+	END_IF;
+	
+	3: //Palette vorwärts austakten
+	//SET TransferPar 2 send
+	OutTransferPar2.SendOK := TRUE;
+	OutTransferPar2.SendActive := fbDriveEtc_1.oFW OR fbDriveEtc_1.oBW;		//fbDrive_1.oBW
+	//Transferaktiv
+	IF OutTransferPar2.SendActive THEN
+		m_TransportActive := TRUE;
+	END_IF;
+		
+	5: //Palette vorwärts empfangen
+	//SET TransferPar 2 receive
+	OutTransferPar1.ReceiveReq := TRUE;											
+	OutTransferPar1.ReceiveActive := fbDriveEtc_1.oFW OR fbDriveEtc_1.oBW;		//fbDrive_1.oBW
+	//Transferaktiv
+	IF OutTransferPar1.ReceiveActive THEN
+		m_TransportActive := TRUE;
+	END_IF;
+	
+	6: //Palette rückwärts empfangen
+	//SET TransferPar 2 receive
+	OutTransferPar2.ReceiveReq := TRUE;
+	OutTransferPar2.ReceiveActive := fbDriveEtc_1.oFW OR fbDriveEtc_1.oBW;		//fbDrive_1.oBW
+	//Transferaktiv
+	IF OutTransferPar2.ReceiveActive THEN
+		m_TransportActive := TRUE;
+	END_IF;
+	
+END_CASE;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_Init" Id="{7ebef976-9c5a-426e-88e7-d29c42dcaae4}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse
+
+//Anmelden der Items für die externe Kommandierung
+IF ConfigMoviMotEtc THEN
+	M_RegisterForExtCmd(fbDriveEtc_1, 1);
+ELSE
+	M_RegisterForExtCmd(fbDrive_1, 1);
+END_IF
+M_RegisterForExtCmd(fbStopper, 2);
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="PftFoerdererSEW">
+      <LineId Id="3" Count="6" />
+      <LineId Id="240" Count="0" />
+      <LineId Id="10" Count="21" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_General">
+      <LineId Id="2" Count="0" />
+      <LineId Id="42" Count="16" />
+      <LineId Id="8" Count="29" />
+      <LineId Id="1" Count="0" />
+      <LineId Id="41" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_Init">
+      <LineId Id="2" Count="16" />
+      <LineId Id="44" Count="0" />
+      <LineId Id="19" Count="23" />
+      <LineId Id="45" Count="0" />
+      <LineId Id="43" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_InterfaceLogic">
+      <LineId Id="7" Count="3" />
+      <LineId Id="3" Count="3" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_Item">
+      <LineId Id="2" Count="0" />
+      <LineId Id="36" Count="0" />
+      <LineId Id="3" Count="9" />
+      <LineId Id="37" Count="0" />
+      <LineId Id="13" Count="22" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_ItemEtc">
+      <LineId Id="2" Count="0" />
+      <LineId Id="54" Count="0" />
+      <LineId Id="3" Count="2" />
+      <LineId Id="7" Count="3" />
+      <LineId Id="55" Count="1" />
+      <LineId Id="11" Count="42" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_ItemStopper">
+      <LineId Id="42" Count="0" />
+      <LineId Id="32" Count="1" />
+      <LineId Id="36" Count="4" />
+      <LineId Id="2" Count="0" />
+      <LineId Id="41" Count="0" />
+      <LineId Id="3" Count="28" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_Msg">
+      <LineId Id="2" Count="70" />
+      <LineId Id="118" Count="11" />
+      <LineId Id="73" Count="0" />
+      <LineId Id="130" Count="0" />
+      <LineId Id="74" Count="43" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_SFC_Auto">
+      <LineId Id="326" Count="2" />
+      <LineId Id="339" Count="46" />
+      <LineId Id="646" Count="1" />
+      <LineId Id="386" Count="25" />
+      <LineId Id="648" Count="1" />
+      <LineId Id="412" Count="10" />
+      <LineId Id="665" Count="0" />
+      <LineId Id="423" Count="16" />
+      <LineId Id="652" Count="0" />
+      <LineId Id="651" Count="0" />
+      <LineId Id="650" Count="0" />
+      <LineId Id="442" Count="52" />
+      <LineId Id="669" Count="0" />
+      <LineId Id="495" Count="0" />
+      <LineId Id="653" Count="0" />
+      <LineId Id="497" Count="15" />
+      <LineId Id="654" Count="0" />
+      <LineId Id="656" Count="0" />
+      <LineId Id="515" Count="45" />
+      <LineId Id="666" Count="0" />
+      <LineId Id="561" Count="7" />
+      <LineId Id="667" Count="0" />
+      <LineId Id="569" Count="1" />
+      <LineId Id="657" Count="0" />
+      <LineId Id="572" Count="18" />
+      <LineId Id="670" Count="0" />
+      <LineId Id="591" Count="0" />
+      <LineId Id="668" Count="0" />
+      <LineId Id="592" Count="16" />
+      <LineId Id="659" Count="0" />
+      <LineId Id="610" Count="18" />
+      <LineId Id="671" Count="0" />
+      <LineId Id="629" Count="16" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_SFC_Reset">
+      <LineId Id="2" Count="1" />
+      <LineId Id="5" Count="2" />
+      <LineId Id="41" Count="1" />
+      <LineId Id="40" Count="0" />
+      <LineId Id="39" Count="0" />
+      <LineId Id="8" Count="15" />
+      <LineId Id="37" Count="0" />
+      <LineId Id="24" Count="12" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.A_TransferMode">
+      <LineId Id="1" Count="0" />
+      <LineId Id="208" Count="1" />
+      <LineId Id="73" Count="0" />
+      <LineId Id="210" Count="0" />
+      <LineId Id="74" Count="1" />
+      <LineId Id="72" Count="0" />
+      <LineId Id="77" Count="1" />
+      <LineId Id="27" Count="0" />
+      <LineId Id="79" Count="0" />
+      <LineId Id="172" Count="1" />
+      <LineId Id="82" Count="13" />
+      <LineId Id="97" Count="0" />
+      <LineId Id="174" Count="4" />
+      <LineId Id="200" Count="0" />
+      <LineId Id="179" Count="0" />
+      <LineId Id="201" Count="0" />
+      <LineId Id="180" Count="5" />
+      <LineId Id="202" Count="0" />
+      <LineId Id="186" Count="0" />
+      <LineId Id="203" Count="0" />
+      <LineId Id="187" Count="5" />
+      <LineId Id="204" Count="0" />
+      <LineId Id="193" Count="0" />
+      <LineId Id="205" Count="0" />
+      <LineId Id="194" Count="5" />
+      <LineId Id="206" Count="0" />
+      <LineId Id="124" Count="0" />
+      <LineId Id="207" Count="0" />
+      <LineId Id="125" Count="0" />
+      <LineId Id="81" Count="0" />
+      <LineId Id="80" Count="0" />
+      <LineId Id="29" Count="0" />
+    </LineIds>
+    <LineIds Name="PftFoerdererSEW.M_Init">
+      <LineId Id="3" Count="8" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,27 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '' *)
+(* @SYMFILEFLAGS := '2048' *)
+PROGRAM p_example_BPS_req_recipe
+VAR
+	(* Rüstkey anfordern *)
+	l_fb_request_recipe									:fb_BpsSharedRecipeKey:= (
+																	i_str_keytyp:= 'VUP');												(* Anforderungsauswahl *)
+	l_ui_occ													:UINT:= 65530;															(* OnlineChangeCounter *)
+END_VAR
+
+VAR_INPUT
+	i_b_start												:BOOL;																	(* manueller start *)
+END_VAR
+(* @END_DECLARATION := '0' *)
+	IF systeminfo.onlineChangeCount <> l_ui_occ THEN
+		l_ui_occ:= systeminfo.onlineChangeCount;
+		l_fb_request_recipe.i_str_IpAdrRemoteHost:= c_str_IPv4_ZP;														(* IPv4 Adresse wo BPS Dienst installiert *)
+	END_IF
+
+	(* Anforderung Rezepturdaten *)
+	l_fb_request_recipe(
+		i_str_orderProcessNumber:= _OrderInfo.str_OrderProcessNumber,													(* Auftragsnummer von Ausgabemodul *)
+		i_b_start:= i_b_start);																		(* manuelle Anforderung *)
+	i_b_start:= FALSE;
+END_PROGRAM

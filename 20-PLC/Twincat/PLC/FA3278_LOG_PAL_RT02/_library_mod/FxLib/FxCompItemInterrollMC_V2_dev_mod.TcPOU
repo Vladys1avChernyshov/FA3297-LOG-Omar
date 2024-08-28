@@ -1,0 +1,700 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompItemInterrollMC_V2_dev_mod" Id="{4d97c3df-f2d5-41bb-84db-669435ac490b}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+INTERROLL-Antriebsbaustein mit Multicontroller
+==========================================================
+FB bedient bis zu 4 Antriebsrollen der Firma Interroll.
+Es wird der Rolle ein Ausgangswert (o_Motor_Speed_Position) zwischen 5 und 100 bzw. -5 und -100 vorgegeben.
+Rolle läuft wenn dieser Ausgangswert >5 ist.
+Es kommt der selbe Ausgangswert als Feedback (i_Motor_Speed_Position) zurück wenn die Rolle läuft -> o_b_Motor_run.
+
+Überwachungen:
+	-> Motorstrom je Rolle
+	-> Fehlerzustand je Rolle
+	-> MultiControl im OP Mode
+	-> Motorspannung der MultiControl
+	-> Logikspannung der MultiControl
+
+Meldungen je MultiControl (ItemInfo)
+	- err1: Minimale Motorspannung unterschritten
+	- err2: Minimale Logikspannung unterschritten
+	- err3: Maximale Temperatur überschritten
+	- err4: Ungültige Echtzeitkommunikation
+	
+Meldungen je Motor (ItemInfoMotor1-4)
+	- err1: Motorfehler
+	- err2: Maximaler Motorstrom überschritten
+
+==========================================================
+:240124_MRl_V2_dev_mod
+	- Handverfahren gelöscht, wird im Fördererbaustein angesteuert
+	- ItemInfo für jeden Antrieb hinzugefügt
+	- vorwärts fahren -> positive Geschwindigkeit 5-100 vorgeben durch Förderer-FB
+	- rückwärts fahren -> negative Geschwindigkeit -5- -100 vorgeben durch Förderer-FB
+	- strDiag eingefügt
+	
+:230524_TB_V2:
+	- Komplettumbau mit Eliminierung Förderlogik
+	* Umbau aller FUB-Seiten in ST
+
+:V1_DH_180924:
+	- Uebernahme aus Multiprog FxDevicesLib_V3 InterrollMC_V3, Anpassung auf Twincat-Struktur 
+	- Anpassung der Variablenbezeichnungen auf Coding Convention
+	
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompItemInterrollMC_V2_dev_mod EXTENDS FxCompItem_V2_mod
+
+VAR_INPUT	
+
+	nConfig							:BYTE:= 2#0000_0000;	//Konfiguration FB
+													//BIT 0 - Do not Display Error "ProtectiveDoors open"
+													//BIT 1 - Do not Display Error "Motor manual Stop"
+													//BIT 2 - Deactivate MotorVoltage Error on OpenDoors
+													//BIT 3 - Reserve *)
+													//BIT 4 - 1 = Motor 1 exist / 0 = not exist
+													//BIT 5 - 1 = Motor 2 exist / 0 = not exist
+													//BIT 6 - 1 = Motor 3 exist / 0 = not exist
+													//BIT 7 - 1 = Motor 4 exist / 0 = not exist
+	nMaxCurrentMotor				:ARRAY[1..MAX_COUNT_MOTOR] OF INT(0..6000) := [5000, 5000, 5000, 5000]; //Maximaler Strom Motor [1..4]
+
+	//Ansteuerung der Rollen
+	iSafetyDoorsClosed				:BOOL:=TRUE;	//Schutztürkreis geschlossen
+	iEnergyOk						:BOOL:=FALSE;	//Energie eingeschaltet
+	iFuseMotorOK					:BOOL:=TRUE;	//Sicherung Motor ein
+	iFuseLogicOK					:BOOL:=TRUE;	//Sicherung Logik ein
+
+	MCControlParMotor1				: MCControlPar;	//ControlPar Motor 1
+	MCControlParMotor2				: MCControlPar;	//ControlPar Motor 2
+	MCControlParMotor3				: MCControlPar;	//ControlPar Motor 3
+	MCControlParMotor4				: MCControlPar;	//ControlPar Motor 4
+	
+	//Interroll
+	MotorError						:ARRAY[1..MAX_COUNT_MOTOR] OF BOOL;		//Fehler Motor [1..4]
+	nMotorActualCurrent				:ARRAY[1..MAX_COUNT_MOTOR] OF INT;		//Aktueller Strom Motor [1..4]
+	nMotorActualSpeedPosition		:ARRAY[1..MAX_COUNT_MOTOR] OF SINT;		//Aktuelle Geschwindigkeit Motor [1..4]
+
+	//MultiControler Interroll
+	iMultiCtrlWcState				:BOOL;				//WcState Multicontroller [0 = Data Valid / 1 = Data Invalid]
+
+	nMultiCtrlMotorVoltage			:INT;				//Motorspannung Multicontroller in mV
+	nMultiCtrlLogicVoltage			:INT;				//Logikspannung Multicontroller in mV
+	nMultiCtrlTemperature			:INT;				//Temperature Multicontroller in 1/10°C
+
+	nMultiCtrlMinVoltage			:INT(20..23):= 22;	//Minimale Spannung Multicontroller [V]
+	nMultiCtrlMaxTemp				:INT(30..55):= 50;	//Maximale  Temperature Multicontroller [°C]
+	
+	nDelErrorConditions				:TIME	:= T#3S;	//Verzögerungszeit für Fehlerüberwachungen
+	nDelErrorMaxCurrentMotor		:TIME	:= T#5S;	//Verzögerungszeit für Fehler bei Maximalstromüberschreitung
+	nDelErrorDirection				:TIME	:= T#1S;	//Verzögerungszeit bei Fehler Richtungsangabe 
+	
+END_VAR	
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}	
+	ItemInfoMotor1					: Fx_CompItemInfo;	//Status Motor 1 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	ItemInfoMotor2					: Fx_CompItemInfo;	//Status Motor 2 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	ItemInfoMotor3					: Fx_CompItemInfo;	//Status Motor 3 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	ItemInfoMotor4					: Fx_CompItemInfo;	//Status Motor 4 für Anzeige im FlexOP
+	
+	arrMotorVelocity				: ARRAY[1..MAX_COUNT_MOTOR] OF SINT;	//Geschwindigkeitsvorgabe an Motor
+	{attribute 'OPC.UA.DA' := '1'}
+	MotorOn1						: BOOL;				//Motor 1 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	MotorOn2						: BOOL;				//Motor 2 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	MotorOn3						: BOOL;				//Motor 3 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	MotorOn4						: BOOL;				//Motor 4 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      
+	MCStatusPar						: MCStatusPar;		//Statusstruktur MultiControl
+	{attribute 'OPC.UA.DA'  := '1'}
+	nInfoCode						: DINT;				//alle Infomeldungen, wird zur Anzeige im FlexOP verwendet
+	{attribute 'OPC.UA.DA'  := '1'}
+	nWarnCode						: DINT;				//alle Warnmeldungen, wird zur Anzeige im FlexOP verwendet
+	{attribute 'OPC.UA.DA'  := '1'}
+	nErrorCode						: DINT;				//alle Fehlermeldungen, wird zur Anzeige im FlexOP verwendet
+
+END_VAR
+VAR //lokale Variablen und Bausteine
+	FxMultiBoolToDint_Info		: FxMultiBoolToDInt_V3;	//erstellen Infocode
+	FxMultiBoolToDint_Warnung	: FxMultiBoolToDInt_V3;	//erstellen Warncode
+	FxMultiBoolToDint_Error		: FxMultiBoolToDInt_V3;	//erstellen Erroorcode
+	
+	TON_EnergyOK				:TON;	//Einschaltverzögerung Steuerspannung ein
+	TON_CheckError				:TON;	//Einschaltverzögerung Fehler überprüfen
+
+	TON_DelForwardOn			:ARRAY[1..MAX_COUNT_MOTOR] OF TON;	//Verzögerungszeit für Richtungswechsel vorwärts
+	TON_DelBackwardOn			:ARRAY[1..MAX_COUNT_MOTOR] OF TON;	//Verzögerungszeit für Richtungswechsel rückwärts
+	
+	R_TRIG_ErrorLog				:R_TRIG;	//Fehlerdetails schreiben
+	
+	//Fehlermeldungen
+	fbErrMinMotorVoltage		: SetErr;		//Eingangsspannung Motor unterhalb Minimal Grenze
+	fbErrMinLogicVoltage		: SetErr;		//Eingangsspannung Logik unterhalb Minimal Grenze
+	fbErrTemperature			: SetErr;		//Temperaturfehler am MultiControl
+	fbErrMotor1					: SetErr;		//Motorfehler Motor 1
+	fbErrMotor2					: SetErr;		//Motorfehler Motor 2
+	fbErrMotor3					: SetErr;		//Motorfehler Motor 3
+	fbErrMotor4					: SetErr;		//Motorfehler Motor 4
+	fbErrMaxCurrentMotor1		: SetErr;		//Motorstrom Überschreitung Motor 1
+	fbErrMaxCurrentMotor2		: SetErr;		//Motorstrom Überschreitung Motor 2
+	fbErrMaxCurrentMotor3		: SetErr;		//Motorstrom Überschreitung Motor 3
+	fbErrMaxCurrentMotor4		: SetErr;		//Motorstrom Überschreitung Motor 4
+	fbErrWcState				: SetErr;		//Ungültige Echtzeitkommunikation
+	
+	m_HandOn_MoveFW				:ARRAY[1..MAX_COUNT_MOTOR] OF BOOL;	//Handfunktion Move forward
+	m_HandOn_MoveBW				:ARRAY[1..MAX_COUNT_MOTOR] OF BOOL;	//Handfunktion Move backward
+	m_HandOff					:ARRAY[1..MAX_COUNT_MOTOR] OF BOOL;	//Handfunktion Stop
+
+	m_MotorExist				:ARRAY[1..MAX_COUNT_MOTOR] OF BOOL;	//Motoren 1,2,3,4 sind konfiguriert 
+	m_ActualMotor				:INT;								//aktuell angewählter Motor
+	
+	m_ErrMotorVoltageDeactive	:BOOL;	//Deaktivieren der Spannungsüberwachung
+	m_Error						:BOOL;	//Allgemeinerfehler
+	
+	m_Motor1DirectionLastFw		:BOOL;	//letzte Drehrichtung des Antriebs 0=Bw, 1=Fw
+	m_Motor2DirectionLastFw		:BOOL;  //letzte Drehrichtung des Antriebs 0=Bw, 1=Fw
+	m_Motor3DirectionLastFw		:BOOL;  //letzte Drehrichtung des Antriebs 0=Bw, 1=Fw
+	m_Motor4DirectionLastFw		:BOOL;  //letzte Drehrichtung des Antriebs 0=Bw, 1=Fw
+		
+END_VAR
+VAR CONSTANT
+	MAX_COUNT_MOTOR				:BYTE	:= 4;			//Maximale Anzahl der Motoren an einem Multicontroller
+END_VAR	
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_General();
+A_Msg();
+A_Out();
+
+//Verzögerungszeit für Energie OK
+TON_EnergyOK(IN:= NOT iEnergyOk, PT:= nDelErrorConditions);
+IF NOT TON_EnergyOK.Q THEN
+	A_Reset();
+END_IF
+
+//Reset
+IF m_ControlPar.CmdAuto.Reset THEN
+	A_Reset();
+END_IF
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_General" Id="{3b3836f9-f94b-4bc5-9e80-3cb6b3add4ae}">
+      <Implementation>
+        <ST><![CDATA[//Konfiguration
+//Deactivate MotorVoltage Error on OpenDoors
+m_ErrMotorVoltageDeactive:= nConfig.2;
+
+//Motorrolle 1..4 konfiguriert?
+m_MotorExist[1]:= nConfig.4;
+m_MotorExist[2]:= nConfig.5;
+m_MotorExist[3]:= nConfig.6;
+m_MotorExist[4]:= nConfig.7;
+
+//Status zur Anzeige auf FlexOP
+//Motor 1
+IF NOT m_Error AND nMotorActualSpeedPosition[1] <> 0 THEN
+	IF nMotorActualSpeedPosition[1] < 0 THEN		
+		//Rückwärts
+		ItemInfoMotor1.state2:=BYTE#1;
+	ELSE
+		//Vorwärts	
+		ItemInfoMotor1.state1:=BYTE#1;
+	END_IF
+ELSE
+	//Stop
+	ItemInfoMotor1.state1:=BYTE#0;
+	ItemInfoMotor1.state2:=BYTE#0;
+	//Error
+	IF ItemInfoMotor1.err1 OR ItemInfoMotor1.err1 THEN
+		ItemInfoMotor1.state1:=BYTE#2;
+		ItemInfoMotor1.state2:=BYTE#2;
+	END_IF;
+END_IF;
+
+//Motor 2
+IF NOT m_Error AND nMotorActualSpeedPosition[2] <> 0 THEN
+	IF nMotorActualSpeedPosition[2] < 0 THEN		
+		//Rückwärts
+		ItemInfoMotor2.state2:=BYTE#1;
+	ELSE
+		//Vorwärts	
+		ItemInfoMotor2.state1:=BYTE#1;
+	END_IF
+ELSE
+	//Stop
+	ItemInfoMotor2.state1:=BYTE#0;
+	ItemInfoMotor2.state2:=BYTE#0;
+	//Error
+	IF ItemInfoMotor2.err1 OR ItemInfoMotor2.err1 THEN
+		ItemInfoMotor2.state1:=BYTE#2;
+		ItemInfoMotor2.state2:=BYTE#2;
+	END_IF;
+END_IF
+
+//Motor 3
+IF NOT m_Error AND nMotorActualSpeedPosition[3] <> 0 THEN
+	IF nMotorActualSpeedPosition[3] < 0 THEN		
+		//Rückwärts
+		ItemInfoMotor3.state2:=BYTE#1;
+	ELSE
+		//Vorwärts	
+		ItemInfoMotor3.state1:=BYTE#1;
+	END_IF
+ELSE
+	//stop
+	ItemInfoMotor3.state1:=BYTE#0;
+	ItemInfoMotor3.state2:=BYTE#0;
+	//Error
+	IF ItemInfoMotor3.err1 OR ItemInfoMotor3.err1 THEN
+		ItemInfoMotor3.state1:=BYTE#2;
+		ItemInfoMotor3.state2:=BYTE#2;
+	END_IF;
+END_IF
+
+//Motor 4
+IF NOT m_Error AND nMotorActualSpeedPosition[4] <> 0 THEN
+	IF nMotorActualSpeedPosition[4] < 0 THEN		
+		//Rückwärts
+		ItemInfoMotor4.state2:=BYTE#1;
+	ELSE
+		//Vorwärts	
+		ItemInfoMotor4.state1:=BYTE#1;
+	END_IF
+ELSE
+	//stop
+	ItemInfoMotor4.state1:=BYTE#0;
+	ItemInfoMotor4.state2:=BYTE#0;
+	//Error
+	IF ItemInfoMotor4.err1 OR ItemInfoMotor4.err1 THEN
+		ItemInfoMotor4.state1:=BYTE#2;
+		ItemInfoMotor4.state2:=BYTE#2;
+	END_IF;
+END_IF
+
+//Verzögerungszeit für Richtungsvorgabe für vorwärts
+TON_DelForwardOn[1]	(IN:= TON_EnergyOK.Q AND m_MotorExist[1] AND (m_Motor1DirectionLastFw OR MCControlParMotor1.Fw OR m_HandOn_MoveFW[1]), PT:= nDelErrorDirection);
+TON_DelForwardOn[2]	(IN:= TON_EnergyOK.Q AND m_MotorExist[2] AND (m_Motor2DirectionLastFw OR MCControlParMotor2.Fw OR m_HandOn_MoveFW[2]), PT:= nDelErrorDirection);
+TON_DelForwardOn[3]	(IN:= TON_EnergyOK.Q AND m_MotorExist[3] AND (m_Motor3DirectionLastFw OR MCControlParMotor3.Fw OR m_HandOn_MoveFW[3]), PT:= nDelErrorDirection);
+TON_DelForwardOn[4]	(IN:= TON_EnergyOK.Q AND m_MotorExist[4] AND (m_Motor4DirectionLastFw OR MCControlParMotor4.Fw OR m_HandOn_MoveFW[4]), PT:= nDelErrorDirection);
+
+//Verzögerungszeit für Richtungsvorgabe für rückwärts
+TON_DelBackwardOn[1](IN:= TON_EnergyOK.Q AND m_MotorExist[1] AND (NOT m_Motor1DirectionLastFw OR MCControlParMotor1.Bw OR m_HandOn_MoveBW[1]), PT:= nDelErrorDirection);
+TON_DelBackwardOn[2](IN:= TON_EnergyOK.Q AND m_MotorExist[2] AND (NOT m_Motor2DirectionLastFw OR MCControlParMotor2.Bw OR m_HandOn_MoveBW[2]), PT:= nDelErrorDirection);
+TON_DelBackwardOn[3](IN:= TON_EnergyOK.Q AND m_MotorExist[3] AND (NOT m_Motor3DirectionLastFw OR MCControlParMotor3.Bw OR m_HandOn_MoveBW[3]), PT:= nDelErrorDirection);
+TON_DelBackwardOn[4](IN:= TON_EnergyOK.Q AND m_MotorExist[4] AND (NOT m_Motor4DirectionLastFw OR MCControlParMotor4.Bw OR m_HandOn_MoveBW[4]), PT:= nDelErrorDirection);
+
+//Motorrollen eingeschaltet
+MotorOn1:= (nMotorActualSpeedPosition[1] <> 0 );
+MotorOn2:= (nMotorActualSpeedPosition[2] <> 0 );
+MotorOn3:= (nMotorActualSpeedPosition[3] <> 0 );
+MotorOn4:= (nMotorActualSpeedPosition[4] <> 0 );
+
+//MCStausPar befüllen
+MCStatusPar.nConfig:= nConfig;
+MCStatusPar.nMultiCtrlMotorVoltage:= nMultiCtrlMotorVoltage;
+MCStatusPar.nMultiCtrlLogicVoltage:= nMultiCtrlLogicVoltage;
+MCStatusPar.nMultiCtrlTemperature:= nMultiCtrlTemperature;
+//Antriebe bereit
+MCStatusPar.Motor1Ready:= NOT MotorError[1];
+MCStatusPar.Motor2Ready:= NOT MotorError[2];
+MCStatusPar.Motor3Ready:= NOT MotorError[3];
+MCStatusPar.Motor4Ready:= NOT MotorError[4];
+//Antrieb eingeschaltet
+MCStatusPar.Motor1On:= MotorOn1;
+MCStatusPar.Motor2On:= MotorOn2;
+MCStatusPar.Motor3On:= MotorOn3;
+MCStatusPar.Motor4On:= MotorOn4;
+//Aktueller Motorstrom
+MCStatusPar.nMotor1ActualCurrent:= nMotorActualCurrent[1];
+MCStatusPar.nMotor2ActualCurrent:= nMotorActualCurrent[2];
+MCStatusPar.nMotor3ActualCurrent:= nMotorActualCurrent[3];
+MCStatusPar.nMotor4ActualCurrent:= nMotorActualCurrent[4];
+//Aktuelle Geschwindigkeit
+MCStatusPar.nMotor1ActualSpeedPosition:= nMotorActualSpeedPosition[1];
+MCStatusPar.nMotor2ActualSpeedPosition:= nMotorActualSpeedPosition[2];
+MCStatusPar.nMotor3ActualSpeedPosition:= nMotorActualSpeedPosition[3];
+MCStatusPar.nMotor4ActualSpeedPosition:= nMotorActualSpeedPosition[4];
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg" Id="{0e71c505-069f-43a7-b2f6-53f112f63b93}">
+      <Implementation>
+        <ST><![CDATA[//Allgemeine Verzögerungszeit für die Fehlerprüfung
+TON_CheckError(PT:= nDelErrorConditions);
+
+//Weitere Vorgabewerte in Abhängigkeit der Konfiguration Schutztürkeis
+IF m_ErrMotorVoltageDeactive THEN
+	TON_CheckError				(IN:= iSafetyDoorsClosed);
+	fbErrMotor1					(nDelOn:= T#1S);
+	fbErrMotor2					(nDelOn:= T#1S);
+	fbErrMotor3					(nDelOn:= T#1S);
+	fbErrMotor4					(nDelOn:= T#1S);
+	fbErrMinMotorVoltage		(nDelOn:= T#1S);
+ELSE
+	TON_CheckError				(IN:= TRUE);
+	fbErrMotor1					(nDelOn:= T#0MS);
+	fbErrMotor2					(nDelOn:= T#0MS);
+	fbErrMotor3					(nDelOn:= T#0MS);
+	fbErrMotor4					(nDelOn:= T#0MS);
+	fbErrMinMotorVoltage		(nDelOn:= T#0MS);
+END_IF
+
+//Fehlerausgabe
+
+//Fehler Multicontroller
+fbErrMinMotorVoltage			(IN:= TON_EnergyOK.Q AND TON_CheckError.Q AND (nMultiCtrlMotorVoltage <= (nMultiCtrlMinVoltage * 1000)), ControlPar:= m_ControlPar);
+fbErrMinLogicVoltage			(IN:= TON_EnergyOK.Q AND (nMultiCtrlLogicVoltage <= (nMultiCtrlMinVoltage * 1000)), ControlPar:= m_ControlPar);
+fbErrTemperature				(IN:= TON_EnergyOK.Q AND (nMultiCtrlTemperature > (nMultiCtrlMaxTemp * 10)), ControlPar:= m_ControlPar);
+//Ungültige Echtzeitkommunikation
+fbErrWcState					(In:= iMultiCtrlWcState, ControlPar:= m_ControlPar);
+
+//Fehler Motorrollen
+fbErrMotor1						(IN:= TON_EnergyOK.Q AND m_MotorExist[1] AND TON_CheckError.Q AND MotorError[1], ControlPar:= m_ControlPar);
+fbErrMotor2						(IN:= TON_EnergyOK.Q AND m_MotorExist[2] AND TON_CheckError.Q AND MotorError[2], ControlPar:= m_ControlPar);
+fbErrMotor3						(IN:= TON_EnergyOK.Q AND m_MotorExist[3] AND TON_CheckError.Q AND MotorError[3], ControlPar:= m_ControlPar);
+fbErrMotor4						(IN:= TON_EnergyOK.Q AND m_MotorExist[4] AND TON_CheckError.Q AND MotorError[4], ControlPar:= m_ControlPar);
+
+//Fehler Maximalstrom Motorrolle überschritten
+fbErrMaxCurrentMotor1			(IN:= TON_EnergyOK.Q AND m_MotorExist[1] AND (nMotorActualCurrent[1] > nMaxCurrentMotor[1]), nDelOn:= nDelErrorMaxCurrentMotor, ControlPar:= m_ControlPar);
+fbErrMaxCurrentMotor2			(IN:= TON_EnergyOK.Q AND m_MotorExist[2] AND (nMotorActualCurrent[2] > nMaxCurrentMotor[2]), nDelOn:= nDelErrorMaxCurrentMotor, ControlPar:= m_ControlPar);
+fbErrMaxCurrentMotor3			(IN:= TON_EnergyOK.Q AND m_MotorExist[3] AND (nMotorActualCurrent[3] > nMaxCurrentMotor[3]), nDelOn:= nDelErrorMaxCurrentMotor, ControlPar:= m_ControlPar);
+fbErrMaxCurrentMotor4			(IN:= TON_EnergyOK.Q AND m_MotorExist[4] AND (nMotorActualCurrent[4] > nMaxCurrentMotor[4]), nDelOn:= nDelErrorMaxCurrentMotor, ControlPar:= m_ControlPar);
+
+
+
+//Allgemeine Fehler
+ItemInfo.err1:=fbErrMinMotorVoltage.Q;
+ItemInfo.err2:=fbErrMinLogicVoltage.Q;
+ItemInfo.err3:=fbErrTemperature.Q;
+ItemInfo.err4:=fbErrWcState.Q;
+//Antriebsspezifische Fehler
+ItemInfoMotor1.err1:=fbErrMotor1.Q;
+ItemInfoMotor1.err2:=fbErrMaxCurrentMotor1.Q;
+ItemInfoMotor2.err1:=fbErrMotor2.Q;
+ItemInfoMotor2.err2:=fbErrMaxCurrentMotor2.Q;
+ItemInfoMotor3.err1:=fbErrMotor3.Q;
+ItemInfoMotor3.err2:=fbErrMaxCurrentMotor3.Q;
+ItemInfoMotor4.err1:=fbErrMotor4.Q;
+ItemInfoMotor4.err2:=fbErrMaxCurrentMotor4.Q;
+
+
+m_Error := nErrorCode > 0;
+
+//erstellen Errorcode
+FxMultiBoolToDint_Error(
+	Bit0:= fbErrMinMotorVoltage.Q, 
+	Bit1:= fbErrMinLogicVoltage.Q, 
+	Bit2:= fbErrTemperature.Q, 
+	Bit3:= fbErrWcState.Q, 
+	Bit4:= fbErrMotor1.Q, 
+	Bit5:= fbErrMotor2.Q, 
+	Bit6:= fbErrMotor3.Q, 
+	Bit7:= fbErrMotor4.Q,
+	Bit8:= fbErrMaxCurrentMotor1.Q, 
+	Bit7:= fbErrMotor4.Q, 
+	Bit8:= fbErrMaxCurrentMotor1.Q,
+	Bit9:= fbErrMaxCurrentMotor2.Q, 
+	Bit10:= fbErrMaxCurrentMotor3.Q, 
+	Bit11:= fbErrMaxCurrentMotor4.Q, 
+	Bit12:= , 
+	Bit13:= , 
+	Bit14:= , 
+	Bit15:= , 
+	Bit16:= , 
+	Bit17:= , 
+	Bit18:= , 
+	Bit19:= , 
+	Bit20:= , 
+	Bit21:= , 
+	Bit22:= , 
+	Bit23:= , 
+	Bit24:= , 
+	Bit25:= , 
+	Bit26:= , 
+	Bit27:= , 
+	Bit28:= , 
+	Bit29:= , 
+	Bit30:= , 
+	Bit31:= , 
+	nDint=> nErrorCode);
+	
+//erstellen Warncode
+FxMultiBoolToDint_Warnung(
+	Bit0:= ,
+	Bit1:= ,
+	nDint=> nWarnCode);
+//erstellen Infocode
+FxMultiBoolToDint_Info(
+	Bit0:= ,
+	nDint=> nInfoCode);
+
+//Fehlerlogging
+strDiag:='';
+R_TRIG_ErrorLog(CLK:= m_Error);
+IF R_TRIG_ErrorLog.Q THEN
+	IF fbErrMinMotorVoltage.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'MotorVoltage');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMultiCtrlMotorVoltage));	
+	END_IF;
+	IF fbErrMinLogicVoltage.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'LogicVoltage');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMultiCtrlLogicVoltage));	
+	END_IF;
+	IF fbErrTemperature.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Temperatur');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMultiCtrlTemperature));	
+	END_IF;
+	IF fbErrMaxCurrentMotor1.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Motorstrom Motor 1');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMotorActualCurrent[1]));	
+	END_IF;
+	IF fbErrMaxCurrentMotor2.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Motorstrom Motor 2');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMotorActualCurrent[2]));	
+	END_IF;
+	IF fbErrMaxCurrentMotor3.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Motorstrom Motor 3');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMotorActualCurrent[3]));	
+	END_IF;
+	IF fbErrMaxCurrentMotor4.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Motorstrom Motor 4');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMotorActualCurrent[4]));	
+	END_IF;
+	IF fbErrMotor1.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Motorfehler Motor 1');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMotorActualCurrent[1]));	
+	END_IF;
+	IF fbErrMotor2.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Motorfehler Motor 2');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMotorActualCurrent[2]));	
+	END_IF;
+	IF fbErrMotor3.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Motorfehler Motor 3');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMotorActualCurrent[3]));	
+	END_IF;
+	IF fbErrMotor4.Q THEN
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, 'Motorfehler Motor 4');
+		strDiag := CONCAT(strDiag, ':');
+		strDiag := CONCAT(strDiag, INT_TO_STRING(nMotorActualCurrent[4]));	
+	END_IF;
+	
+END_IF;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Out" Id="{c30d5b8d-426f-49d8-8916-9256b4ae0aeb}">
+      <Implementation>
+        <ST><![CDATA[//Ansteuerung der Motorrollen
+
+//Reset
+IF m_Error THEN
+	m_ActualMotor:= 1;
+	A_Reset();
+ELSE
+
+	//Motor 1
+	m_ActualMotor:= 1;
+	IF m_MotorExist[m_ActualMotor] THEN
+	
+		//Schutztürkreis geschlossen todo ModeAutoActive??
+		IF iSafetyDoorsClosed AND NOT m_HandOff[m_ActualMotor] THEN
+	
+			//Start vorwärts
+			IF (MCControlParMotor1.Fw OR m_HandOn_MoveFW[m_ActualMotor]) AND TON_DelForwardOn[m_ActualMotor].Q THEN
+				arrMotorVelocity[m_ActualMotor]	:= MCControlParMotor1.Vel;
+				arrMotorVelocity[m_ActualMotor]	:= arrMotorVelocity[m_ActualMotor];
+				m_Motor1DirectionLastFw			:= TRUE;
+	
+			//Start rückwärts
+			ELSIF (MCControlParMotor1.Bw OR m_HandOn_MoveBW[m_ActualMotor]) AND TON_DelBackwardOn[m_ActualMotor].Q THEN
+				arrMotorVelocity[m_ActualMotor]	:= MCControlParMotor1.Vel;
+				arrMotorVelocity[m_ActualMotor]	:= arrMotorVelocity[m_ActualMotor];
+				m_Motor1DirectionLastFw			:= FALSE;
+			ELSE
+				arrMotorVelocity[m_ActualMotor]	:= 0;
+			END_IF;
+		ELSE
+			arrMotorVelocity[m_ActualMotor]	:= 0;
+		END_IF;
+	ELSE
+		arrMotorVelocity[m_ActualMotor]:= 0;
+	END_IF;
+	
+	//Motor 2
+	m_ActualMotor:= 2;
+	IF m_MotorExist[m_ActualMotor] THEN
+	
+		//Schutztürkreis geschlossen todo ModeAutoActive??
+		IF iSafetyDoorsClosed AND NOT m_HandOff[m_ActualMotor] THEN
+	
+			//Start vorwärts
+			IF (MCControlParMotor2.Fw OR m_HandOn_MoveFW[m_ActualMotor]) AND TON_DelForwardOn[m_ActualMotor].Q THEN
+				arrMotorVelocity[m_ActualMotor]	:= MCControlParMotor2.Vel;
+				arrMotorVelocity[m_ActualMotor]	:= arrMotorVelocity[m_ActualMotor];
+				m_Motor2DirectionLastFw			:= TRUE;
+	
+			//Start rückwärts
+			ELSIF (MCControlParMotor2.Bw OR m_HandOn_MoveBW[m_ActualMotor]) AND TON_DelBackwardOn[m_ActualMotor].Q THEN
+				arrMotorVelocity[m_ActualMotor]	:= MCControlParMotor2.Vel;
+				arrMotorVelocity[m_ActualMotor]	:= arrMotorVelocity[m_ActualMotor];
+				m_Motor2DirectionLastFw			:= FALSE;
+			ELSE
+				arrMotorVelocity[m_ActualMotor]	:= 0;
+			END_IF;
+		ELSE
+			arrMotorVelocity[m_ActualMotor]	:= 0;
+		END_IF;
+	ELSE
+		arrMotorVelocity[m_ActualMotor]:= 0;
+	END_IF;
+	
+	//Motor 3
+	m_ActualMotor:= 3;
+	IF m_MotorExist[m_ActualMotor] THEN
+	
+		//Schutztürkreis geschlossen todo ModeAutoActive??
+		IF iSafetyDoorsClosed AND NOT m_HandOff[m_ActualMotor] THEN
+	
+			//Start vorwärts
+			IF (MCControlParMotor3.Fw OR m_HandOn_MoveFW[m_ActualMotor]) AND TON_DelForwardOn[m_ActualMotor].Q THEN
+				arrMotorVelocity[m_ActualMotor]	:= MCControlParMotor3.Vel;
+				arrMotorVelocity[m_ActualMotor]	:= arrMotorVelocity[m_ActualMotor];
+				m_Motor3DirectionLastFw			:= TRUE;
+	
+			//Start rückwärts
+			ELSIF (MCControlParMotor3.Bw OR m_HandOn_MoveBW[m_ActualMotor]) AND TON_DelBackwardOn[m_ActualMotor].Q THEN
+				arrMotorVelocity[m_ActualMotor]	:= MCControlParMotor3.Vel;
+				arrMotorVelocity[m_ActualMotor]	:= arrMotorVelocity[m_ActualMotor];
+				m_Motor3DirectionLastFw			:= FALSE;
+			ELSE
+				arrMotorVelocity[m_ActualMotor]	:= 0;
+			END_IF;
+		ELSE
+			arrMotorVelocity[m_ActualMotor]	:= 0;
+		END_IF;
+	ELSE;
+		arrMotorVelocity[m_ActualMotor]:= 0;
+	END_IF;
+	
+	//Motor 4
+	m_ActualMotor:= 4;
+	IF m_MotorExist[m_ActualMotor] THEN
+	
+		//Schutztürkreis geschlossen todo ModeAutoActive??
+		IF iSafetyDoorsClosed AND NOT m_HandOff[m_ActualMotor] THEN
+	
+			//Start vorwärts
+			IF (MCControlParMotor4.Fw OR m_HandOn_MoveFW[m_ActualMotor]) AND TON_DelForwardOn[m_ActualMotor].Q THEN
+				arrMotorVelocity[m_ActualMotor]	:= MCControlParMotor4.Vel;
+				arrMotorVelocity[m_ActualMotor]	:= arrMotorVelocity[m_ActualMotor];
+				m_Motor4DirectionLastFw			:= TRUE;
+	
+			//Start rückwärts
+			ELSIF (MCControlParMotor4.Bw OR m_HandOn_MoveBW[m_ActualMotor]) AND TON_DelBackwardOn[m_ActualMotor].Q THEN
+				arrMotorVelocity[m_ActualMotor]	:= MCControlParMotor4.Vel;
+				arrMotorVelocity[m_ActualMotor]	:= arrMotorVelocity[m_ActualMotor];
+				m_Motor4DirectionLastFw			:= FALSE;
+			ELSE
+				arrMotorVelocity[m_ActualMotor]	:= 0;
+			END_IF;
+		ELSE
+			arrMotorVelocity[m_ActualMotor]	:= 0;
+		END_IF;
+	ELSE
+		arrMotorVelocity[m_ActualMotor]:= 0;
+	END_IF;
+END_IF;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Reset" Id="{9db58930-1be8-4712-ac48-8f6e335c3194}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Reset
+
+MotorOn1:= FALSE;
+MotorOn2:= FALSE;
+MotorOn3:= FALSE;
+MotorOn4:= FALSE;
+
+arrMotorVelocity[1]	:= 0;
+arrMotorVelocity[2]	:= 0;
+arrMotorVelocity[3]	:= 0;
+arrMotorVelocity[4]	:= 0;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_Init" Id="{1d85e58f-7f52-439c-93aa-3607934ddc53}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SUPER^.M_Init(); //Aufruf Basisklasse
+//----------------------------------------------------------
+//Bausteindefinition für DeviceScan
+m_nErrCount:=12;	//Anzahl der aktiven Fehlermeldungen (Struktur 'ItemInfo')
+m_nWrnCount:=0;		//Anzahl der aktiven Warnmeldungen (Struktur 'ItemInfo')
+m_nInfCount:=0;		//Anzahl der aktiven Hinweismeldungen (Struktur 'ItemInfo')]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxCompItemInterrollMC_V2_dev_mod">
+      <LineId Id="1764" Count="4" />
+      <LineId Id="1770" Count="13" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V2_dev_mod.A_General">
+      <LineId Id="251" Count="133" />
+      <LineId Id="19" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V2_dev_mod.A_Msg">
+      <LineId Id="956" Count="180" />
+      <LineId Id="773" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V2_dev_mod.A_Out">
+      <LineId Id="333" Count="120" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V2_dev_mod.A_Reset">
+      <LineId Id="32" Count="11" />
+      <LineId Id="10" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V2_dev_mod.M_Init">
+      <LineId Id="9" Count="0" />
+      <LineId Id="3" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

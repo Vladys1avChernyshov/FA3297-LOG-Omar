@@ -1,0 +1,33 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/project code elements *\/general @' *)
+(* @OBJECTFLAGS := '0, 8' *)
+(* @SYMFILEFLAGS := '2048' *)
+PROGRAM p_bpsAktualDatestamp
+VAR
+	(* Anforderung Daten *)
+	l_fb_request_data										:fb_BpsGetData:=(
+																	i_str_get:= 'GET_ACTUAL_DATESTAMP');
+	l_w_minute												:WORD:= 99;
+	l_ui_occ													:UINT:= 65530;															(* OnlineChangeCounter *)
+END_VAR
+(* @END_DECLARATION := '0' *)
+	IF systeminfo.onlineChangeCount <> l_ui_occ THEN
+		l_ui_occ:= systeminfo.onlineChangeCount;
+		l_fb_request_data.i_str_IpAdrRemoteHost:= c_str_IPv4_ZP;															(* IPv4 Adresse wo BPS Dienst installiert *)
+	END_IF
+
+	(* Anforderung Daten via BPS *)
+	l_fb_request_data(
+		i_str_orderProcessNumber:= _OrderInfo.str_OrderProcessNumber);													(* Auftragsnummer von Ausgabemodul *)
+
+	IF _timestamp.wMinute <> l_w_minute THEN
+		IF _timestamp.wMinute MOD 5 = 0 THEN																					(* alle 5min Daten anfordern *)
+			l_fb_request_data.i_b_start:= TRUE;
+		END_IF
+		l_w_minute:= _timestamp.wMinute;
+	ELSE
+		l_fb_request_data.i_b_start:= FALSE;
+	END_IF
+
+END_PROGRAM

@@ -1,0 +1,205 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <GVL Name="gvPFT_M60" Id="{c0acc0db-2534-411c-bdbd-2dff1a0ad968}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+VAR_GLOBAL
+	
+	(*---------- TransferPar ------------*)
+	//Bereich Ausgabe M60
+	mTP_Palettenspender_Eckumsetzer1			: Fx_TransferPar2; //Palettenspender -> Eckumsetzer 1
+	mTP_Eckumsetzer1_Palettenspender			: Fx_TransferPar2; //Eckumsetzer 1 -> Palettenspender
+	mTP_Eckumsetzer1_Weiche						: Fx_TransferPar2; //Eckumsetzer 1 -> Weiche
+	mTP_Weiche_Eckumsetzer1						: Fx_TransferPar2; //Weiche -> Eckumsetzer1
+	mTP_Weiche_Palettierplatz1					: Fx_TransferPar2; //Weiche -> Palettierplatz 1
+	mTP_Palettierplatz1_Weiche					: Fx_TransferPar2; //Palettierplatz 1 -> Weiche
+	mTP_Weiche_Pufferplatz						: Fx_TransferPar2; //Weiche -> Pufferplatz
+	mTP_Pufferplatz_Weiche						: Fx_TransferPar2; //Pufferplatz -> Weiche
+	mTP_Palettierplatz1_Abnahmeplatz1			: Fx_TransferPar2; //Palettierplatz 1 -> Abnahmeplatz 1
+	mTP_Abnahmeplatz1_Palettierplatz1			: Fx_TransferPar2; //Abnahmeplatz 1 -> Palettierplatz 1
+	mTP_Pufferplatz_Eckumsetzer2				: Fx_TransferPar2; //Pufferplatz -> Eckumsetzer 2
+	mTP_Eckumsetzer2_Pufferplatz				: Fx_TransferPar2; //Eckumsetzer 2 -> Pufferplatz
+	mTP_Eckumsetzer2_Palettierplatz2			: Fx_TransferPar2; //Eckumsetzer 2 -> Palettierplatz2
+	mTP_Palettierplatz2_Eckumsetzer2			: Fx_TransferPar2; //Palettierplatz 2 -> Eckumsetzer 2
+	mTP_Palettierplatz2_Abnahmeplatz2			: Fx_TransferPar2; //Palettierplatz 2 -> Abnahmeplatz 2
+	mTP_Abnahmeplatz2_Palettierplatz2			: Fx_TransferPar2; //Abnahmeplatz 2 -> Palettierplatz 2
+	
+END_VAR
+
+VAR_GLOBAL PERSISTENT
+	
+	//SEW Antriebe Arrays
+	iPIArr_MFE72A_210_M1	AT %I*: ARRAY [1..10] OF WORD;	//Palettenspender 60.210-M1
+	iPIArr_MFE72A_212_M1	AT %I*: ARRAY [1..10] OF WORD;	//Eckumsetzer 1 RB 60.212-M1
+	iPIArr_MFE72A_212_M2	AT %I*: ARRAY [1..10] OF WORD;	//Eckumsetzer 1 KT 60.212-M2
+	iPIArr_MFE72A_214_M1	AT %I*: ARRAY [1..10] OF WORD;	//Weiche 1 RB 60.214-M1
+	iPIArr_MFE72A_214_M2	AT %I*: ARRAY [1..10] OF WORD;	//Weiche 1 KT 60.214-M2
+	iPIArr_MFE72A_216_M1	AT %I*: ARRAY [1..10] OF WORD;	//Palettierplatz 1 60.216-M1
+	iPIArr_MFE72A_219_M1	AT %I*: ARRAY [1..10] OF WORD;	//Abnahmeplatz 1 60.219-M1
+	iPIArr_MFE72A_220_M1	AT %I*: ARRAY [1..10] OF WORD;	//Kettenband / Pufferplatz 60.220-M1
+	iPIArr_MFE72A_221_M1	AT %I*: ARRAY [1..10] OF WORD;	//Eckumsetzer 2 RB 60.221-M1
+	iPIArr_MFE72A_221_M2	AT %I*: ARRAY [1..10] OF WORD;	//Eckumsetzer 2 KT 60.221-M2
+	iPIArr_MFE72A_223_M1	AT %I*: ARRAY [1..10] OF WORD;	//Palettierplatz 2 60.223-M1
+	iPIArr_MFE72A_226_M1	AT %I*: ARRAY [1..10] OF WORD;	//Abnahmeplatz 2 60.226-M1
+
+	oPOArr_MFE72A_210_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Palettenspender 60.210-M1
+	oPOArr_MFE72A_212_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Eckumsetzer 1 RB 60.212-M1
+	oPOArr_MFE72A_212_M2	AT %Q*: ARRAY [1..10] OF WORD;	//Eckumsetzer 1 KT 60.212-M2
+	oPOArr_MFE72A_214_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Weiche 1 RB 60.214-M1
+	oPOArr_MFE72A_214_M2	AT %Q*: ARRAY [1..10] OF WORD;	//Weiche 1 KT 60.214-M2
+	oPOArr_MFE72A_216_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Palettierplatz 1 60.216-M1
+	oPOArr_MFE72A_219_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Abnahmeplatz 1 60.219-M1
+	oPOArr_MFE72A_220_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Kettenband / Pufferplatz 60.220-M1
+	oPOArr_MFE72A_221_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Eckumsetzer 2 RB 60.221-M1
+	oPOArr_MFE72A_221_M2	AT %Q*: ARRAY [1..10] OF WORD;	//Eckumsetzer 2 KT 60.221-M2
+	oPOArr_MFE72A_223_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Palettierplatz 2 60.223-M1
+	oPOArr_MFE72A_226_M1	AT %Q*: ARRAY [1..10] OF WORD;	//Abnahmeplatz 2 60.226-M1	
+	
+	//Palettendaten
+	PalDatSpender			: StructPalData;	//Palettendaten Palettenspender
+	PalDatEckumsetzer1		: StructPalData;	//Palettendaten Eckumsetzer 1
+	PalDatWeiche1			: StructPalData;	//Palettendaten Weiche 1
+	PalDatPal1				: StructPalData;	//Palettendaten Palettierplatz 1
+	PalDatAbnahme1			: StructPalData;	//Palettendaten Abnahmeplatz 1
+	PalDatPuffer			: StructPalData;	//Palettendaten Pufferplatz / Kettenband
+	PalDatEckumsetzer2		: StructPalData;	//Palettendaten Eckumsetzer 2
+	PalDatPal2				: StructPalData;	//Palettendaten Palettierplatz 2
+	PalDatAbnahme2			: StructPalData;	//Palettendaten Abnahmeplatz 2
+	
+	mDummy_PalDat		: StructPalData;
+	mClr_PalDat			: StructPalData;	//Leere Struktur um Daten zu löschen
+	
+END_VAR
+
+VAR_GLOBAL
+	
+	//Merker für SEW Mapping an Bausteinen 
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Palettenspender
+	//SEW Motor Array Drive 1
+	mPFT_M60_210_B1DI_1_ABF_Palette_bereit_zum_Aufstapeln				: BOOL;	//ABF Palette bereit zum Aufstapeln
+	mPFT_M60_210_B2DI_2_ABF_Rollbahn_PalSpender_belegt					: BOOL;	//ABF Rollbahn Palettenspender belegt
+	mPFT_M60_210_B3DI_3_ABF_PalSpender_Spaltkontrolle					: BOOL;	//ABF Palettenspender Spaltkontrolle
+	mPFT_M60_210_B4DI_4_ABF_PalSpender_richtig_eingefahren				: BOOL;	//ABF Palettenspender richtig eingefahren
+	mPFT_M60_210_M1DO_1_M60_Reserve										: BOOL;	//
+	mPFT_M60_210_M1DO_2_M60_Reserve										: BOOL;	//
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Eckumsetzer 1
+	//SEW Motor Array Drive 1
+	mPFT_M60_212_B1DI_1_ABF_Eck1_in_Position							: BOOL;	//ABF Eckumsetzer 1 in Position
+	mPFT_M60_212_M1DI_2_Reserve											: BOOL;	//
+	mPFT_M60_212_B2DI_3_ABF_Eck1_Spaltkontrolle							: BOOL;	//ABF Eckumsetzer 1 Spaltkontrolle
+	mPFT_M60_212_M1DI_4_Reserve											: BOOL;	//
+	mPFT_M60_212_M1DO_1_Reserve											: BOOL;	//
+	mPFT_M60_212_M1DO_2_Reserve											: BOOL;	//	
+	//SEW Motor Array Drive 2
+	mPFT_M60_213_B1DI_1_ABF_Eck1_Hub_oben								: BOOL;	//ABF Eckumsetzer 1 Hub oben
+	mPFT_M60_212_M2DI_2_Reserve											: BOOL;	//
+	mPFT_M60_213_B2DI_3_ABF_Eck1_Hub_unten								: BOOL;	//ABF Eckumsetzer 1 Hub unten
+	mPFT_M60_212_M2DI_4_Reserve											: BOOL;	//
+	mPFT_M60_213_Y1DO_1_ZYL_Eck1_Hub_nach_oben							: BOOL;	//ZYL Eckumsetzer 1 Hub nach oben
+	mPFT_M60_213_Y2DO_2_ZYL_Eck1_Hub_nach_unten							: BOOL;	//ZYL Eckumsetzer 1 Hub nach unten
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Weiche
+	//SEW Motor Array Drive 1
+	mPFT_M60_214_B1DI_1_ABF_Weiche_Palette_in_Position					: BOOL;	//ABF Weiche, Palette in Position
+	mPFT_M60_214_M1DI_2_Reserve											: BOOL;	//
+	mPFT_M60_214_B2DI_3_ABF_Weiche_Palette_BW							: BOOL;	//ABF Weiche, Palette Rückwärts
+	mPFT_M60_214_B3DI_4_ABF_Weiche_Spaltkontrolle						: BOOL;	//ABF Weiche Spaltkontrolle
+	mPFT_M60_214_M1DO_1_Reserve											: BOOL;	//
+	mPFT_M60_214_M1DO_2_Reserve											: BOOL;	//
+	//SEW Motor Array Drive 2
+	mPFT_M60_215_B1DI_1_ABF_Weiche_Hub_oben								: BOOL;	//ABF Weiche Hub oben
+	mPFT_M60_214_M2DI_2_Reserve											: BOOL;	//
+	mPFT_M60_215_B2DI_3_ABF_Weiche_Hub_unten							: BOOL;	//ABF Weiche Hub unten
+	mPFT_M60_214_M2DI_4_Reserve											: BOOL;	//
+	mPFT_M60_215_Y1DO_1_ZYL_Eckumsetzer_1_Hub_nach_oben					: BOOL;	//ZYL Eckumsetzer 1 Hub nach oben
+	mPFT_M60_215_Y2DO_2_ZYL_Eckumsetzer_1_Hub_nach_unten				: BOOL;	//ZYL Eckumsetzer 1 Hub nach unten
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Palettierplatz 1
+	//SEW Motor Array Drive 1
+	mPFT_M60_216_B1DI_1_ABF_Palettenfoerderer_in_Position				: BOOL;	//ABF Palettenförderer in Position
+	mPFT_M60_217_B3DI_2_ABF_PalPlatz_1_Zentrierung_Blum_Palette			: BOOL;	//ABF Palettierplatz 1 Zentrierung Blum Palette
+	mPFT_M60_217_B1DI_3_ABF_PalPlatz_1_Zentrierung_zugestellt			: BOOL;	//ABF Palettierplatz 1 Zentrierung zugestellt
+	mPFT_M60_217_B2DI_4_ABF_PalPlatz_1_Zentrierung_frei					: BOOL;	//ABF Palettierplatz 1 Zentrierung frei
+	mPFT_M60_217_Y1DO_1_ZYL_PalPlatz_1_Zentrierung_zustellen			: BOOL;	//ZYL Palettierplatz 1 Zentrierung zustellen
+	mPFT_M60_217_Y2DO_2_ZYL_PalPlatz_1_Zentrierung_freifahren			: BOOL;	//ZYL Palettierplatz 1 Zentrierung freifahren
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Anschlagwand 1
+	//Mapping E/A´s
+	i60_260_1K1DI_1_ABF_Anschlagwand_1_zugestellt					AT %I*: BOOL;	//ABF Anschlagwand 1 zugestellt
+	i60_260_1K1DI_2_ABF_Anschlagwand_1_freigestellt					AT %I*: BOOL;	//ABF Anschlagwand 1 freigestellt
+	i60_260_1K1DI_3_Reserve											AT %I*: BOOL;	//
+	i60_260_1K1DI_4_Reserve											AT %I*: BOOL;	//
+	//Mapping E/A´s
+	o60_260_1K1DO_1_ZYL_Anschlagwand_1_zustellen					AT %Q*: BOOL;	//ZYL Anschlagwand 1 zustellen
+	o60_260_1K1DO_2_ZYL_Anschlagwand_1_freistellen					AT %Q*: BOOL;	//ZYL Anschlagwand 1 freistellen
+	o60_260_1K1DO_3_Reserve											AT %Q*: BOOL;	//
+	o60_260_1K1DO_4_Reserve											AT %Q*: BOOL;	//
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Abnahmeplatz 1
+	//SEW Motor Array Drive 1
+	mPFT_M60_219_B1DI_1_ABF_Palettenfoerderer_in_Position			: BOOL;	//ABF Palettenförderer in Position
+	mPFT_M60_219_M1DI_2_Reserve										: BOOL;	//
+	mPFT_M60_218_B1DI_3_ABF_PalPlatz_1_Stopper_oben					: BOOL;	//ABF Palettierplatz 1 Stopper oben
+	mPFT_M60_218_B2DI_4_ABF_PalPlatz_1_Stopper_unten				: BOOL;	//ABF Palettierplatz 1 Stopper unten
+	mPFT_M60_218_Y1DO_1_ZYL_PalPlatz_1_Stopper_nach_oben			: BOOL;	//ZYL Palettierplatz 1 Stopper nach oben
+	mPFT_M60_218_Y2DO_2_ZYL_PalPlatz_1_Stopper_nach_unten			: BOOL;	//ZYL Palettierplatz 1 Stopper nach unten
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Kettenband / Puffer
+	//SEW Motor Array Drive 1
+	mPFT_M60_220_B1DI_1_ABF_Palettenfoerderer_Position				: BOOL;	//ABF Palettenförderer Position
+	mPFT_M60_220_M1DI_2_Reserve										: BOOL;	//
+	mPFT_M60_220_B2DI_3_ABF_Palettenfoerderer_Rueckwaerts			: BOOL;	//ABF Palettenförderer Rückwärts
+	mPFT_M60_220_M1DI_4_ABF_NIO_Platz								: BOOL;	//ABF NIO Platz
+	mPFT_M60_220_M1DO_1_Reserve										: BOOL;	//
+	mPFT_M60_220_M1DO_2_Reserve										: BOOL;	//
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Eckumsetzer 2
+	//SEW Motor Array Drive 1
+	mPFT_M60_221_B1DI_1_ABF_Eck2_in_Position						: BOOL;	//ABF Eckumsetzer 2 in Position
+	mPFT_M60_221_M1DI_2_Reserve										: BOOL;	//
+	{attribute 'OPC.UA.DA' := '1'}
+	mPFT_M60_221_B3DI_3_ABF_Eck2_Spaltkontrolle						: BOOL;	//ABF Eckumsetzer 2 Spaltkontrolle
+	mPFT_M60_221_M1DI_4_Reserve										: BOOL;	//
+	mPFT_M60_221_M1DO_1_Reserve										: BOOL;	//
+	mPFT_M60_221_M1DO_2_Reserve										: BOOL;	//
+	//SEW Motor Array Drive 2
+	mPFT_M60_222_B1DI_1_ABF_Eck2_Hub_oben							: BOOL;	//ABF Eckumsetzer 2 Hub oben
+	mPFT_M60_221_M2DI_2_Reserve										: BOOL;	//
+	mPFT_M60_222_B2DI_3_ABF_Eck2_Hub_unten							: BOOL;	//ABF Eckumsetzer 2 Hub unten
+	mPFT_M60_221_M2DI_4_Reserve										: BOOL;	//
+	mPFT_M60_222_Y1DO_1_ZYL_Eck2_Hub_nach_oben						: BOOL;	//ZYL Eckumsetzer 2 Hub nach oben
+	mPFT_M60_222_Y2DO_2_ZYL_Eck2_Hub_nach_unten						: BOOL;	//ZYL Kettenquertransport nach unten
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Palettierplatz 2
+	//SEW Motor Array Drive 1
+	mPFT_M60_223_B1DI_1_ABF_Palettenfoerderer_in_Position				: BOOL;	//ABF Palettenförderer in Position
+	mPFT_M60_223_M1DI_2_ABF_PalPlatz_2_Zentrierung_Blum_Palette			: BOOL;	//ABF Palettierplatz 2 Zentrierung Blum Palette
+	mPFT_M60_224_B1DI_3_ABF_PalPlatz_2_Zentrierung_zugestellt			: BOOL;	//ABF Palettierplatz 2 Zentrierung zugestellt
+	mPFT_M60_224_B2DI_4_ABF_PalPlatz_2_Zentrierung_frei					: BOOL;	//ABF Palettierplatz 2 Zentrierung frei
+	mPFT_M60_224_Y1DO_1_ZYL_PalPlatz_2_Zentrierung_zustellen			: BOOL;	//ZYL Palettierplatz 2 Zentrierung zustellen
+	mPFT_M60_224_Y2DO_2_ZYL_PalPlatz_2_Zentrierung_freifahren			: BOOL;	//ZYL Palettierplatz 2 Zentrierung freifahren
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Anschlagwand 2
+	//Mapping E/A´s
+	i60_261_1K1DI_1_ABF_Anschlagwand_2_zugestellt						AT %I*: BOOL;	//ABF Anschlagwand 2 zugestellt
+	i60_261_1K1DI_2_ABF_Anschlagwand_2_freigestellt						AT %I*: BOOL;	//ABF Anschlagwand 2 freigestellt
+	i60_261_1K1DI_3_Reserve												AT %I*: BOOL;	//
+	i60_261_1K1DI_4_Reserve												AT %I*: BOOL;	//
+	//Mapping E/A´s
+	o60_261_1K1DO_1_ZYL_Anschlagwand_2_zustellen						AT %Q*: BOOL;	//ZYL Anschlagwand 2 zustellen
+	o60_261_1K1DO_2_ZYL_Anschlagwand_2_freistellen						AT %Q*: BOOL;	//ZYL Anschlagwand 2 freistellen
+	o60_261_1K1DO_3_Reserve												AT %Q*: BOOL;	//
+	o60_261_1K1DO_4_Reserve												AT %Q*: BOOL;	//
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Abnahmeplatz 2
+	//SEW Motor Array Drive 1
+	mPFT_M60_226_B1DI_1_ABF_Palettenfoerderer_in_Position				: BOOL;	//ABF Palettenförderer in Position
+	mPFT_M60_222_B2DI_2_ABF_Druckluftkontrolle							: BOOL;	//ABF Druckluftkontrolle OM Modul 60 Anlage
+	mPFT_M60_225_B1DI_3_ABF_PalPlatz_2_Stopper_oben						: BOOL;	//ABF Palettierplatz 2 Stopper oben
+	mPFT_M60_225_B2DI_4_ABF_PalPlatz_2_Stopper_unten					: BOOL;	//ABF Palettierplatz 2 Stopper unten
+	mPFT_M60_225_Y1DO_1_ZYL_PalPlatz_2_Stopper_nach_oben				: BOOL;	//ZYL Palettierplatz 2 Stopper nach oben
+	mPFT_M60_226_M1DO_2_ZYL_PalPlatz_2_Stopper_nach_unten				: BOOL;	//ZYL Palettierplatz 2 Stopper nach unten
+END_VAR]]></Declaration>
+  </GVL>
+</TcPlcObject>

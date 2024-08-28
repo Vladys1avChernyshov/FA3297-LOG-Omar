@@ -1,0 +1,309 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fbSchnelllauftor" Id="{1cf17f27-919e-460a-9018-0f606db63531}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fbSchnelllauftor EXTENDS FxComponent_V2_mod
+VAR_INPUT
+	nHandFuncNoStart		: INT;			//Nummer der Handfunktion zur Ansteuerung der Funktion "Vorwärts" (nHandFuncNo+1 steuert die Funktion "Rückwärts") 
+
+	PalFinished				: BOOL;			//Palettierung abgeschlossen, Freigabe zum Freifahren
+	PalSendFinished			: BOOL;			//Palette durch Tor gelaufen
+	
+	SLT_Inaktiv				: BOOL;
+	{attribute 'OPC.UA.DA'  := '1'}
+	iSLT_Offen				: BOOL;			//Schnelllauftor geöffnet
+	{attribute 'OPC.UA.DA'  := '1'}
+	iSLT_Geschlossen		: BOOL;			//Schnelllauftor geschlossen
+	{attribute 'OPC.UA.DA'  := '1'}
+	iSLT_Fehler				: BOOL;			//Schnelllauftor Fehler
+	DisableAuf				: BOOL;
+	DisableZu				: BOOL;
+END_VAR
+VAR_INPUT PERSISTENT
+	{attribute 'OPC.UA.DA' := '1'}
+	pDel_TorAuf		: TIME := T#500MS;  
+	{attribute 'OPC.UA.DA' := '1'}
+	pDel_TorZu			: TIME := T#500MS;  
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA'  := '1'}
+	itemInfSLT				: Fx_CompItemInfo;
+	
+	{attribute 'OPC.UA.DA'  := '1'}
+	oSLT_Auf				: BOOL;
+	{attribute 'OPC.UA.DA'  := '1'}
+	oSLT_Ab					: BOOL;
+	{attribute 'OPC.UA.DA'  := '1'}
+	oSLT_ScannerQuittNIO	: BOOL;
+	SLT_geoeffnet			: BOOL;
+	SLT_geschlossen			: BOOL;
+	
+	{attribute 'OPC.UA.DA'  := '1'}
+	nInfoCode				: DINT;		//alle Infomeldungen, wird zur Anzeige im FlexOP verwendet
+	{attribute 'OPC.UA.DA'  := '1'}
+	nWarnCode				: DINT;		//alle Warnmeldungen, wird zur Anzeige im FlexOP verwendet
+	{attribute 'OPC.UA.DA'  := '1'}
+	nErrorCode				: DINT;		//alle Fehlermeldungen, wird zur Anzeige im FlexOP verwendet
+END_VAR
+VAR
+	fbFxCmdToAutoCycle		: FxCmdToAutoCycle_V3;
+	fbSchnelllauftor		: FxCompItemConveyor_V3;
+	m_AutoSLT_Auf			: BOOL;				//Schnelllauftor Auf
+	m_AutoSLT_Ab			: BOOL;				//Schnelllauftor Ab
+	m_Tor_Auf				: BOOL;
+	m_Tor_Zu				: BOOL;
+	TON_Tor_Auf				: TON;
+	TON_Tor_Zu				: TON;
+	m_AutoActive: BOOL;
+	m_bGotoNextState: BOOL;
+	nState: INT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_General();
+A_Init();
+A_Items();
+A_Msg();
+
+//Automaitkablauf in Externen Editor ausgelagert
+
+IF NOT ExtCmdActive THEN
+	A_SFC_Auto();
+	A_SFC_Reset();
+END_IF
+]]></ST>
+    </Implementation>
+    <Action Name="A_General" Id="{23b787cf-a613-4c3e-b2bc-d6f8bea75081}">
+      <Implementation>
+        <ST><![CDATA[TON_Tor_Auf(IN := NOT iSLT_Geschlossen AND NOT iSLT_Fehler AND iSLT_Offen, PT := pDel_TorAuf, Q => m_Tor_Auf);
+TON_Tor_Zu(IN := iSLT_Geschlossen AND NOT iSLT_Fehler, PT := pDel_TorZu, Q => m_Tor_Zu);
+
+fbFxCmdToAutoCycle(
+	ControlPar := m_ControlPar,
+	StatusPar := StatusPar,
+	nHandFuncNoStart := 1,
+	AutoActive => m_AutoActive,
+	ResetActive => StatusPar.ResetActive);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Init" Id="{0738d482-a1bb-4096-a8ce-4b6a2678420f}">
+      <Implementation>
+        <ST><![CDATA[]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Items" Id="{a851f0dd-50ca-4f90-ba0c-941e119c5591}">
+      <Implementation>
+        <ST><![CDATA[fbSchnelllauftor(
+	nHandFuncNoStart := nHandFuncNoStart,
+	ModeSingle := FALSE,
+	AutoActive := m_AutoActive,
+	AutoFW := m_AutoSLT_Auf,
+	AutoBW := m_AutoSLT_Ab,
+	DisableFW := TON_Tor_Auf.Q OR DisableAuf,
+	DisableBW := TON_Tor_Zu.Q OR DisableZu,
+	iDriveOK := NOT iSLT_Fehler,
+	CheckDrive := m_ModeAutoActive OR StatusPar.ResetActive,
+	CheckTOut := m_ModeAutoActive OR StatusPar.ResetActive,
+	nDelDriveErr := T#1S,
+	nDelTOutErr := T#10S,
+	oFW => oSLT_Auf,
+	oBW => oSLT_Ab,
+	ItemInfo => itemInfSLT);
+	]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg" Id="{a54608b5-5e73-41a3-846a-631b1a004e5a}">
+      <Implementation>
+        <ST><![CDATA[]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Auto" Id="{0e4a5a08-ac97-4581-bb54-1fbe037c9f99}">
+      <Implementation>
+        <ST><![CDATA[//ST-Schrittkette für Automatikablauf
+m_bGotoNextState:=FALSE;
+
+CASE nState  OF 
+   0:	
+					
+		//Rolltor Abwärts fahren
+		IF PalSendFinished AND m_Tor_Auf AND NOT SLT_Inaktiv AND NOT DisableZu THEN
+			nState:= 10;
+		END_IF;
+		
+		//Rolltor Aufwärts fahren
+		IF PalFinished AND m_Tor_Zu AND NOT SLT_Inaktiv AND NOT DisableAuf THEN
+		 	nState:= 20;
+		END_IF;
+		
+		//Auto aktiv ?
+		IF (NOT m_ModeAutoActive) THEN 
+			nState:= 0;						
+		END_IF;	
+		
+	//Normalbetrieb"""""""""""""""""""""""""""""""""""""""""
+	//------------------------------------------------------
+	10 : //Rolltor abwärts fahren
+		//transition		
+		m_bGotoNextState:= TRUE;
+		
+	11: //Abwärts fahren
+		m_AutoSLT_Auf := FALSE;
+		m_AutoSLT_Ab := TRUE;
+		
+		
+		//transition
+		m_bGotoNextState:= m_ModeAutoActive AND m_Tor_Zu;	
+	
+		
+	12: //Handshake Fördermodul
+		SLT_geschlossen	:=TRUE;
+		m_bGotoNextState := NOT PalSendFinished;
+		
+	13://Ende
+		SLT_geoeffnet := FALSE;
+		nState:=0; //Zurück in Grundstellung
+	
+		
+		
+	//------------------------------------------------------	
+	
+	20 : //Rolltor aufwärts fahren
+
+		//transition		
+		m_bGotoNextState:= TRUE;
+
+		
+	21: //Aufwärts fahren
+		m_AutoSLT_Ab := FALSE;
+		m_AutoSLT_Auf := TRUE;
+		
+		
+		//transition
+		m_bGotoNextState:= m_ModeAutoActive AND m_Tor_Auf;
+		
+					
+	22: //Handshake Fördermodul
+		SLT_geoeffnet	:=TRUE;
+		m_bGotoNextState := NOT PalFinished;
+		
+		
+	23: //Ende
+		SLT_geschlossen := FALSE;
+		nState:=0; //Zurück in Grundstellung
+		
+END_CASE;
+
+IF m_bGotoNextState THEN
+	nState:=nState+1;
+END_IF
+m_bGotoNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Reset" Id="{83793335-f153-4a90-9c2a-6d4c4873e310}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Grundstellungsfahrt/Automatik-Reset
+//übergeordnete Überwachungen
+IF fbFxCmdToAutoCycle.TrgReset THEN
+	nState:=1000; //starte Grundstellungsablauf
+END_IF
+IF NOT fbFxCmdToAutoCycle.ResetActive AND (nState>=1099) THEN
+	nState:=0; // Schrittkette zurücksetzen
+END_IF
+
+
+//----------------------------------------------------------
+//ST-Schrittkette für Grundstellungsablauf
+m_bGotoNextState:=FALSE;
+CASE nState OF 
+	//------------------------------------------------------
+	0: //Grundstellung->nothing to do...	
+	
+	//------------------------------------------------------
+	1000: //Resetstart erkannt
+		//ruecksetzen.....
+		StatusPar.InitialPosition := FALSE; //Reset aktiv
+		m_bGotoNextState:= TRUE;
+
+	1001: //Reset 
+		m_AutoSLT_Auf	:= FALSE;
+		m_AutoSLT_Ab 	:= FALSE;
+		
+		m_bGotoNextState := NOT m_AutoSLT_Ab AND NOT m_AutoSLT_Auf AND (NOT DisableZu OR TON_Tor_Zu.Q);
+	
+	1002: //SLT zu  	
+		m_AutoSLT_Auf	:= FALSE;
+		m_AutoSLT_Ab	:= TRUE;	
+		
+		m_bGotoNextState := TON_Tor_Zu.Q;
+		
+	1003: //Reset
+		m_AutoSLT_Auf	:= FALSE;
+		m_AutoSLT_Ab	:= FALSE;
+		SLT_geoeffnet	:= FALSE;
+		SLT_geschlossen	:= TRUE;
+		nState:=1099;
+
+	//------------------------------------------------------
+	1099: //Reset-End - warten, bis Schrittkette zurückgesetzt wird
+		StatusPar.InitialPosition := TRUE;
+		
+END_CASE
+IF m_bGotoNextState THEN
+	nState:=nState+1;
+END_IF
+m_bGotoNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="fbSchnelllauftor">
+      <LineId Id="25" Count="2" />
+      <LineId Id="152" Count="0" />
+      <LineId Id="29" Count="3" />
+      <LineId Id="95" Count="0" />
+      <LineId Id="94" Count="0" />
+      <LineId Id="93" Count="0" />
+      <LineId Id="89" Count="1" />
+      <LineId Id="92" Count="0" />
+      <LineId Id="91" Count="0" />
+      <LineId Id="9" Count="0" />
+    </LineIds>
+    <LineIds Name="fbSchnelllauftor.A_General">
+      <LineId Id="1" Count="0" />
+      <LineId Id="18" Count="0" />
+      <LineId Id="10" Count="0" />
+      <LineId Id="3" Count="0" />
+      <LineId Id="5" Count="4" />
+    </LineIds>
+    <LineIds Name="fbSchnelllauftor.A_Init">
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fbSchnelllauftor.A_Items">
+      <LineId Id="1" Count="0" />
+      <LineId Id="20" Count="14" />
+      <LineId Id="19" Count="0" />
+    </LineIds>
+    <LineIds Name="fbSchnelllauftor.A_Msg">
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fbSchnelllauftor.A_SFC_Auto">
+      <LineId Id="2" Count="27" />
+      <LineId Id="79" Count="0" />
+      <LineId Id="30" Count="27" />
+      <LineId Id="78" Count="0" />
+      <LineId Id="59" Count="18" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fbSchnelllauftor.A_SFC_Reset">
+      <LineId Id="4" Count="36" />
+      <LineId Id="51" Count="0" />
+      <LineId Id="53" Count="0" />
+      <LineId Id="55" Count="0" />
+      <LineId Id="54" Count="0" />
+      <LineId Id="41" Count="9" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

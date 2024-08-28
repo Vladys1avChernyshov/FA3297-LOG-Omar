@@ -1,0 +1,247 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/standard optional\/BypassProcessingService\/variant' *)
+(* @OBJECTFLAGS := '0, 8' *)
+(* @SYMFILEFLAGS := '2048' *)
+FUNCTION_BLOCK fb_BpsPrinter
+(*
+short description	:	Druckauftrag via BPS
+versionNo.			:	1.12
+adaptationNo. 		:	1.01 <= for version control of system-dependent adjustments 
+date					:	2011-10-01
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2011
+
+
+changes to version		:	1.11		on <2020-09-21> by <davs>: - Im Schritt 100 und 120, Programm-/Parametrierungs-Systemfehler hinzugefügt.
+changes to version		:	1.10		on <2018-10-18> by <alt>: - "i_str_variant" Stringlänge von 6 auf 8 Zeichen erhöht
+changes to version		:	1.05		on <2015-12-03> by <gap>: - "i_str_addtext" hinzugefügt
+changes to version		:	1.04		on <2015-04-13> by <gap>: - Pointer zyklisch beim send und receive übergeben
+changes to version		:	1.03 		on <2014-12-13> by <alt>: - l_fb_bps Parametrierung für BPS V1.30 angepasst.
+changes to version		:	1.02 		on <2014-09-04> by <gap>: - c_udi_TcpIp_DataSize durch c_udi_BPS_DataSize ersetzt
+changes to version		:	1.01 		on <2012-04-16> by <alt>: - l_str_errorText:=l_fb_bps.l_str_errorText; im Schritt 140 hinzugefügt.
+changes to version		:	1.00 		on <2012-01-10> by <alt>: - ABF "i_str_orderProcessNumber <> ''" vom Schritt 100 in Schritt 120 verschoben.
+																					 'CLEAR_PRINTJOBS' war nicht ausführbar ohne Auftragsnummer.
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	1.00 		on <2017-12-15> by <fma> : - l_str_errorText vorher löschen
+
+
+
+
+functional description:
+	Druckauftrag via BPS an Drucker senden
+
+
+
+
+Benötigte Bausteine:
+	fb_BypassProcessingService 		(Version >= 1.00)
+
+
+BPS-BEFEHLE:
+
+Sendung:
+PRINT_LABEL#AAAAA#BBBBBB#CCCCCCCCCCCCC#DDDD#EEEE#FFFFFF
+
+A = Anlagenname
+B = Etikettenvariante
+C = Auftragskennung
+D = Druckoffset quer zur Druckrichtung
+E = Druckoffset in Druckrichtung
+F = Anzahl zu druckenden Etiketten
+
+
+Antwort:
+BPS sendet Druckauftrag an Etikettendrucker
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+	i_b_start										:BOOL;												(* Abfragestart *)
+	i_str_machine									:STRING(5);											(* Anlagenname *)
+	i_str_variant									:STRING(8);											(* Etikettenvariante *)
+	i_lr_offset_cross								:LREAL;												(* Druckoffset quer zur Druckrichtung *)
+	i_lr_offset_along								:LREAL;												(* Druckoffset in Druckrichtung *)
+	i_udint_number									:UDINT;												(* Anzahl zu druckenden Etiketten *)
+	i_str_addtext									:STRING(13);										(* Zusatztext z.b. LE-Nummern *)
+	i_b_clear										:BOOL;												(* Druckauftrag löschen *)
+	i_i_errorOffset								:INT:= 941;											(* Offset zur internen Fehlernummer *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_b_error										:BOOL;												(* Fehler Druckanforderung *)
+END_VAR
+
+
+VAR
+	l_fb_bps											:fb_BypassProcessingService;					(* BypassProcessingService *)
+	l_str_temp										:STRING(255);										(* Temporäredaten *)
+	l_str_dataSend									:STRING(c_udi_BPS_DataSize);					(* Sendedaten *)
+	l_str_dataReceive								:STRING(c_udi_BPS_DataSize);					(* Empfangsdaten *)
+	l_str_command									:STRING(255);										(* Kommando *)
+
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+
+	l_i_posDataDelimiter							:INT;													(* Position Trennzeichen *)
+	l_str_errorText								:STRING(60);										(* Empfangsdatenfehler *)
+END_VAR
+
+
+
+(* @END_DECLARATION := '0' *)
+	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				l_fb_ton_wait(IN:= FALSE);
+				l_fb_bps.i_b_execute:= FALSE;
+				l_str_dataSend:= '';
+				l_str_dataReceive:= '';
+				l_str_command:= '';
+				l_str_temp:= '';
+				o_b_error:= FALSE;
+				o_b_busy:= FALSE;
+				l_i_sc:= 100;
+
+
+			100: (* Start drucken *)
+				IF i_b_start THEN
+					IF i_str_machine <> '' AND i_str_variant <> '' AND i_udint_number > 0 THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 110;
+					ELSE
+					(*	Fehler 31099:	Programm-/Parametrierungs-Systemfehler! *)
+						_fb_displayErrRepA.i_str_e_text1			:= '"fb_BpsPrinter" config wrong';
+						_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+						_fb_displayErrRepA.i_i_e_errRepType1 	:= 31099;
+						_fb_displayErrRepA.i_i_e_mode 			:= pstError;
+						_fb_displayErrRepA.i_i_quitMode 			:= withoutQuit;
+						_fb_displayErrRepA.i_b_start 				:= TRUE;
+						_fb_displayErrRepA();
+					END_IF
+				END_IF
+
+			110: (* Konfiguration Kommunikation *)
+				l_fb_bps(
+					i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer,
+					i_ptstr_command:= ADR(l_str_command),
+					i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+					i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				o_b_error:= FALSE;
+				o_b_busy:= TRUE;
+				l_b_repeat:= TRUE;
+				l_i_sc:= 120;
+
+			120:(* Sendedaten zusammenstellen *)
+				IF i_b_clear THEN
+					l_str_command:= 'CLEAR_PRINTJOBS';									(* Befehl Druckauftrag löschen *)
+					l_str_temp:= SCONCAT(i_str_machine, '#');
+					l_str_temp:= SCONCAT(l_str_temp, i_str_variant);
+				ELSE
+					l_str_command:= 'PRINT_LABEL';										(* Befehl drucken *)
+					l_str_temp:= SCONCAT(i_str_machine, '#');
+					l_str_temp:= SCONCAT(l_str_temp, i_str_variant);
+					l_str_temp:= SCONCAT(l_str_temp, '#');
+					l_str_temp:= SCONCAT(l_str_temp, i_str_orderProcessNumber);
+					l_str_temp:= SCONCAT(l_str_temp, '#');
+					l_str_temp:= SCONCAT(l_str_temp, f_lreal_to_string(i_lr_offset_cross, 'dec', 2));
+					l_str_temp:= SCONCAT(l_str_temp, '#');
+					l_str_temp:= SCONCAT(l_str_temp, f_lreal_to_string(i_lr_offset_along, 'dec', 2));
+					l_str_temp:= SCONCAT(l_str_temp, '#');
+					l_str_temp:= SCONCAT(l_str_temp, UDINT_TO_STRING(i_udint_number));
+					l_str_temp:= SCONCAT(l_str_temp, '#');
+					l_str_temp:= SCONCAT(l_str_temp, i_str_addtext);
+				END_IF
+				IF (i_str_orderProcessNumber <> '' AND NOT i_b_clear) OR
+				 	i_b_clear THEN
+					l_str_dataSend:= l_str_temp;
+					l_b_repeat:= TRUE;
+					l_i_sc:= 130;
+				ELSE
+				(*	Fehler 31099:	Programm-/Parametrierungs-Systemfehler! *)
+					_fb_displayErrRepA.i_str_e_text1			:= '"fb_BpsPrinter" orderProcessNumber is Empty';
+					_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+					_fb_displayErrRepA.i_i_e_errRepType1 	:= 31099;
+					_fb_displayErrRepA.i_i_e_mode 			:= pstError;
+					_fb_displayErrRepA.i_i_quitMode 			:= withoutQuit;
+					_fb_displayErrRepA.i_b_start 				:= TRUE;
+					_fb_displayErrRepA();
+				END_IF
+
+
+			130:(* Daten senden *)
+				l_fb_bps(i_b_execute:= TRUE,
+							i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_busy THEN
+					l_fb_bps.i_b_execute:= FALSE;
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Daten fertig *)
+				l_str_errorText := '';
+				l_fb_bps(i_ptstr_command:= ADR(l_str_command),
+							i_dw_ADR_dataSend:=ADR(l_str_dataSend),
+							i_udi_SIZE_dataSend:=SIZEOF(l_str_dataSend),
+							i_dw_ADR_dataReceive:=ADR(l_str_dataReceive),
+							i_udi_SIZE_dataReceive:=SIZEOF(l_str_dataReceive));
+				IF l_fb_bps.o_b_error THEN
+					l_str_errorText:=l_fb_bps.l_str_errorText;
+					o_b_error:= TRUE;
+					o_b_busy:= FALSE;
+					l_i_sc:= 160;
+				ELSIF NOT l_fb_bps.o_b_busy THEN
+					o_b_busy:= FALSE;
+					l_b_repeat:= TRUE;
+					l_i_sc:= 160;
+				END_IF
+
+			160: (* start zurückgenommen *)
+				IF NOT i_b_start AND NOT i_b_clear THEN
+					l_b_repeat:= TRUE;
+					l_i_sc:= 100;
+				END_IF
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+
+
+ 	(* Fehleranzeige *)
+	a_errordisplay;
+END_FUNCTION_BLOCK
+ACTION	a_errordisplay:
+ (*a_errordisplay*)
+
+	IF l_str_errorText <> '' THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_errorOffset;
+		_fb_displayErrRepA.i_str_e_text1			:= SCONCAT('PRINT_LABEL:', l_str_errorText);
+		_fb_displayErrRepA.i_i_e_mode				:= report;
+		_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA;
+
+		IF _fb_displayErrRepA.o_b_tryToQuit THEN
+			l_str_errorText:= '';
+		END_IF
+	END_IF
+END_ACTION
+

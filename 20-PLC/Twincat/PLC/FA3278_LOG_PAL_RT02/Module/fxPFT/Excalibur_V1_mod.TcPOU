@@ -1,0 +1,412 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="Excalibur_V1_mod" Id="{364aa2b8-60a3-4b20-8dc9-80ed6c3cbdc8}" SpecialFunc="None">
+    <Declaration><![CDATA[//----------------------------------------------------------
+// Funktionsbaustein für Baugruppe "Beladestation"
+//
+FUNCTION_BLOCK Excalibur_V1_mod EXTENDS FxComponent_V2
+VAR_INPUT
+	ExtCmdActive	: BOOL := FALSE;	//Externer Automatikablauf aktiv, Automatikablauf wird nicht im Baustein programmiert	
+END_VAR
+VAR_INPUT
+	nHandFuncNoStart			: INT;				//Nummer der Handfunktion zur Ansteuerung der Funktion "Vorwärts" (nHandFuncNo+1 steuert die Funktion "Rückwärts") 
+	nModulNummer				: BYTE;
+	{attribute 'OPC.UA.DA' := '1'}
+	iUI_Active					: BOOL := TRUE;
+	iBlum_Active				: BOOL;
+	
+	iEx_Ready					: BOOL;
+	iEx_LayerInpos				: BOOL;
+	iEx_EndOfRoll				: BOOL;
+	iRC_Enable					: BOOL;
+	iEx_AutoOrderReq			: BOOL;
+END_VAR
+
+VAR_INPUT PERSISTENT
+	{attribute 'OPC.UA.DA' := '1'}
+	pPaperSize					: DINT:= 1;			//PaperSize 1-15
+	{attribute 'OPC.UA.DA' := '1'}
+	pTimeOut					: TIME:= T#10S;
+	{attribute 'OPC.UA.DA' := '1'}
+	pDelLayerInpos				: TIME:= T#500MS;
+END_VAR
+
+VAR_OUTPUT
+	oEx_PaperSizeB3				: BOOL;
+	oEx_PaperSizeB2				: BOOL;
+	oEx_PaperSizeB1				: BOOL;
+	oEx_PaperSizeB0				: BOOL;
+	oEx_OrderReq				: BOOL;
+	
+	oActive						: BOOL;
+	oRC_LayerInpos				: BOOL;
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	itemInfOrder				: Fx_CompItemInfo; 
+	{attribute 'OPC.UA.DA' := '1'}
+	wrnReady					: BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	wrnEndOfRoll				: BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	errTimeOut					: BOOL;
+
+	{attribute 'OPC.UA.DA' := '1'}
+	nErrorCode					: DINT;
+	{attribute 'OPC.UA.DA' := '1'}
+	nWarnCode					: DINT;
+	{attribute 'OPC.UA.DA' := '1'}
+	nInfoCode					: DINT;
+
+	MsgGroupState				: BlumMsgGroupState;
+	
+END_VAR
+
+VAR
+	fbFxCmdToAutoCycle		: FxCmdToAutoCycle_V3;
+	fbWrnReady				: FxCompMsgWrn_V2;
+	fbWrnEndOfRoll			: FxCompMsgWrn_V2;
+	fbErrTimeOut			: FxCompMsgErr_V2;
+	fbOrder					: FxCompItemDO_V2;
+	FxMultiBoolToByte_V2_0	: FxMultiBoolToByte_V2;
+	FxMultiBoolToByte_V2_1	: FxMultiBoolToByte_V2;
+	FxMultiBoolToByte_V2_2	: FxMultiBoolToByte_V2;
+	BlumME_MsgGroupState	: Blum_ME_MsgGroupState_V2;
+
+	R_TRIG_1				: R_TRIG;
+	R_TRIG_2				: R_TRIG;
+	TON_LayerInPos			: TON;
+
+	nState					: INT;
+	m_bGotoNextState		: BOOL;
+	m_AutoOrderReq			: BOOL;
+	mUI_ActiveOld			: BOOL;
+	mBlum_ActiveOld			: BOOL;
+	m_LayerInpos			: BOOL;
+	ByteInfoCode			: BYTE;
+	ByteErrorCode			: BYTE;
+	ByteWarnCode			: BYTE;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_General();
+A_Init();
+A_Items();
+A_Msg();
+IF NOT ExtCmdActive THEN
+	A_SFC_Auto();
+END_IF
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_General" Id="{561f8b2a-5fb9-4114-8c8e-0b7d9508baf6}">
+      <Implementation>
+        <ST><![CDATA[fbFxCmdToAutoCycle(
+	ControlPar:= m_ControlPar, 
+	StatusPar:= StatusPar, 
+	nHandFuncNoStart:= 1, 
+	ModeSingle:= , 
+	CmdCycleStep:= , 
+	CmdAutoStop:= , 
+	CmdResetStop:= , 
+	Disable:= , 
+	AutoActive=> , 
+	AutoCycleActive=> , 
+	ResetActive=> StatusPar.ResetActive, 
+	TrgAutoCycle=> , 
+	TrgAutoCycleStart=> , 
+	TrgAutoCycleStop=> , 
+	TrgReset=> , 
+	TrgResetStart=> , 
+	TrgResetStop=> );
+
+//Verzögerung Layer in Pos
+TON_LayerInPos(IN:=iEx_LayerInpos, PT:=pDelLayerInpos);
+m_LayerInpos:= TON_LayerInPos.Q;
+
+//Inpos an Robot
+oRC_LayerInpos:= m_LayerInpos;
+
+(*Zwischenlagenplatz 1 (de-)aktivieren*)
+R_TRIG_1(CLK:= iBlum_Active <> mBlum_ActiveOld);
+R_TRIG_2(CLK:= iUI_Active <> mUI_ActiveOld);
+
+IF R_TRIG_1.Q THEN	//von Blum
+	oActive 		:= iBlum_Active;
+	mBlum_ActiveOld := iBlum_Active;
+	iUI_Active 		:= iBlum_Active;
+END_IF
+
+IF R_TRIG_2.Q THEN	//von UI
+	oActive 		:= iUI_Active;
+	mUI_ActiveOld 	:= iUI_Active;
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Init" Id="{b1496e1b-c0df-4972-9dcd-d7039c73d943}">
+      <Implementation>
+        <ST><![CDATA[
+//Reset ? 
+IF Statuspar.ResetActive THEN
+	nState:= 0;						
+END_IF;
+
+StatusPar.InitialPosition:= TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Items" Id="{e7543cad-1bf3-4573-9c4a-d949ff1c5aa7}">
+      <Implementation>
+        <ST><![CDATA[IF NOT ExtCmdActive THEN
+	fbOrder.AutoOn:=m_AutoOrderReq;
+ELSE
+	fbOrder.AutoOn:=iEx_AutoOrderReq;	
+END_IF
+
+fbOrder(
+	ItemInfo=> itemInfOrder, 
+	strDiag=> , 
+	nHandFuncNo:= nHandFuncNoStart, 
+	ModeStatic:= , 
+	ModeAutoDisable:= , 
+	ModeIgnoreHandActive:= , 
+	AutoActive:= m_ModeAuto, 
+	AutoOn:= , 
+	Disable:= , 
+	DisableOn:= , 
+	DisableOff:= , 
+	oOn=> oEx_OrderReq);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg" Id="{0abef72a-add2-48fd-8249-336aa9a5d727}">
+      <Implementation>
+        <ST><![CDATA[//Excalibur nicht bereit
+fbWrnReady(
+	In:= m_ModeAutoActive AND NOT iEx_Ready, 
+	Inactive:= NOT oActive, 
+	nDelOn:= T#1S, 
+	nDelOff:= , 
+	Q=> wrnReady, 
+	eMode:= , 
+	nDurPulse:= , 
+	eSignalMode:= , 
+	eSignalState=> );
+	
+//Rollen Ende
+fbWrnEndOfRoll(
+	In:= m_ModeAutoActive AND iEx_EndOfRoll, 
+	Inactive:= NOT oActive, 
+	nDelOn:= , 
+	nDelOff:= , 
+	Q=> wrnEndOfRoll, 
+	eMode:= , 
+	nDurPulse:= , 
+	eSignalMode:= , 
+	eSignalState=> );	
+	
+//TimeOut Layer Bereitstellung
+fbErrTimeOut(
+	In:= oActive AND m_ModeAutoActive AND oEx_OrderReq AND NOT iEx_LayerInpos, 
+	Inactive:= , 
+	nDelOn:= pTimeOut, 
+	nDelOff:= , 
+	Q=> errTimeOut, 
+	ResetOnErr:= , 
+	AllowQuitInModeHand:= , 
+	ResetReq=> , 
+	TrgOn=> );
+
+//Übergabe Error Meldungen	
+FxMultiBoolToByte_V2_0(
+	Bit0:= errTimeOut, 
+	Bit1:= , 
+	Bit2:= , 
+	Bit3:= , 
+	Bit4:= , 
+	Bit5:= , 
+	Bit6:= , 
+	Bit7:= , 
+	nByte=> ByteErrorCode);	
+
+nErrorCode:=BYTE_TO_DINT(ByteErrorCode);
+	
+//Übergabe Warn Meldungen	
+FxMultiBoolToByte_V2_0(
+	Bit0:= wrnEndOfRoll, 
+	Bit1:= wrnReady, 
+	Bit2:= , 
+	Bit3:= , 
+	Bit4:= , 
+	Bit5:= , 
+	Bit6:= , 
+	Bit7:= , 
+	nByte=> ByteWarnCode);	
+
+nWarnCode:=BYTE_TO_DINT(ByteWarnCode);
+
+//Übergabe Info Meldungen	
+FxMultiBoolToByte_V2_0(
+	Bit0:= , 
+	Bit1:= , 
+	Bit2:= , 
+	Bit3:= , 
+	Bit4:= , 
+	Bit5:= , 
+	Bit6:= , 
+	Bit7:= , 
+	nByte=> ByteInfoCode);		
+
+nInfoCode:=BYTE_TO_DINT(ByteInfoCode);
+
+//Übergabe Meldungen an Blum Meldungsschnittstelle	
+BlumME_MsgGroupState(
+	nModulNo:= nModulNummer, 
+	nBgNo:= m_ControlPar.CompNo, 
+	nCodeNo:= 1, 
+	nErrCode:= nErrorCode, 
+	nWrnCode:= nWarnCode, 
+	nInfCode:= nInfoCode, 
+	MsgGroupState=> MsgGroupState);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Auto" Id="{bf9e38d0-1ff1-4b6a-96b1-284f620cd4e7}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+
+	//init... 
+	m_AutoOrderReq:= FALSE;
+	oRC_LayerInpos:= FALSE;
+
+//----------------------------------------------------------
+//ST-Schrittkette für Automatikablauf
+m_bGotoNextState:=FALSE;
+CASE nState OF 
+	//------------------------------------------------------
+	0: //Grundstellung -> prüfen, ob Aktion ansteht
+
+		//Zwischenlage anfordern ?
+		IF (NOT m_LayerInpos) AND iRC_Enable THEN 
+			nState:= 10;						
+		END_IF;
+
+		//Auto aktiv ?
+		IF (NOT m_ModeAutoActive) AND (NOT iRC_Enable) THEN 
+			nState:= 0;						
+		END_IF;
+
+		
+	//Zwischenlage anfordern
+	//------------------------------------------------------
+	10: //Transition
+		m_bGotoNextState:= TRUE;
+		
+	11: //anfordern
+		m_AutoOrderReq:= TRUE;
+		//Transition	
+		m_bGotoNextState:= m_LayerInpos;
+		
+	12: //Ende
+		nState:=0; //Zurück in Grundstellung
+		
+END_CASE
+
+
+IF m_bGotoNextState THEN
+	nState:=nState+1;
+END_IF
+m_bGotoNextState:=FALSE;
+
+
+
+
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="Excalibur_V1_mod">
+      <LineId Id="348" Count="2" />
+      <LineId Id="352" Count="8" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_General">
+      <LineId Id="27" Count="16" />
+      <LineId Id="19" Count="4" />
+      <LineId Id="45" Count="1" />
+      <LineId Id="48" Count="0" />
+      <LineId Id="26" Count="0" />
+      <LineId Id="2" Count="2" />
+      <LineId Id="16" Count="0" />
+      <LineId Id="5" Count="2" />
+      <LineId Id="14" Count="0" />
+      <LineId Id="8" Count="0" />
+      <LineId Id="17" Count="0" />
+      <LineId Id="9" Count="2" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_Init">
+      <LineId Id="2" Count="6" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_Items">
+      <LineId Id="14" Count="0" />
+      <LineId Id="16" Count="0" />
+      <LineId Id="19" Count="1" />
+      <LineId Id="17" Count="0" />
+      <LineId Id="15" Count="0" />
+      <LineId Id="2" Count="11" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_Msg">
+      <LineId Id="11" Count="0" />
+      <LineId Id="2" Count="8" />
+      <LineId Id="1" Count="0" />
+      <LineId Id="12" Count="1" />
+      <LineId Id="15" Count="8" />
+      <LineId Id="14" Count="0" />
+      <LineId Id="24" Count="1" />
+      <LineId Id="27" Count="8" />
+      <LineId Id="26" Count="0" />
+      <LineId Id="47" Count="0" />
+      <LineId Id="36" Count="0" />
+      <LineId Id="38" Count="8" />
+      <LineId Id="37" Count="0" />
+      <LineId Id="87" Count="0" />
+      <LineId Id="86" Count="0" />
+      <LineId Id="48" Count="0" />
+      <LineId Id="50" Count="9" />
+      <LineId Id="49" Count="0" />
+      <LineId Id="84" Count="0" />
+      <LineId Id="60" Count="0" />
+      <LineId Id="85" Count="0" />
+      <LineId Id="62" Count="9" />
+      <LineId Id="61" Count="0" />
+      <LineId Id="82" Count="0" />
+      <LineId Id="81" Count="0" />
+      <LineId Id="83" Count="0" />
+      <LineId Id="72" Count="0" />
+      <LineId Id="74" Count="6" />
+      <LineId Id="73" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_SFC_Auto">
+      <LineId Id="172" Count="2" />
+      <LineId Id="185" Count="0" />
+      <LineId Id="179" Count="0" />
+      <LineId Id="176" Count="0" />
+      <LineId Id="17" Count="5" />
+      <LineId Id="187" Count="0" />
+      <LineId Id="180" Count="3" />
+      <LineId Id="69" Count="11" />
+      <LineId Id="96" Count="0" />
+      <LineId Id="170" Count="1" />
+      <LineId Id="169" Count="0" />
+      <LineId Id="168" Count="0" />
+      <LineId Id="166" Count="1" />
+      <LineId Id="152" Count="13" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

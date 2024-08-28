@@ -1,0 +1,108 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fbWeicheLogik" Id="{700789ec-bf4a-4ccc-b33a-b17eee3f48c4}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fbWeicheLogik
+VAR_INPUT
+	EXT_Logic_Activ 		: BOOL;
+END_VAR
+VAR_INPUT
+	nReceiveCmd				: INT;				//Schnittstelle zur Fördertechnik, empfängt Kommandos
+	PalDat1					: StructPalData;	//Palettendaten von Platz Seite 1
+	PalDat					: StructPalData;	//Palettendaten vom Platz
+	PalDat2					: StructPalData;	//Palettendaten von Platz Seite 2
+	PalDat3					: StructPalData;	//Palettendaten von Platz Seite 3
+	ReqPalInSide1			: BOOL;				//Palette eintakten Seite 1
+	ReqPalInSide2			: BOOL;				//Palette eintakten Seite 2
+	ReqPalInSide3			: BOOL;				//Palette eintakten Seite 3
+	ReqPalOutSide1			: BOOL;				//Palette austakten Seite 1
+	ReqPalOutSide2			: BOOL;				//Palette austakten Seite 2
+	ReqPalOutSide3			: BOOL;				//Palette austakten Seite 3
+	LeerfahrenRuesten		: BOOL;				//Leerfahren Rüsten, Paletten werden richtung Palettenspender transportiert
+END_VAR
+VAR_OUTPUT
+	nSendCmd			: INT := 1;			//Schnittstelle zur Fördertechnik, sendet Kommandos
+END_VAR
+VAR CONSTANT
+	CLEAR_DATA			: INT := -1;
+	WAIT_FOR_CMD		: INT := 1;
+	
+	SEND_PAL_SIDE1		: INT := 10;
+	SEND_PAL_SIDE2		: INT := 20;
+	SEND_PAL_SIDE3		: INT := 30;
+	
+	RECEIVE_PAL_SIDE1	: INT := 50;
+	RECEIVE_PAL_SIDE2	: INT := 60;
+	RECEIVE_PAL_SIDE3	: INT := 70;
+	
+	PAL_INPOS			: INT := 100;
+END_VAR
+VAR
+	fbReqIn				: FxMultiBoolToByte_V2;
+	fbReqOut			: FxMultiBoolToByte_V2;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF EXT_Logic_Activ THEN
+	//Weiche belegt? Ausfördern hat immer Priorität
+	IF (nSendCmd = WAIT_FOR_CMD) AND (nReceiveCmd = WAIT_FOR_CMD) AND PalDat.Handle > 0 THEN
+		//Austakten
+		CASE fbReqOut.nByte OF
+			0: 								//Nichts angefordert
+			1: nSendCmd := SEND_PAL_SIDE1; 	//Nur ausfördern an Platz 1 requested
+			2: nSendCmd := SEND_PAL_SIDE2; 	//Nur ausfördern an Platz 2 requested
+			3: 								//Ausfördern an Platz 1 und 2 requested
+			4: nSendCmd := SEND_PAL_SIDE3; 	//Nur ausfördern an Platz 3 requested
+			5: 								//Ausfördern an Platz 1 und 3 requested
+			6: nSendCmd := SEND_PAL_SIDE2; 	//Ausfördern an Platz 2 und 3 requested
+			7:								//Ausfördern an allen Plätzen requested
+		END_CASE
+	//Weiche leer?
+	ELSIF (nSendCmd = WAIT_FOR_CMD) AND (nReceiveCmd = WAIT_FOR_CMD) AND PalDat.Handle = 0 THEN
+		//Eintakten
+		CASE fbReqIn.nByte OF
+			0: 									//Nichts angefordert
+			1: nSendCmd := RECEIVE_PAL_SIDE1; 	//Nur einfördern an Platz 1 requested
+			2: nSendCmd := RECEIVE_PAL_SIDE2; 	//Nur einfördern an Platz 2 requested
+			3: 									//Einfördern an Platz 1 und 2 requested
+			4: nSendCmd := RECEIVE_PAL_SIDE3; 	//Nur einfördern an Platz 3 requested
+			5: 									//Einfördern an Platz 1 und 3 requested
+			6: nSendCmd := RECEIVE_PAL_SIDE3; 	//Einfördern an Platz 2 und 3 requested
+			7:									//Einfördern an allen Plätzen requested
+		END_CASE
+	END_IF
+		
+	//Cmd zurücksetzen
+	IF nReceiveCmd = nSendCmd OR (nReceiveCmd = WAIT_FOR_CMD AND nSendCmd = PAL_INPOS) THEN
+		nSendCmd := WAIT_FOR_CMD;
+	END_IF
+	
+	//Schnittstelle zurücksetzen
+	IF (nReceiveCmd = CLEAR_DATA) AND ((nReceiveCmd > 0) OR (nSendCmd > 0)) THEN
+		nSendCmd := CLEAR_DATA;
+	END_IF
+	
+	//Palette InPos
+	IF nReceiveCmd = PAL_INPOS THEN
+		nSendCmd := PAL_INPOS;
+	END_IF
+END_IF
+
+fbReqIn(
+	Bit0 := ReqPalInSide1,
+	Bit1 := ReqPalInSide2,
+	Bit2 := ReqPalInSide3,
+	nByte => 
+);	
+
+fbReqOut(
+	Bit0 := ReqPalOutSide1,
+	Bit1 := ReqPalOutSide2,
+	Bit2 := ReqPalOutSide3,
+	nByte => 
+);	]]></ST>
+    </Implementation>
+    <LineIds Name="fbWeicheLogik">
+      <LineId Id="833" Count="56" />
+      <LineId Id="609" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,48 @@
+
+(* @NESTEDCOMMENTS := 'Yes' *)
+(* @PATH := '\/standard optional\/SupportRoller' *)
+(* @SYMFILEFLAGS := '2048' *)
+FUNCTION f_CountSupportRoller : BOOL
+(*
+short description	:	Stützrolle zählen
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-10-01
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2011
+
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+*)
+
+
+VAR_INPUT
+	i_pt_data										:POINTER TO ARRAY[1..c_i_SupportRoller] OF tBpsSupportRoller;	(* Datenbereich *)
+	str_side											:STRING(1);										(* Seite L / R *)
+	str_position									:STRING(6);										(* Position innen / aussen *)
+	str_identification							:STRING(8);										(* Identnummer *)
+END_VAR
+
+VAR
+	l_i_i												:INT;													(* Zeiger *)
+END_VAR
+
+(* @END_DECLARATION := '0' *)
+f_CountSupportRoller:= FALSE;
+	FOR l_i_i:= 1 TO c_i_SupportRoller DO
+		IF str_side <> '' THEN
+			IF str_side = i_pt_data^[l_i_i].str_side THEN
+				IF str_position = i_pt_data^[l_i_i].str_position THEN
+					IF str_identification = i_pt_data^[l_i_i].str_identification THEN
+						i_pt_data^[l_i_i].udi_quantity:= i_pt_data^[l_i_i].udi_quantity + 1;
+						f_CountSupportRoller:= TRUE;
+						EXIT;
+					END_IF
+				END_IF
+			END_IF
+		END_IF
+	END_FOR
+END_FUNCTION
