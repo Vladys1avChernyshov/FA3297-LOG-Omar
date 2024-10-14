@@ -1,0 +1,377 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_MACO_CyclicCallAlarm_2" Id="{e4c2f392-4a7f-42b1-893f-fb4208cab5ea}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'conditionalshow'}
+{attribute 'conditionalshow_all_locals'}
+FUNCTION_BLOCK fb_MACO_CyclicCallAlarm_2
+(*
+short description	:	MACO cyclic call alarm
+versionNo.			:	3.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments
+date					:	2019-04-01
+programmer			:	KinA
+
+(c) STIWA, 2019
+
+changes in version		:	1.00a		on <2022-07-12> by <SrFn>: - bugfix used wrong pointer (ZPointToPlc instead of l_PlcToZPoint)
+changes in version		:	1.01		on <2022-08-04> by <WirA>: - by_Priority changed to ui_Priority
+changes in version		:	1.01a		on <2022-08-04> by <WirA>: - Bugfix: delete l_b_ActualAlarmTryToQuit if error is not QuitFromModule too
+changes in version		:	2.00		on <2023-01-27> by <KinA>: - major version jump
+changes in version		:	3.00		on <2023-10-03> by <KinA>: - str_KindOfAlarm := 'C' ..Critical enabled (instead of 'P'stError)
+																					- generally PstError replaced by Critical
+changes in version		:	?.??		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes in adaptation	:	?.??		on <yyyy-mm-dd> by <name>: - ....
+
+
+Entwicklerhinweis:
+Diese FB kümmert sich um die zyklische Bearbeitung der Alarm-Schnittstelle (Quittierung, Alarme austragen,...).
+
+Das ist ein eigener FB, weil die Alarm-Schnittstelle vom FIT generiert wird und der ausführende Programmcode 
+von der generierten Kommunikationsschnittstelle getrennt werden sollte. Dort hätte zwar der Code programmatisch 
+besser hingepasst, jedoch wäre dann im FIT-Template auch funktionaler Programmcode enthalten, der x-mal angelegt 
+wird. Außerdem wäre dann die Trennung "FIT -> Schnittstelle" und "SPS-Lib -> Programmcode" eliminiert worden.
+D.h. bei einer Erweiterung müsste einmal eine neue Lib eingebunden werden (bei einem normalen Befehl) und ein 
+anderes Mal müsste ein neues Template im FIT verwendet werden + Neugenerierung (eben bei den Alarm-Befehlen).
+
+*)
+VAR_INPUT
+	i_pt_AlarmGeneralPlcToZPoint			:POINTER TO tMACO_AlarmGeneralPlcToZPoint;
+	i_pt_AlarmZPointToPlc					:POINTER TO ARRAY[1..255] OF tMACO_AlarmZPointToPlc;
+	i_udi_SizeOfAlarmZPointToPlcOA		:UDINT;	
+	i_pt_AlarmInternal						:POINTER TO ARRAY[1..255] OF tMACO_AlarmInternal;
+	i_udi_SizeOfAlarmInternalOA			:UDINT;
+	i_pvo_AlarmPlcToZPoint					:PVOID;
+	i_by_NoOfAlarms							:BYTE;
+	i_by_NoOfAlarmLines						:BYTE;
+	i_udi_SizeOfAlarmPlcToZPoint1			:UDINT;
+	i_udi_SizeOfAlarmLinePlcToZPoint1	:UDINT;
+	i_udi_SizeOfAlarmPlcToZPointOA		:UDINT;
+	i_by_LenAlarmText							:BYTE;
+	i_di_OffsetAlarmNumber					:DINT;
+END_VAR
+
+VAR_INPUT
+	i_b_QuitCritical							:BOOL;
+	i_b_QuitError								:BOOL;
+	i_b_QuitReport								:BOOL;
+END_VAR
+
+VAR_OUTPUT
+	o_b_AlarmExisting							:BOOL;
+	o_b_CriticalExisting						:BOOL;
+	o_b_ErrorExisting							:BOOL;
+	o_b_ReportExisting						:BOOL;
+	o_b_QuitNeeded								:BOOL;
+	o_b_QuitCriticalNeeded					:BOOL;
+	o_b_QuitErrorNeeded						:BOOL;
+	o_b_QuitReportNeeded						:BOOL;
+END_VAR
+
+VAR_OUTPUT
+	o_str_InternalError						:STRING(255);
+END_VAR
+
+VAR_IN_OUT
+	io_b_Programstop							:BOOL;
+END_VAR
+
+VAR
+	l_fb_TP_QuitCritical						:TP := (PT:=T#300MS);
+	l_fb_TP_QuitError							:TP := (PT:=T#300MS);
+	l_fb_TP_QuitReport						:TP := (PT:=T#300MS);
+	l_fb_R_TRIG_QuitCritical				:R_TRIG;
+	l_fb_R_TRIG_QuitError					:R_TRIG;
+	l_fb_R_TRIG_QuitReport					:R_TRIG;	
+
+	l_b_AlarmExisting							:BOOL;
+	l_b_CriticalExisting						:BOOL;
+	l_b_ErrorExisting							:BOOL;
+	l_b_ReportExisting						:BOOL;
+	l_b_QuitNeeded								:BOOL;
+	l_b_QuitCriticalNeeded					:BOOL;
+	l_b_QuitErrorNeeded						:BOOL;
+	l_b_QuitReportNeeded						:BOOL;
+	l_b_QuitimpulseCurrKind					:BOOL;
+	l_b_HandOutQuitNeeded					:BOOL;
+	l_by_KindOfAlarm							:BYTE;		//0='C', 1='E', 2='R'
+	l_b_Programstop							:BOOL;
+	l_b_ActualAlarmDeleted					:BOOL;
+	l_b_ActualAlarmTryToQuit				:BOOL;
+	
+	l_i_i											:INT;
+	l_i_j											:INT;
+	l_pt_AlarmPlcToZPoint					:POINTER TO tMACO_AlarmPlcToZPoint;
+	l_pt_Line1									:POINTER TO tMACO_AlarmLinePlcToZPoint;
+	l_pt_Line									:POINTER TO tMACO_AlarmLinePlcToZPoint;
+	l_pvo_AlarmText							:PVOID;
+	l_str_AlarmText							:STRING(1);
+	
+	l_pt_AlarmZPointToPlc					:POINTER TO tMACO_AlarmZPointToPlc;
+	l_pt_AlarmInternal						:POINTER TO tMACO_AlarmInternal;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* building quit impulses and rising edges *)
+l_fb_TP_QuitCritical	(IN := i_b_QuitCritical);
+l_fb_TP_QuitError		(IN := i_b_QuitError);
+l_fb_TP_QuitReport	(IN := i_b_QuitReport);
+
+l_fb_R_TRIG_QuitCritical	(CLK := l_fb_TP_QuitCritical.Q);
+l_fb_R_TRIG_QuitError		(CLK := l_fb_TP_QuitError.Q);
+l_fb_R_TRIG_QuitReport		(CLK := l_fb_TP_QuitReport.Q);
+
+(* XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX *)
+(* configuration / pointer checks *)
+IF	(i_by_NoOfAlarms <= 1) THEN
+	o_str_InternalError := 'ProgramError: Invalid AlarmConnection at i_ref_MACOAlarms, configured NoOfAlarms = 0 or 1';
+	RETURN;
+ELSIF (i_by_NoOfAlarmLines = 0) OR (i_by_NoOfAlarmLines > 4) THEN
+	o_str_InternalError := 'ProgramError: Invalid AlarmConnection at i_ref_MACOAlarms, configured NoOfAlarmLines not 1 - 4';
+	RETURN;
+ELSIF (i_di_OffsetAlarmNumber = 0) THEN
+	o_str_InternalError := 'ProgramError: Invalid AlarmConnection at i_ref_MACOAlarms, configured OffsetAlarmNumber = 0';
+	RETURN;
+ELSIF (i_pt_AlarmGeneralPlcToZPoint = 0) OR
+		(i_pt_AlarmZPointToPlc = 0) OR
+		(i_pt_AlarmInternal = 0) OR
+		(i_pvo_AlarmPlcToZPoint = 0) OR
+		(i_by_NoOfAlarms <> (i_udi_SizeOfAlarmZPointToPlcOA / SIZEOF(l_pt_AlarmZPointToPlc^))) OR
+		(i_by_NoOfAlarms <> (i_udi_SizeOfAlarmInternalOA / SIZEOF(l_pt_AlarmInternal^))) OR
+		(i_udi_SizeOfAlarmPlcToZPointOA <> (i_by_NoOfAlarms * i_udi_SizeOfAlarmPlcToZPoint1)) THEN
+	o_str_InternalError := 'ProgramError: Invalid AlarmConnection at i_ref_MACOAlarms, invalid internal pointer';
+	RETURN;
+END_IF
+
+o_str_InternalError := '';
+
+
+IF NOT i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting THEN
+(* Entwicklerhinweis:
+	b_AlarmExisting wird mit Einlasten eines Alarms gesetzt, rückgesetzt wird das Signal wenn der Alarm nicht mehr eingetragen wird 
+	und 1. es ein WithoutQuit-Alarm war oder 2. es ein WithQuit-Alarm war der quittiert wurde.
+	Wenn es keine existierende Alarme gibt, braucht ab diesem Punkt nicht weitergearbeitet werden.
+*)
+	RETURN;
+END_IF
+
+(* XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX *)
+(* search for alarms to be deleted *)
+i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := FALSE;
+l_b_Programstop := FALSE;
+l_b_AlarmExisting := l_b_CriticalExisting := l_b_ErrorExisting := l_b_ReportExisting := l_b_QuitNeeded :=  l_b_QuitCriticalNeeded := l_b_QuitErrorNeeded := l_b_QuitReportNeeded := FALSE;
+
+FOR l_i_i := 1 TO i_by_NoOfAlarms DO	
+	l_pt_AlarmPlcToZPoint		:= i_pvo_AlarmPlcToZPoint + (i_udi_SizeOfAlarmPlcToZPoint1 * (TO_UINT(l_i_i - 1)));
+	l_pt_Line1						:=	ADR(l_pt_AlarmPlcToZPoint^.Line[1]);
+											//+ SIZEOF(l_pt_AlarmPlcToZPoint^.by_QuitMode)
+											//+ SIZEOF(l_pt_AlarmPlcToZPoint^.i_SerialNumber)
+											//+ SIZEOF(l_pt_AlarmPlcToZPoint^.str_KindOfAlarm);
+
+	IF l_pt_Line1^.di_AlarmNumber <> 0 THEN
+		i_pt_AlarmInternal^[l_i_i].b_TryToQuit			:= FALSE;
+		i_pt_AlarmInternal^[l_i_i].b_TryToQuit_yes	:= FALSE;
+		i_pt_AlarmInternal^[l_i_i].b_TryToQuit_no		:= FALSE;
+
+		IF l_pt_AlarmPlcToZPoint^.str_KindOfAlarm = 'C' THEN
+			l_by_KindOfAlarm := 0;	// 0='C', 1='E', 2='R'
+			l_b_QuitimpulseCurrKind := l_fb_TP_QuitCritical.Q;
+			IF l_fb_R_TRIG_QuitCritical.Q THEN
+				i_pt_AlarmInternal^[l_i_i].i_SerialNumberSaved := l_pt_AlarmPlcToZPoint^.i_SerialNumber; //V1.00a
+			END_IF
+		ELSIF l_pt_AlarmPlcToZPoint^.str_KindOfAlarm = 'E' THEN
+			l_by_KindOfAlarm := 1;	// 0='C', 1='E', 2='R'
+			l_b_QuitimpulseCurrKind := l_fb_TP_QuitError.Q;
+			IF l_fb_R_TRIG_QuitError.Q THEN
+				i_pt_AlarmInternal^[l_i_i].i_SerialNumberSaved := l_pt_AlarmPlcToZPoint^.i_SerialNumber; //V1.00a
+			END_IF
+		ELSE
+			l_by_KindOfAlarm := 2;	// 0='C', 1='E', 2='R'
+			l_b_QuitimpulseCurrKind := l_fb_TP_QuitReport.Q;
+			IF l_fb_R_TRIG_QuitReport.Q THEN
+				i_pt_AlarmInternal^[l_i_i].i_SerialNumberSaved := l_pt_AlarmPlcToZPoint^.i_SerialNumber; //V1.00a
+			END_IF
+		END_IF
+		
+		l_b_ActualAlarmDeleted := FALSE;
+		IF i_pt_AlarmInternal^[l_i_i].by_KeepAlive = i_pt_AlarmInternal^[l_i_i].by_KeepAliveOld THEN
+			IF l_pt_AlarmPlcToZPoint^.by_QuitMode.0 THEN	// by_QuitMode.0 = quit from module (QuitFromModule, QuitFromZPointOrModule)
+				IF l_b_QuitimpulseCurrKind THEN
+					IF l_pt_AlarmPlcToZPoint^.i_SerialNumber <> i_pt_AlarmInternal^[l_i_i].i_SerialNumberSaved THEN
+						l_b_HandOutQuitNeeded := TRUE;
+					ELSE
+						a_DeleteAlarm();
+						l_b_ActualAlarmDeleted := TRUE;
+					END_IF
+				ELSE
+					l_b_HandOutQuitNeeded := TRUE;
+				END_IF
+			ELSE
+				l_b_HandOutQuitNeeded := FALSE;	// alarm "WithoutQuit" or "QuitFromZPoint - no quit from PLC necessary
+			END_IF
+			
+			IF NOT l_b_ActualAlarmDeleted THEN
+				IF l_pt_AlarmPlcToZPoint^.by_QuitMode.2 THEN	// by_QuitMode.2 = quit from ZPoint (QuitFromZPoint, QuitFromZPointOrModule, QuitFromZPointWithYesOrNo)
+					IF l_pt_AlarmPlcToZPoint^.i_SerialNumber = i_pt_AlarmZPointToPlc^[l_i_i].i_SerialNumber THEN
+						// quit signal from ZPoint - user tried to quit from ZPoint and keep alive didn't change - delete alarm
+						a_DeleteAlarm();
+						l_b_ActualAlarmDeleted := TRUE;
+					END_IF
+				ELSIF NOT l_b_HandOutQuitNeeded THEN	// alarm is "withoutQuit"
+					a_DeleteAlarm();
+					l_b_ActualAlarmDeleted := TRUE;
+				END_IF
+			END_IF
+
+			IF NOT l_b_ActualAlarmDeleted THEN
+				i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := TRUE;
+				IF l_by_KindOfAlarm = 0 THEN	// 0='C', 1='E', 2='R'
+					l_b_Programstop := TRUE;
+				END_IF
+				IF NOT i_pt_AlarmInternal^[l_i_i].b_DontConsiderForExist THEN
+					l_b_AlarmExisting := TRUE;
+					CASE l_by_KindOfAlarm OF	// 0='C', 1='E', 2='R'
+						0:
+						l_b_CriticalExisting := TRUE;
+						
+						1:
+						l_b_ErrorExisting := TRUE;
+						
+						2:
+						l_b_ReportExisting := TRUE;
+					END_CASE
+				END_IF
+				IF l_b_HandOutQuitNeeded THEN
+					l_b_QuitNeeded := TRUE;
+					CASE l_by_KindOfAlarm OF	// 0='C', 1='E', 2='R'
+						0:
+						l_b_QuitCriticalNeeded := TRUE;
+						
+						1:
+						l_b_QuitErrorNeeded := TRUE;
+						
+						2:
+						l_b_QuitReportNeeded := TRUE;
+					END_CASE
+				END_IF
+			END_IF
+		ELSE (* i_pt_AlarmInternal^[l_i_i].by_KeepAlive <> i_pt_AlarmInternal^[l_i_i].by_KeepAliveOld *)
+			i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := TRUE;
+			i_pt_AlarmInternal^[l_i_i].by_KeepAliveOld := i_pt_AlarmInternal^[l_i_i].by_KeepAlive;
+			IF l_by_KindOfAlarm = 0 THEN	// 0='C', 1='E', 2='R'
+				l_b_Programstop := TRUE;
+			END_IF
+			IF NOT i_pt_AlarmInternal^[l_i_i].b_DontConsiderForExist THEN
+				l_b_AlarmExisting := TRUE;
+				CASE l_by_KindOfAlarm OF	// 0='C', 1='E', 2='R'
+					0:
+					l_b_CriticalExisting := TRUE;
+					
+					1:
+					l_b_ErrorExisting := TRUE;
+					
+					2:
+					l_b_ReportExisting := TRUE;
+				END_CASE
+			END_IF
+			
+			l_b_ActualAlarmTryToQuit := FALSE;	//V1.01a
+			
+			IF l_pt_AlarmPlcToZPoint^.by_QuitMode.0 THEN	// by_QuitMode.0 = quit from module (QuitFromModule, QuitFromZPointOrModule)
+				l_b_QuitNeeded := TRUE;
+				CASE l_by_KindOfAlarm OF	// 0='C', 1='E', 2='R'
+						0:
+						l_b_QuitCriticalNeeded := TRUE;
+						
+						1:
+						l_b_QuitErrorNeeded := TRUE;
+						
+						2:
+						l_b_QuitReportNeeded := TRUE;
+					END_CASE
+				IF l_b_QuitimpulseCurrKind THEN
+					IF l_pt_AlarmPlcToZPoint^.i_SerialNumber = i_pt_AlarmInternal^[l_i_i].i_SerialNumberSaved THEN
+						i_pt_AlarmInternal^[l_i_i].b_TryToQuit := TRUE;
+						l_b_ActualAlarmTryToQuit := TRUE;
+						i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := TRUE;
+					END_IF
+				END_IF
+			END_IF
+			IF NOT l_b_ActualAlarmTryToQuit THEN
+				IF l_pt_AlarmPlcToZPoint^.by_QuitMode.2 THEN	// by_QuitMode.2 = quit from ZPoint (QuitFromZPoint, QuitFromZPointOrModule, QuitFromZPointWithYesOrNo)
+					IF i_pt_AlarmZPointToPlc^[l_i_i].i_SerialNumber = l_pt_AlarmPlcToZPoint^.i_SerialNumber THEN
+						i_pt_AlarmInternal^[l_i_i].b_TryToQuit := TRUE;
+						IF l_pt_AlarmPlcToZPoint^.by_QuitMode.1 THEN	// by_QuitMode.1 = QuitFromZPointWithYesOrNo 
+							CASE i_pt_AlarmZPointToPlc^[l_i_i].by_QuitInfo OF	// 1=Yes, 2=No
+								1:
+								i_pt_AlarmInternal^[l_i_i].b_TryToQuit_yes := TRUE;
+								
+								2:
+								i_pt_AlarmInternal^[l_i_i].b_TryToQuit_no := TRUE;
+							END_CASE
+							i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := TRUE;
+						ELSE
+							i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := TRUE;
+						END_IF
+					ELSE
+						i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := TRUE;
+					END_IF
+				ELSE
+					i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := TRUE;
+				END_IF
+			END_IF
+		END_IF
+	END_IF		
+END_FOR
+
+io_b_Programstop 			:= l_b_Programstop;
+o_b_AlarmExisting			:= l_b_AlarmExisting;
+o_b_CriticalExisting		:= l_b_CriticalExisting;
+o_b_ErrorExisting			:= l_b_ErrorExisting;
+o_b_ReportExisting		:= l_b_ReportExisting;
+o_b_QuitNeeded				:= l_b_QuitNeeded;
+o_b_QuitCriticalNeeded	:= l_b_QuitCriticalNeeded;
+o_b_QuitErrorNeeded		:= l_b_QuitErrorNeeded;
+o_b_QuitReportNeeded		:= l_b_QuitReportNeeded;]]></ST>
+    </Implementation>
+    <Action Name="a_DeleteAlarm" Id="{7a8ab163-af96-43bf-895e-f3bdc6031dfa}">
+      <Implementation>
+        <ST><![CDATA[(* a_DeleteAlarm *)
+i_pt_AlarmInternal^[l_i_i].ui_Priority					:= 0;	//V1.01
+i_pt_AlarmInternal^[l_i_i].i_SerialNumberSaved		:= 0;
+i_pt_AlarmInternal^[l_i_i].b_DontConsiderForExist	:= FALSE;
+
+FOR l_i_j := 1 TO i_by_NoOfAlarmLines DO
+	l_pt_Line				:= l_pt_AlarmPlcToZPoint
+									+ (i_udi_SizeOfAlarmPlcToZPoint1 - (i_udi_SizeOfAlarmLinePlcToZPoint1 * i_by_NoOfAlarmLines))
+									+ (i_udi_SizeOfAlarmLinePlcToZPoint1 * (TO_UINT(l_i_j -1)));
+	l_pvo_AlarmText		:=	l_pt_Line + SIZEOF(l_pt_Line^.di_AlarmNumber);
+	
+	l_pt_Line^.di_AlarmNumber	:= 0;
+	IF i_by_LenAlarmText <> 0 THEN
+		(* i_by_LenAlarmText = 0 is allowed -> no alarm text (STRING(0)),
+			in this case the alarm text must not be deleted *)
+		l_str_AlarmText := '';
+		MEMCPY(l_pvo_AlarmText,ADR(l_str_AlarmText),2);
+	END_IF
+END_FOR
+l_pt_AlarmPlcToZPoint^.str_KindOfAlarm := '_';
+l_pt_AlarmPlcToZPoint^.i_SerialNumber := l_pt_AlarmPlcToZPoint^.i_SerialNumber + 1;
+IF l_pt_AlarmPlcToZPoint^.i_SerialNumber = 0 THEN
+	l_pt_AlarmPlcToZPoint^.i_SerialNumber := 1;
+END_IF
+l_pt_AlarmPlcToZPoint^.by_QuitMode := 16#FF;
+
+i_pt_AlarmGeneralPlcToZPoint^.i_ModificationCounter := i_pt_AlarmGeneralPlcToZPoint^.i_ModificationCounter + 1;
+]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="fb_MACO_CyclicCallAlarm_2">
+      <LineId Id="3" Count="219" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_MACO_CyclicCallAlarm_2.a_DeleteAlarm">
+      <LineId Id="2" Count="26" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

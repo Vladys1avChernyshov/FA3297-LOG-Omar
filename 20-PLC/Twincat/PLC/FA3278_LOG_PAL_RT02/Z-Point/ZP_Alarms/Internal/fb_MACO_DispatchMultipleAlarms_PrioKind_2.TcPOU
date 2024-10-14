@@ -1,0 +1,502 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_MACO_DispatchMultipleAlarms_PrioKind_2" Id="{dd2c736c-b252-0f31-25a7-b7f1511ebc4a}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'conditionalshow'}
+{attribute 'conditionalshow_all_locals'}
+FUNCTION_BLOCK fb_MACO_DispatchMultipleAlarms_PrioKind_2
+(*
+short description	:	MACO dispatch multiple alarms
+versionNo.			:	1.03
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments
+date					:	2022-07-28
+programmer			:	WirA
+
+(c) STIWA, 2022
+
+changes in version		:	1.01		on <2023-01-26> by <KinA>: - multitask usage improved, order of entering alarm changed
+																					- comments revised
+changes in version		:	1.02		on <2023-03-01> by <WirA>: - bugfix at check if line is used (wrong condition)
+changes in version		:	1.03		on <2023-10-03> by <KinA>: - i_str_KindOfAlarm := 'C' ..Critical enabled (instead of 'P'stError)
+changes in version		:	?.??		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes in adaptation	:	?.??		on <yyyy-mm-dd> by <name>: - ....
+
+
+Entwicklerhinweis:
+Diese FB kümmert sich um das Eintragen von Alarmen in die Alarm-Schnittstelle.
+
+Das ist ein eigener FB, weil die Alarm-Schnittstelle vom FIT generiert wird und der ausführende Programmcode 
+von der generierten Kommunikationsschnittstelle getrennt werden sollte. Dort hätte zwar der Code programmatisch 
+besser hingepasst, jedoch wäre dann im FIT-Template auch funktionaler Programmcode enthalten, der x-mal angelegt 
+wird. Außerdem wäre dann die Trennung "FIT -> Schnittstelle" und "SPS-Lib -> Programmcode" eliminiert worden.
+D.h. bei einer Erweiterung müsste einmal eine neue Lib eingebunden werden (bei einem normalen Befehl) und ein 
+anderes Mal müsste ein neues Template im FIT verwendet werden + Neugenerierung (eben bei den Alarm-Befehlen).
+
+*)
+VAR_INPUT
+	i_pt_AlarmGeneralPlcToZPoint			:POINTER TO tMACO_AlarmGeneralPlcToZPoint;
+	i_pt_AlarmZPointToPlc					:POINTER TO ARRAY[1..255] OF tMACO_AlarmZPointToPlc;
+	i_udi_SizeOfAlarmZPointToPlcOA		:UDINT;	
+	i_pt_AlarmInternal						:POINTER TO ARRAY[1..255] OF tMACO_AlarmInternal;
+	i_udi_SizeOfAlarmInternalOA			:UDINT;
+	i_pvo_AlarmPlcToZPoint					:PVOID;
+	i_by_NoOfAlarms							:BYTE;
+	i_by_NoOfAlarmLines						:BYTE;
+	i_udi_SizeOfAlarmPlcToZPoint1			:UDINT;
+	i_udi_SizeOfAlarmLinePlcToZPoint1	:UDINT;
+	i_udi_SizeOfAlarmPlcToZPointOA		:UDINT;
+	i_by_LenAlarmText							:BYTE;
+	i_di_OffsetAlarmNumber					:DINT;
+END_VAR
+VAR_INPUT
+	i_b_UseOffset								:BOOL;										//Internal information if constant offset is added to alarm number
+END_VAR
+VAR_INPUT
+	i_i_NumberOfLines							:INT;											//Number of alarm lines to display
+	i_di_AlarmNumber							:DINT;										//1..2147483647
+	i_str_insertText							:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_1
+	i_di_AlarmNumber_2						:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 1
+	i_str_insertText_2						:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_2
+	i_di_AlarmNumber_3						:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 2
+	i_str_insertText_3						:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_3
+	i_di_AlarmNumber_4						:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 3
+	i_str_insertText_4						:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_4
+	i_str_KindOfAlarm							:STRING(1) := 'E';						//OPTIONAL; 'C' = Critical, 'E' = Error, 'R' = Report, Default='E'
+	i_by_QuitMode								:BYTE;										(*OPTIONAL;	0 = WithoutQuit = default
+																													1 = QuitFromModule
+																													4 = QuitFromZPoint
+																													5 = QuitFromZPointOrModule
+																													6 = QuitFromZPointWithYesOrNo *)
+	i_ui_priority								:UINT := 0;									//OPTIONAL; possibility to rank alarm before others to display even if alarminterface is full
+END_VAR
+VAR_OUTPUT
+	o_b_Confirmed								:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI
+	o_b_Confirmed_yes							:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI with button 'yes'
+	o_b_Confirmed_no							:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI with button 'no'
+	o_b_Error									:BOOL;										//Errorflag to trigger error output on an OP panel
+	o_str_ErrorTextForLocalVisu			:STRING(255);								//Errortext for local visualization (non AMS ZPoint-CI visualization) and also for visualization in TwinCAT-IDE in case of debugging
+END_VAR
+VAR
+	l_b_TextNotEqual							:BOOL;
+	l_b_Alarm2toXnotZero						:BOOL;
+	l_i_NoOfAlarms								:INT;
+	l_i_IndexOfAlarm							:INT;
+	l_i_IndexOfFreeAlarm						:INT;
+	l_di_AlarmNumber							:DINT;
+	l_di_AlarmNumber_x						:ARRAY [2..4] OF DINT;
+	l_str_inserttest_x						:ARRAY [2..4] OF STRING(255);
+		
+	l_i_i											:INT;
+	l_i_j											:INT;
+	l_pt_AlarmPlcToZPoint					:POINTER TO tMACO_AlarmPlcToZPoint;
+	l_pt_Line1									:POINTER TO tMACO_AlarmLinePlcToZPoint;
+	l_pt_Line									:POINTER TO tMACO_AlarmLinePlcToZPoint;
+	l_pvo_AlarmTextLine						:PVOID;
+	l_str_AlarmTextLine						:STRING(255);
+	
+	l_pt_AlarmZPointToPlc					:POINTER TO tMACO_AlarmZPointToPlc;
+	l_pt_AlarmInternal						:POINTER TO tMACO_AlarmInternal;
+	
+	l_i_lowest_prio_alarm					:INT;
+	l_ui_priority_of_lowest_prio_alarm	:UINT;
+	l_str_type_of_lowest_prio_alarm		:STRING(1);
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[o_b_Confirmed						:= FALSE;
+o_b_Confirmed_yes					:= FALSE;
+o_b_Confirmed_no					:= FALSE;
+o_b_Error							:= FALSE;
+o_str_ErrorTextForLocalVisu	:= '';
+
+(* XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX *)
+(* configuration / pointer checks *)
+IF	(i_by_NoOfAlarms <= 1) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid AlarmConnection at i_ref_MACOAlarms of corresponding fb_MACOCommunication (referenced with interface at i_ref_MACOConnection), configured NoOfAlarms = 0 or 1';
+	RETURN;
+ELSIF (i_by_NoOfAlarmLines = 0) OR (i_by_NoOfAlarmLines > 4) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid AlarmConnection at i_ref_MACOAlarms of corresponding fb_MACOCommunication (referenced with interface at i_ref_MACOConnection), configured NoOfAlarmLines not 1 - 4';
+	RETURN;
+ELSIF (i_di_OffsetAlarmNumber = 0) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid AlarmConnection at i_ref_MACOAlarms of corresponding fb_MACOCommunication (referenced with interface at i_ref_MACOConnection), configured OffsetAlarmNumber = 0';
+	RETURN;
+ELSIF (i_pt_AlarmGeneralPlcToZPoint = 0) OR
+		(i_pt_AlarmZPointToPlc = 0) OR
+		(i_pt_AlarmInternal = 0) OR
+		(i_pvo_AlarmPlcToZPoint = 0) OR
+		(i_by_NoOfAlarms <> (i_udi_SizeOfAlarmZPointToPlcOA / SIZEOF(l_pt_AlarmZPointToPlc^))) OR
+		(i_by_NoOfAlarms <> (i_udi_SizeOfAlarmInternalOA / SIZEOF(l_pt_AlarmInternal^))) OR
+		(i_udi_SizeOfAlarmPlcToZPointOA <> (i_by_NoOfAlarms * i_udi_SizeOfAlarmPlcToZPoint1)) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid AlarmConnection at i_ref_MACOAlarms of corresponding fb_MACOCommunication (referenced with interface at i_ref_MACOConnection), invalid internal pointer';
+	RETURN;
+END_IF
+
+
+IF NOT i_b_UseOffset THEN
+	l_di_AlarmNumber			:= i_di_AlarmNumber;
+	l_di_AlarmNumber_x[2]	:= i_di_AlarmNumber_2;
+	l_di_AlarmNumber_x[3]	:= i_di_AlarmNumber_3;
+	l_di_AlarmNumber_x[4]	:= i_di_AlarmNumber_4;
+ELSE
+	l_di_AlarmNumber			:= i_di_AlarmNumber + i_di_OffsetAlarmNumber;
+	l_di_AlarmNumber_x[2]	:= i_di_AlarmNumber_2 + i_di_OffsetAlarmNumber;
+	l_di_AlarmNumber_x[3]	:= i_di_AlarmNumber_3 + i_di_OffsetAlarmNumber;
+	l_di_AlarmNumber_x[4]	:= i_di_AlarmNumber_4 + i_di_OffsetAlarmNumber;
+END_IF
+
+l_str_inserttest_x[2]		:= i_str_insertText_2;
+l_str_inserttest_x[3]		:= i_str_insertText_3;
+l_str_inserttest_x[4]		:= i_str_insertText_4;
+
+
+(* XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX *)
+(* parameterization checks *)
+IF (i_i_NumberOfLines < 1) OR (i_i_NumberOfLines > 4) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, i_i_NumberOfLines <1 or >4';
+	RETURN;	
+END_IF
+
+IF (l_di_AlarmNumber = 0) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, i_di_AlarmNumber = 0';
+	RETURN;
+END_IF
+
+IF (l_di_AlarmNumber_x[2] = 0) AND (i_i_NumberOfLines > 1) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, i_di_AlarmNumber_2 = 0';
+	RETURN;
+END_IF
+
+IF (l_di_AlarmNumber_x[3] = 0) AND (i_i_NumberOfLines > 2) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, i_di_AlarmNumber_3 = 0';
+	RETURN;
+END_IF
+
+IF (l_di_AlarmNumber_x[4] = 0) AND (i_i_NumberOfLines > 3) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, i_di_AlarmNumber_4 = 0';
+	RETURN;
+END_IF
+IF (i_str_KindOfAlarm <> 'C') AND (i_str_KindOfAlarm <> 'E') AND (i_str_KindOfAlarm <> 'R') THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, i_str_KindOfAlarm not $'C$' or $'E$' or $'R$'';
+	RETURN;
+END_IF
+
+CASE i_by_QuitMode OF	// 000(0)=Without,001(1)=Mod.,100(4)=ZPoint,101(5)=ZPoint&Mod.,110(6)=ZPointY/N
+	0,1,4,5,6:
+		; 		(* allowed modes *)
+ELSE
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, i_by_QuitMode not 0,1,4,5,6';
+	RETURN;	(* not allowed modes *)
+END_CASE
+
+IF (LEN(i_str_insertText) > TO_INT(i_by_LenAlarmText)) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, length of i_str_insertText is oversized';
+	RETURN;	(* length of i_str_insertText oversized *)
+END_IF
+
+IF (LEN(i_str_insertText_2) > TO_INT(i_by_LenAlarmText)) AND (i_i_NumberOfLines > 1) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, length of i_str_insertText_2 is oversized';
+	RETURN;	(* length of i_str_insertText_2 oversized *)
+END_IF
+
+IF (LEN(i_str_insertText_3) > TO_INT(i_by_LenAlarmText)) AND (i_i_NumberOfLines > 2) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, length of i_str_insertText_3 is oversized';
+	RETURN;	(* length of i_str_insertText_3 oversized *)
+END_IF
+
+IF (LEN(i_str_insertText_4) > TO_INT(i_by_LenAlarmText)) AND (i_i_NumberOfLines > 3) THEN
+	o_b_Error	:= TRUE;
+	o_str_ErrorTextForLocalVisu := 'ProgramError: Invalid alarm parameterization, length of i_str_insertText_4 is oversized';
+	RETURN;	(* length of i_str_insertText_4 oversized *)
+END_IF
+
+
+(* XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX *)
+(* Not necessary at fb_MACO_DispatchMultipleAlarms - this fb uses priorities - critical always overrules report and error
+IF (i_str_KindOfAlarm = 'C') THEN
+	l_i_NoOfAlarms := i_by_NoOfAlarms;
+ELSE
+	l_i_NoOfAlarms := i_by_NoOfAlarms - 1;
+END_IF
+*)
+l_i_NoOfAlarms := i_by_NoOfAlarms;
+
+l_i_IndexOfAlarm := l_i_IndexOfFreeAlarm := 0;
+
+(* XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX *)
+(* searching for free alarm place resp. place of already existing own alarm *)
+FOR l_i_i := 1 TO l_i_NoOfAlarms DO
+	l_pt_AlarmPlcToZPoint		:= i_pvo_AlarmPlcToZPoint + (i_udi_SizeOfAlarmPlcToZPoint1 * (TO_UINT(l_i_i - 1)));
+
+	l_pt_Line1				:= l_pt_AlarmPlcToZPoint
+									+ (i_udi_SizeOfAlarmPlcToZPoint1 - (i_udi_SizeOfAlarmLinePlcToZPoint1 * i_by_NoOfAlarmLines));
+	l_pvo_AlarmTextLine	:=	l_pt_Line1 + SIZEOF(l_pt_Line1^.di_AlarmNumber);
+	IF i_by_LenAlarmText <> 0 THEN
+		(* i_by_LenAlarmText = 0 is allowed -> no alarm text (STRING(0)) *)
+		MEMCPY(ADR(l_str_AlarmTextLine),l_pvo_AlarmTextLine,(i_by_LenAlarmText + 1));
+	ELSE
+		l_str_AlarmTextLine := '';
+	END_IF
+	
+	IF l_di_AlarmNumber = l_pt_Line1^.di_AlarmNumber THEN
+		IF i_by_QuitMode = l_pt_AlarmPlcToZPoint^.by_QuitMode THEN
+			IF i_str_KindOfAlarm = l_pt_AlarmPlcToZPoint^.str_KindOfAlarm THEN
+				IF i_str_insertText = l_str_AlarmTextLine THEN
+					IF (i_by_NoOfAlarmLines > 1) THEN
+						
+						FOR l_i_j := 2 TO i_by_NoOfAlarmLines DO
+							
+							l_pt_Line				:= l_pt_AlarmPlcToZPoint
+															+ (i_udi_SizeOfAlarmPlcToZPoint1 - (i_udi_SizeOfAlarmLinePlcToZPoint1 * i_by_NoOfAlarmLines))
+															+ (i_udi_SizeOfAlarmLinePlcToZPoint1 * (TO_UINT(l_i_j -1)));
+															
+							l_pvo_AlarmTextLine	:= l_pt_Line + SIZEOF(l_pt_Line^.di_AlarmNumber);
+
+							IF (l_i_j <= i_i_NumberOfLines) THEN
+								
+								IF i_by_LenAlarmText <> 0 THEN
+								(* i_by_LenAlarmText = 0 is allowed -> no alarm text (STRING(0)) *)
+									MEMCPY(ADR(l_str_AlarmTextLine),l_pvo_AlarmTextLine,(i_by_LenAlarmText + 1));
+								ELSE
+									l_str_AlarmTextLine := '';
+								END_IF
+								
+								IF (l_pt_Line^.di_AlarmNumber <> l_di_AlarmNumber_x[l_i_j]) OR
+									(l_str_AlarmTextLine <> l_str_inserttest_x[l_i_j]) THEN
+									EXIT;
+								END_IF
+								
+							ELSIF (l_pt_Line^.di_AlarmNumber > 0) THEN
+								(* line is not used for actual error - check if line is empty, if not EXIT because it's a different error *)	
+								EXIT;
+							END_IF
+						
+						END_FOR
+					
+						IF (l_i_j > i_i_NumberOfLines) THEN
+							l_i_IndexOfAlarm := l_i_i;
+							EXIT;
+						END_IF
+
+					ELSE
+						l_i_IndexOfAlarm := l_i_i;
+						EXIT;
+					END_IF
+					
+				END_IF
+			END_IF
+		END_IF
+		
+	ELSIF (l_i_IndexOfFreeAlarm = 0) THEN
+		IF (l_pt_Line1^.di_AlarmNumber = 0) THEN
+			l_i_IndexOfFreeAlarm := l_i_i;
+		END_IF
+	END_IF
+	
+END_FOR
+
+(* XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX *)
+(* dispatch alarm *)
+IF (l_i_IndexOfAlarm <> 0) THEN
+	
+	IF i_pt_AlarmInternal^[l_i_IndexOfAlarm].b_TryToQuit THEN
+		o_b_Confirmed := TRUE;
+		i_pt_AlarmInternal^[l_i_IndexOfAlarm].b_TryToQuit := FALSE;
+	END_IF
+	IF i_pt_AlarmInternal^[l_i_IndexOfAlarm].b_TryToQuit_yes THEN
+		o_b_Confirmed_yes := TRUE;
+		i_pt_AlarmInternal^[l_i_IndexOfAlarm].b_TryToQuit_yes := FALSE;
+	END_IF
+	IF i_pt_AlarmInternal^[l_i_IndexOfAlarm].b_TryToQuit_no THEN
+		o_b_Confirmed_no := TRUE;
+		i_pt_AlarmInternal^[l_i_IndexOfAlarm].b_TryToQuit_no := FALSE;
+	END_IF
+	i_pt_AlarmInternal^[l_i_IndexOfAlarm].by_KeepAlive := i_pt_AlarmInternal^[l_i_IndexOfAlarm].by_KeepAlive + 1;
+	
+	IF (i_pt_AlarmInternal^[l_i_IndexOfAlarm].ui_Priority < i_ui_priority) THEN
+	(* The same alarm got dispatched with different priorities - change entry to highest priority *)
+		i_pt_AlarmInternal^[l_i_IndexOfAlarm].ui_Priority := i_ui_priority;
+	END_IF
+	
+ELSE
+	
+	IF (l_i_IndexOfFreeAlarm = 0) THEN
+	(* No free alarm interface found - try to find alarm with lower priority *)
+	
+	(******************************************************************************
+	There are 3 different alarm categories with different priority:
+	
+	- report: lowest priority
+	- error: mid range priority
+	- critical: highest priority
+	*******************************************************************************)
+	
+		IF (i_ui_priority = 0) AND (i_str_KindOfAlarm = 'R') THEN
+		(* New alarm is report and priority is 0 - lowes possible combination, can't overrule any existing *)
+			o_b_Error	:= TRUE;
+			o_str_ErrorTextForLocalVisu := 'ProgramError: no free place in alarm interface, there are too many alarms to display';
+			RETURN;
+		ELSE
+		(* No free alarm interface found but new alarm is at least error or report with priority > 0 - search alarm with lower priority to kick out *)
+		
+			l_i_lowest_prio_alarm					:= 0;
+			l_ui_priority_of_lowest_prio_alarm	:= 0;
+			l_str_type_of_lowest_prio_alarm		:= '';
+			
+			FOR l_i_i := 1 TO l_i_NoOfAlarms DO
+			
+				l_pt_AlarmPlcToZPoint		:= i_pvo_AlarmPlcToZPoint + (i_udi_SizeOfAlarmPlcToZPoint1 * (TO_UINT(l_i_i - 1)));
+				
+				(* Evaluate priority of every alarm - prio of critical is always > than error, error is always > than report *)
+				
+				IF	(l_i_lowest_prio_alarm = 0) THEN
+					(* No entry existing - use actual alarm *)
+					l_ui_priority_of_lowest_prio_alarm	:= i_pt_AlarmInternal^[l_i_i].ui_Priority;
+					l_i_lowest_prio_alarm					:= l_i_i;
+					l_str_type_of_lowest_prio_alarm		:= l_pt_AlarmPlcToZPoint^.str_KindOfAlarm;
+					
+				ELSIF (l_str_type_of_lowest_prio_alarm = l_pt_AlarmPlcToZPoint^.str_KindOfAlarm) THEN
+					(* alarm with lowest prio and actual alarm have same type - check which one has lower priority *)
+					
+					IF (l_ui_priority_of_lowest_prio_alarm > i_pt_AlarmInternal^[l_i_i].ui_Priority) THEN
+						(* same type and lower priority - use actual alarm as alarm with lowest prio *)
+						l_ui_priority_of_lowest_prio_alarm	:= i_pt_AlarmInternal^[l_i_i].ui_Priority;
+						l_i_lowest_prio_alarm					:= l_i_i;
+						l_str_type_of_lowest_prio_alarm		:= l_pt_AlarmPlcToZPoint^.str_KindOfAlarm;
+					END_IF
+					
+				ELSIF (l_pt_AlarmPlcToZPoint^.str_KindOfAlarm = 'R') THEN
+					(* type of alarm with lowest prio is not equal to actual and actual alarm is report (lowest rated type) - use actual alarm *)
+					l_ui_priority_of_lowest_prio_alarm	:= i_pt_AlarmInternal^[l_i_i].ui_Priority;
+					l_i_lowest_prio_alarm					:= l_i_i;
+					l_str_type_of_lowest_prio_alarm		:= l_pt_AlarmPlcToZPoint^.str_KindOfAlarm;
+				ELSIF (l_pt_AlarmPlcToZPoint^.str_KindOfAlarm = 'E') AND
+						(l_str_type_of_lowest_prio_alarm = 'C') THEN
+					(* type of alarm with lowest prio is 'critical' and actual alarm is 'error '(lower rated than critical) - use actual alarm *)
+					l_ui_priority_of_lowest_prio_alarm	:= i_pt_AlarmInternal^[l_i_i].ui_Priority;
+					l_i_lowest_prio_alarm					:= l_i_i;
+					l_str_type_of_lowest_prio_alarm		:= l_pt_AlarmPlcToZPoint^.str_KindOfAlarm;	
+				END_IF
+				
+			END_FOR
+
+			IF (l_str_type_of_lowest_prio_alarm = i_str_KindOfAlarm) THEN
+				(* lowest priority alarm is same type as new alarm *)
+				IF (i_ui_priority < l_ui_priority_of_lowest_prio_alarm) THEN
+					(* There's no alarm interface with lower priority than the actual alarm *)
+					o_b_Error	:= TRUE;
+					o_str_ErrorTextForLocalVisu := 'ProgramError: no free place in alarm interface, there are too many alarms to display';
+					RETURN;
+				ELSE
+					(* alarm with lowest prio is same type then new alarm but has lower priority - use its interface *)
+					l_i_IndexOfFreeAlarm := l_i_lowest_prio_alarm;
+				END_IF
+			
+			ELSIF (i_str_KindOfAlarm = 'R') THEN
+				(* lowest prio alarm is 'error' or 'critical' - actual alarm is 'report' - error output *)
+				o_b_Error	:= TRUE;
+				o_str_ErrorTextForLocalVisu := 'ProgramError: no free place in alarm interface, there are too many alarms to display';
+				RETURN;
+				
+			ELSIF (l_str_type_of_lowest_prio_alarm = 'C') THEN
+				(* lowest priority alarm is 'critical' and not the same type as new alarm - error output *)
+				o_b_Error	:= TRUE;
+				o_str_ErrorTextForLocalVisu := 'ProgramError: no free place in alarm interface, there are too many alarms to display';
+				RETURN;
+
+			ELSE
+				(* type of alarm with lowest prio is lower rated than new alarm - use its interface *)
+				l_i_IndexOfFreeAlarm := l_i_lowest_prio_alarm;
+			END_IF	
+			
+		END_IF
+		
+		(***************************************************************************************************************
+		The alarm interface is already full but there's an alarm with lower priority to overwrite (l_i_IndexOfFreeAlarm)
+		Change i_SerialNumber of interface because the alarm changed
+		***************************************************************************************************************)
+		l_pt_AlarmPlcToZPoint		:= i_pvo_AlarmPlcToZPoint + (i_udi_SizeOfAlarmPlcToZPoint1 * (TO_UINT(l_i_IndexOfFreeAlarm - 1)));
+		
+		l_pt_AlarmPlcToZPoint^.i_SerialNumber := l_pt_AlarmPlcToZPoint^.i_SerialNumber + 1;
+		IF l_pt_AlarmPlcToZPoint^.i_SerialNumber = 0 THEN
+			l_pt_AlarmPlcToZPoint^.i_SerialNumber := 1;
+		END_IF
+		
+		(* delete b_TryToQuit signal in internal struct - alarm changed *) 
+		i_pt_AlarmInternal^[l_i_IndexOfFreeAlarm].b_TryToQuit			:= FALSE;
+		i_pt_AlarmInternal^[l_i_IndexOfFreeAlarm].b_TryToQuit_yes	:= FALSE;
+		i_pt_AlarmInternal^[l_i_IndexOfFreeAlarm].b_TryToQuit_no		:= FALSE;
+		(**************************************************************************************************************)
+		
+	END_IF
+
+	l_pt_AlarmPlcToZPoint		:= i_pvo_AlarmPlcToZPoint + (i_udi_SizeOfAlarmPlcToZPoint1 * (TO_UINT(l_i_IndexOfFreeAlarm - 1)));
+	l_pt_Line1						:= l_pt_AlarmPlcToZPoint
+											+ (i_udi_SizeOfAlarmPlcToZPoint1 - (i_udi_SizeOfAlarmLinePlcToZPoint1 * i_by_NoOfAlarmLines));
+	l_pvo_AlarmTextLine			:=	l_pt_Line1 + SIZEOF(l_pt_Line^.di_AlarmNumber);
+	
+	i_pt_AlarmInternal^[l_i_IndexOfFreeAlarm].by_KeepAlive	:= i_pt_AlarmInternal^[l_i_IndexOfFreeAlarm].by_KeepAlive + 1;						
+	l_pt_AlarmPlcToZPoint^.str_KindOfAlarm		:= i_str_KindOfAlarm;
+	l_pt_AlarmPlcToZPoint^.by_QuitMode			:= i_by_QuitMode;
+	(* Line 1 *)
+	IF i_by_LenAlarmText <> 0 THEN
+		(* i_by_LenAlarmText = 0 is allowed -> no alarm text (STRING(0)) *)
+		MEMCPY(l_pvo_AlarmTextLine,ADR(i_str_insertText),i_by_LenAlarmText + 1);
+	END_IF
+	l_pt_Line1^.di_AlarmNumber						:= l_di_AlarmNumber;
+		
+	FOR l_i_i := 2 TO i_by_NoOfAlarmLines DO
+		
+		l_pt_Line				:= l_pt_AlarmPlcToZPoint
+										+ (i_udi_SizeOfAlarmPlcToZPoint1 - (i_udi_SizeOfAlarmLinePlcToZPoint1 * i_by_NoOfAlarmLines))
+										+ (i_udi_SizeOfAlarmLinePlcToZPoint1 * (TO_UINT(l_i_i -1)));
+										
+		l_pvo_AlarmTextLine	:= l_pt_Line + SIZEOF(l_pt_Line^.di_AlarmNumber);
+
+		IF (l_i_i <= i_i_NumberOfLines) THEN	(*V1.02*)
+			(* actual line is used *)
+			IF i_by_LenAlarmText <> 0 THEN
+				(* i_by_LenAlarmText = 0 is allowed -> no alarm text (STRING(0)) *)
+				MEMCPY(l_pvo_AlarmTextLine,ADR(l_str_inserttest_x[l_i_i]),i_by_LenAlarmText + 1);
+			END_IF
+			l_pt_Line^.di_AlarmNumber := l_di_AlarmNumber_x[l_i_i];
+		ELSE
+			(* actual line is not used - delete infos (if this error overrules another one by priority this line might not be emtpy) *)
+			l_pt_Line^.di_AlarmNumber := 0;
+			
+			IF i_by_LenAlarmText <> 0 THEN
+				(* i_by_LenAlarmText = 0 is allowed -> no alarm text (STRING(0)) *)
+				l_str_AlarmTextLine := '';
+				MEMCPY(l_pvo_AlarmTextLine,ADR(l_str_AlarmTextLine),i_by_LenAlarmText + 1);
+			END_IF
+			
+		END_IF
+		
+	END_FOR	
+	
+	i_pt_AlarmInternal^[l_i_IndexOfFreeAlarm].ui_Priority		:= i_ui_priority;
+	
+	i_pt_AlarmGeneralPlcToZPoint^.b_AlarmExisting := TRUE;
+	
+	i_pt_AlarmGeneralPlcToZPoint^.i_ModificationCounter		:= i_pt_AlarmGeneralPlcToZPoint^.i_ModificationCounter + 1;		
+END_IF
+]]></ST>
+    </Implementation>
+    <LineIds Name="fb_MACO_DispatchMultipleAlarms_PrioKind_2">
+      <LineId Id="3" Count="389" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
