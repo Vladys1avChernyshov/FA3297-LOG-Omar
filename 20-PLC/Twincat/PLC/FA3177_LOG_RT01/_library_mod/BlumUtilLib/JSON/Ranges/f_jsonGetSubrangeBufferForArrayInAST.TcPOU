@@ -1,0 +1,169 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonGetSubrangeBufferForArrayInAST" Id="{a2473f7a-20f2-41a6-bc50-c07ad8f72e79}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonGetSubrangeBufferForArrayInAST : BOOL
+(*
+short description	:	JSON get subrange buffer for array in AST
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion durchsucht einenen Abstrakten Syntax Baum nach einem JSON Array mit einem angegebenen Namen (containerName) und gibt dann einen Subrange
+	Puffer (Mehrere Subranges) in den AST zurück, wobei jedes Subrange ein Array index des JSON Arrays ist.
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_str_containerName								:STRING(JSON_Configuration.c_ui_jsonSubrangeMaxLenghtOfContainerName);		(* Name des JSON Containers (Object oder Array) *)
+	
+	i_pt_jsonAstSubrangeBuffer						:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstSubrange {flag nowatch};	(* JSON Subrange Puffer im AST *)
+	i_ui_nbOfElementsSubrangeBuffer				:UINT;	(* Anzahl der Elemente in Subrange Puffer *)
+
+	i_ptstr_jsonInputData							:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* JSON Eingangsstring *)
+	i_ui_sizeOfJsonInputData						:UINT;	(* Größe des JSON Eingangsstringes in bytes *)
+	
+	i_pt_lexTokenList									:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonLexToken {flag nowatch};	(* Lexikalische Token liste *)
+	i_ui_nbOfElementsLexTokenList					:UINT;	(* Anzal der Elemente in der Lexikalische Token liste *)
+	
+	i_pt_abstractSyntaxTree							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstNode {flag nowatch};		(* AST *)
+	i_ui_nbOfElementsAbstractSyntaxTree			:UINT;	(* Anzahl der Elemente im AST *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_error		:tJsonError;	(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+	io_ui_indexLastElementSubrangeBuffer	:UINT; 	(* index letztes Element in Subrange Puffer (Gilt nur, wenn das Array bei 1 anfängt (ARRAY[1..n] ) *)
+	
+END_VAR
+
+VAR
+	
+	l_ui_astIdx						:UINT;	(* Index in den AST *)
+	l_ui_astPeekIdx				:UINT;	(* Peek Index in den AST *)
+	l_ui_subrangeBufferIdx		:UINT := 1;	(* Index in den Subrange Puffer *)
+	l_ui_currentArrayIdx			:UINT;	(* Aktueller Array Index *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Durch alle Einträge des AST iterieren *)
+FOR l_ui_astIdx := UINT#1 TO i_ui_nbOfElementsAbstractSyntaxTree DO
+	
+	CASE i_pt_abstractSyntaxTree^[l_ui_astIdx].nodeType OF
+		
+		(* Es ist ein JSON Array *)
+		enJsonAstNodeType.jsonANT_array:
+			
+			(* Prüfen ob es einen Namen hat *)
+			IF i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx > UINT#0 THEN
+				
+				IF i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx > i_ui_nbOfElementsLexTokenList THEN
+					io_error.error := enJsonError.jasonErrGetSubrange_invalidIndexIntoLexTokenList;
+					io_error.ui_additionalErrorInfo	:= l_ui_astIdx;
+					RETURN;
+				END_IF
+				
+				(* String vergleichen *)
+				IF f_jsonStrCmpSubrange(
+						i_ptstr_stringContainerName	:= ADR(i_str_containerName), 
+						i_ptstr_stringJson				:= i_ptstr_jsonInputData + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx].ui_offset, 
+						i_ui_lenghtOfStringJson			:= i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx].ui_length
+					) THEN
+				
+
+						(* Prüfen ob noch Platz in dem Subrange Puffer vorhanden ist *)
+						IF l_ui_subrangeBufferIdx > i_ui_nbOfElementsSubrangeBuffer THEN
+							io_error.error := enJsonError.jasonErrGetSubrange_subrangeBuffersOutOfMemory;
+							RETURN;
+						END_IF
+						
+						(* AST Index auf Array Inhalt setzen *)
+						l_ui_astPeekIdx := l_ui_astIdx + UINT#1;
+						
+						IF l_ui_astPeekIdx > i_ui_nbOfElementsAbstractSyntaxTree THEN
+							(* @Developer: Fehler anzeigen wenn kein Unterelement gefunden wurde ? *)
+							EXIT;
+						END_IF
+						
+						(* Start Index speichern *)
+						i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx].ui_startIdx := l_ui_astPeekIdx;
+						
+						(* Aktuellen Array Index speichern *)
+						l_ui_currentArrayIdx := i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayIdx;
+													
+						(* Nächsten Array Index oder Ende suchen *)
+						FOR l_ui_astPeekIdx := l_ui_astPeekIdx TO i_ui_nbOfElementsAbstractSyntaxTree DO
+							
+							(* Schleife verlassen wenn Liste zu Ende oder ein anderer Eltern Index gefunden wurde *)
+							IF i_pt_abstractSyntaxTree^[l_ui_astPeekIdx].nodeType = enJsonAstNodeType.jsonANT_none OR
+								i_pt_abstractSyntaxTree^[l_ui_astPeekIdx].ui_parentIdx < l_ui_astIdx THEN
+									EXIT;
+							END_IF
+							
+							(* Nächster Array Index gefunden *)
+							IF i_pt_abstractSyntaxTree^[l_ui_astPeekIdx].ui_arrayIdx > l_ui_currentArrayIdx THEN
+								
+								(* End Index speichern *)
+								i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx].ui_endIdx := l_ui_astPeekIdx - UINT#1;
+								
+								l_ui_currentArrayIdx 	:= i_pt_abstractSyntaxTree^[l_ui_astPeekIdx].ui_arrayIdx;
+								l_ui_subrangeBufferIdx 	:= l_ui_subrangeBufferIdx + UINT#1;
+								
+								IF l_ui_subrangeBufferIdx > i_ui_nbOfElementsSubrangeBuffer THEN
+									io_error.error := enJsonError.jasonErrGetSubrange_subrangeBuffersOutOfMemory;
+									RETURN;
+								END_IF
+								
+								(* Start Index speichern *)
+								i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx].ui_startIdx := l_ui_astPeekIdx;
+								
+							END_IF
+																
+						END_FOR
+						
+						(* Ende Index ausgeben *)								
+						i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx].ui_endIdx := l_ui_astPeekIdx - UINT#1;
+						EXIT;
+						
+
+				END_IF
+
+			END_IF
+
+	END_CASE
+
+END_FOR
+
+io_ui_indexLastElementSubrangeBuffer := l_ui_subrangeBufferIdx;
+
+(* Prüfen ob der Container Name gefunden wurde *)
+IF l_ui_astIdx > i_ui_nbOfElementsAbstractSyntaxTree THEN
+	io_error.error := enJsonError.jasonErrGetSubrange_containerNameNotFound;
+	RETURN;
+END_IF
+
+f_jsonGetSubrangeBufferForArrayInAST := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

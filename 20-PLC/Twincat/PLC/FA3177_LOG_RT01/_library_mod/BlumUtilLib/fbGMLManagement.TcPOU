@@ -1,0 +1,3300 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fbGMLManagement" Id="{ec14cc15-bf0d-4170-ade8-9486220d0f60}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fbGMLManagement EXTENDS FxComponent_V2_mod
+VAR_INPUT
+	   i_i_NumberOfGML_Program         :INT :=  -1; 
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ParamCheckLastError         :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ParamCheckLastUniqueID      :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ParamCheckLastObjectID      :INT;
+END_VAR
+VAR
+	//Meldungen aus Fehlerhafter GML Konfiguration
+	   l_fb_ErrNotImplemented          :FxCompMsgErr_V2;
+	   l_fb_ErrAutoInactive            :FxCompMsgErr_V2;
+	   l_fb_ErrExtCmdInactive          :FxCompMsgErr_V2;
+	   l_fb_ErrInvalidCompItemNo       :FxCompMsgErr_V2;
+	   l_fb_ErrInvalidItemCmd          :FxCompMsgErr_V2;
+	   l_fb_ErrInvalidItemType         :FxCompMsgErr_V2;
+	   l_fb_ErrParamCheck              :FxCompMsgErr_V2;
+	
+//GML Fehler die aus dem p_i1_handling generiert werden
+//----------------------------------------------------
+	(*
+	=>	123456789012345678901234567890123456789012345678901234567890
+		Programm-/Parametrierungs-Systemfehler !
+		In drawing 'p_i.._..............' ...
+    
+		... Action-step (Obj.xxxx) wrongly has set JUMP !
+	*)
+	   l_fb_InfWrongSetJump            :FxCompMsgInf_V2_mod;
+	(*
+					123456789012345678901234567890123456789012345678901234567890
+	MELDUNG:	=> p_i##_########
+					REPEAT- resp. OBJECT-runningtime measurement is active!
+	*)
+	   l_fb_InfRunntimeMeasIsActiv     :FxCompMsgInf_V2_mod;
+	(** "lc_i_ERRORInGML" (ERROR IN THE GML-STRUCTURE) **)
+	   l_fb_ErrInGMLStruct             :FxCompMsgErr_V2_mod;
+	(** "lc_i_ERRORtoMuchLoops" (ERROR TO MANY LOOPS) **)
+	   l_fb_ErrToManyLoops             :FxCompMsgErr_V2_mod;
+	(** "lc_i_ERRORActiv" (ERROR AN ACTIVE OBJECT HAS BECOME ACTIVE AGAIN) **)
+	   l_fb_ErrObjActiveAgain          :FxCompMsgErr_V2_mod;
+	(** "lc_i_ERRORToManyObjects" (ERROR TO MANY OBJECTS) **)
+	   l_fb_ErrToManyObjects           :FxCompMsgErr_V2_mod;
+	(** OUTPUT FOR UNKNOWN ERRORS **)
+	   l_fb_ErrGMLUnknown              :FxCompMsgErr_V2_mod;
+	(** DISABLESTEP - WARNING "STEP DISABLED" **)
+	   l_fb_WrnStepDisable             :FxCompMsgWrn_V2_mod;
+	(** BREAKESTEP - WARNING "STEP BREAKED" **)
+	   l_fb_WrnStepBreaked             :FxCompMsgWrn_V2_mod;
+	(* 
+	4-n x Tokenpause in GML-Zeichnung xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx eingeschaltet (Object xxxxx, xxxxx, xxxxx, ...)
+ 	31140: %1% x Tokenpause in GML-Zeichnung %2% eingeschaltet (Object %3%)
+	*)
+	   l_fb_WrnAblaufStoppTokenpause   :FxCompMsgWrn_V2_mod;
+	(*						
+	4-n x Tokenpause in GML-Zeichnung xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx eingeschaltet (Object xxxxx, xxxxx, xxxxx, ...)
+ 	%1% x Tokenpause in GML-Zeichnung %2% eingeschaltet (Object %3%)
+	ABLAUFSTOPP aufgrund Tokenpause in Object xxxxx, xxxxx, xxxxx, ...
+	ABLAUFSTOPP aufgrund Tokenpause in Object %1%
+	*)
+	   l_fb_WrnGMLTokenpause           :FxCompMsgWrn_V2_mod;
+	(** ChanWoSfWoAuto_MANIPULATED - WARNING **)
+	   l_fb_WrnChanWoSfWoAuto          :FxCompMsgWrn_V2_mod;
+//--------------------------------------
+	   l_fb_FxMultiBoolToDint_Info     :FxMultiBoolToDInt_V3;
+	   l_fb_FxMultiBoolToDint_Warnung  :FxMultiBoolToDInt_V3;
+	   l_fb_FxMultiBoolToDint_Error    :FxMultiBoolToDInt_V3;
+//----------------------------------------------------	
+	   l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V3;
+	   l_fb_FTrigErrParamCheck         :F_TRIG;
+	
+	   l_b_AutoCycleActive             :BOOL;
+	   l_b_ResetActive                 :BOOL;
+	   l_b_AutoActive                  :BOOL;
+
+	   l_i_TemInfDrive                 :INT;
+	   l_i_InfOverride                 :INT;
+	
+END_VAR
+
+VAR CONSTANT
+	   lc_i_MaxNrOfPathFields          :INT:=10;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//Automatischews Umschalten von mit zu ohne GML 
+IF i_b_ExtCmdActive THEN 
+	//----------------------------------------------------------
+	//Aktionen
+	SUPER^.M_Execute(); //Aufruf Basisklasse
+	A_GeneralST();
+	
+ELSE 
+	//Aktionen
+	SUPER^.M_Execute(); //Aufruf Basisklasse
+	o_stc_StatusPar.b_InitialPosition :=TRUE;
+END_IF
+
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_Begin" Id="{f3091e47-8c14-402d-9d9f-fc5fa99c1f89}">
+      <Implementation>
+        <ST><![CDATA[//SUPER^.A_Begin();
+	
+//l_fb_InfWrongSetJump.M_deleteDisplayErrReport();
+
+//l_fb_InfRunntimeMeasIsActiv.M_deleteDisplayErrReport();
+//(** "lc_i_ERRORInGML" (ERROR IN THE GML-STRUCTURE) **)
+//l_fb_ErrInGMLStruct.M_deleteDisplayErrReport();
+//(** "lc_i_ERRORtoMuchLoops" (ERROR TO MANY LOOPS) **)
+//l_fb_ErrToManyLoops.M_deleteDisplayErrReport();
+//(** "lc_i_ERRORActiv" (ERROR AN ACTIVE OBJECT HAS BECOME ACTIVE AGAIN) **)
+//l_fb_ErrObjActiveAgain.M_deleteDisplayErrReport();
+//(** "lc_i_ERRORToManyObjects" (ERROR TO MANY OBJECTS) **)
+//l_fb_ErrToManyObjects.M_deleteDisplayErrReport();
+//(** OUTPUT FOR UNKNOWN ERRORS **)
+//l_fb_ErrGMLUnknown.M_deleteDisplayErrReport();
+//(** DISABLESTEP - WARNING "STEP DISABLED" **)
+//l_fb_WrnStepDisable.M_deleteDisplayErrReport();
+//(** BREAKESTEP - WARNING "STEP BREAKED" **)
+//l_fb_WrnStepBreaked.M_deleteDisplayErrReport();
+
+//l_fb_WrnAblaufStoppTokenpause.M_deleteDisplayErrReport();
+
+//l_fb_WrnGMLTokenpause.M_deleteDisplayErrReport();
+//(** ChanWoSfWoAuto_MANIPULATED - WARNING **)
+//l_fb_WrnChanWoSfWoAuto.M_deleteDisplayErrReport();]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_End" Id="{8c54fcab-d312-454b-ad29-5343b3f34fbf}">
+      <Implementation>
+        <ST><![CDATA[SUPER^.A_End();
+
+A_Msg ();	//Aufruf der Meldungen aus M_ExtCmdExecute
+A_Msg_ST (); // Aufrufe der aus dem displayErr generierten FPT Instanzen]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GeneralST" Id="{8cb0b096-0b97-496d-91a3-c0bf6bfb9db4}">
+      <Implementation>
+        <ST><![CDATA[l_fb_FTrigErrParamCheck(CLK:=l_fb_ErrParamCheck.o_b_Active, Q=> );
+IF l_fb_FTrigErrParamCheck.Q THEN
+	o_i_ParamCheckLastError := 0;
+	o_i_ParamCheckLastUniqueID := 0;
+	o_i_ParamCheckLastObjectID := 0;
+END_IF
+
+
+//Reset-Verwaltung
+//IF l_fbFxCmdToAutoCycle.o_b_TrgReset THEN
+//	//Bei gvFlexPack.g_b_Reset-Start immer erst mal gvM70_i1_ROB.gc_i_Grundstellung zurücksetzen
+//	//StatusPar.InitialPosition := FALSE;						
+//END_IF;
+
+l_fb_FxCmdToAutoCycle(
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	i_b_ModeSingle:= , 
+	i_b_CmdCycleStep:= , 
+	i_b_CmdAutoStop:= , 
+	i_b_CmdResetStop:= , 
+	i_b_Disable:= , 
+	o_b_AutoActive=> l_b_AutoActive, 
+	o_b_AutoCycleActive=> o_stc_StatusPar.b_AutoCycleActive, 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive, 
+	o_b_TrgAutoCycle=> , 
+	o_b_TrgAutoCycleStart=> , 
+	o_b_TrgAutoCycleStop=> , 
+	o_b_TrgReset=> , 
+	o_b_TrgResetStart=> , 
+	o_b_TrgResetStop=> );
+
+	IF NOT _modulInternal[_i_currModuleNumbTaskA].InitialHandlingReady THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= 30002;
+		_fb_displayErrRepA.i_str_e_text1			:= '';
+		_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+		_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA();
+	END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg" Id="{38535a86-66e2-45b7-9482-b4f59d3f4f67}">
+      <Implementation>
+        <NWL>
+          <XmlArchive>
+            <Data>
+              <o xml:space="preserve" t="NWLImplementationObject">
+                <v n="NetworkListComment">""</v>
+                <v n="DefaultViewMode">"Fbd"</v>
+                <l2 n="NetworkList" cet="Network">
+                  <o>
+                    <v n="ILActive">false</v>
+                    <v n="FBDValid">false</v>
+                    <v n="ILValid">false</v>
+                    <l2 n="ILLines" />
+                    <v n="Comment">"Fehler bei der Parameterüberprüfung (wird direkt in Methode "M_ExtCmdExecute" gesetzt)"</v>
+                    <v n="Title">""</v>
+                    <v n="Label">""</v>
+                    <v n="OutCommented">false</v>
+                    <l2 n="NetworkItems" cet="BoxTreeBox">
+                      <o>
+                        <v n="BoxType">"FxCompMsgErr_V2"</v>
+                        <o n="Instance" t="Operand">
+                          <v n="Operand">"l_fb_ErrParamCheck"</v>
+                          <v n="Type">"FxCompMsgErr_V2"</v>
+                          <v n="Comment">""</v>
+                          <v n="SymbolComment">""</v>
+                          <v n="Address">""</v>
+                          <o n="Flags" t="Flags">
+                            <v n="Flags">0</v>
+                            <v n="Fixed">false</v>
+                            <v n="Extensible">false</v>
+                          </o>
+                          <v n="LValue">false</v>
+                          <v n="Boolean">false</v>
+                          <v n="IsInstance">true</v>
+                          <v n="Id">127L</v>
+                        </o>
+                        <o n="OutputItems" t="OutputItemList">
+                          <l2 n="OutputItems" cet="Operand">
+                            <n />
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">5L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">6L</v>
+                            </o>
+                          </l2>
+                        </o>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">true</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <n n="InputFlags" />
+                        <l2 n="InputItems" cet="BoxTreeOperand">
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">130L</v>
+                            </o>
+                            <v n="Id">129L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">132L</v>
+                            </o>
+                            <v n="Id">131L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">134L</v>
+                            </o>
+                            <v n="Id">133L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">136L</v>
+                            </o>
+                            <v n="Id">135L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">138L</v>
+                            </o>
+                            <v n="Id">137L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">140L</v>
+                            </o>
+                            <v n="Id">139L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">142L</v>
+                            </o>
+                            <v n="Id">141L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">144L</v>
+                            </o>
+                            <v n="Id">143L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">146L</v>
+                            </o>
+                            <v n="Id">145L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">148L</v>
+                            </o>
+                            <v n="Id">147L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">150L</v>
+                            </o>
+                            <v n="Id">149L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">"TRUE"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">16L</v>
+                            </o>
+                            <v n="Id">15L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">18L</v>
+                            </o>
+                            <v n="Id">17L</v>
+                          </o>
+                        </l2>
+                        <o n="InputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>i_b_In</v>
+                            <v>i_b_Inactive</v>
+                            <v>i_t_DelOn</v>
+                            <v>i_t_DelOff</v>
+                            <v>i_i_MsgNo</v>
+                            <v>i_quitMode</v>
+                            <v>i_str_Wildcard1</v>
+                            <v>i_str_Wildcard2</v>
+                            <v>i_str_Wildcard3</v>
+                            <v>i_str_Wildcard4</v>
+                            <v>i_str_Wildcard5</v>
+                            <v>i_b_ResetOnErr</v>
+                            <v>i_b_AllowQuitInModeHand</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>TIME</v>
+                            <v>TIME</v>
+                            <v>INT</v>
+                            <v>tErrorMode</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <o n="OutputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>o_b_Q</v>
+                            <v>o_b_ResetReq</v>
+                            <v>o_b_TrgOn</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <v n="CallType" t="Operator">FunctionBlock</v>
+                        <v n="EN">false</v>
+                        <v n="ENO">false</v>
+                        <n n="STSnippet" />
+                        <v n="ContainsExtensibleInputs">false</v>
+                        <v n="ProvidesSTSnippet">false</v>
+                        <v n="Id">128L</v>
+                      </o>
+                    </l2>
+                    <l2 n="Connectors" />
+                    <v n="Id">1L</v>
+                  </o>
+                  <o>
+                    <v n="ILActive">false</v>
+                    <v n="FBDValid">false</v>
+                    <v n="ILValid">false</v>
+                    <l2 n="ILLines" />
+                    <v n="Comment">"Fehler Item-Typ nicht implementiert (wird direkt in Methode "M_ExtCmdExecute" gesetzt)"</v>
+                    <v n="Title">""</v>
+                    <v n="Label">""</v>
+                    <v n="OutCommented">false</v>
+                    <l2 n="NetworkItems" cet="BoxTreeBox">
+                      <o>
+                        <v n="BoxType">"FxCompMsgErr_V2"</v>
+                        <o n="Instance" t="Operand">
+                          <v n="Operand">"l_fb_ErrNotImplemented"</v>
+                          <v n="Type">"FxCompMsgErr_V2"</v>
+                          <v n="Comment">""</v>
+                          <v n="SymbolComment">""</v>
+                          <v n="Address">""</v>
+                          <o n="Flags" t="Flags">
+                            <v n="Flags">0</v>
+                            <v n="Fixed">false</v>
+                            <v n="Extensible">false</v>
+                          </o>
+                          <v n="LValue">false</v>
+                          <v n="Boolean">false</v>
+                          <v n="IsInstance">true</v>
+                          <v n="Id">151L</v>
+                        </o>
+                        <o n="OutputItems" t="OutputItemList">
+                          <l2 n="OutputItems" cet="Operand">
+                            <n />
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">23L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">24L</v>
+                            </o>
+                          </l2>
+                        </o>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">true</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <n n="InputFlags" />
+                        <l2 n="InputItems" cet="BoxTreeOperand">
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">154L</v>
+                            </o>
+                            <v n="Id">153L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">156L</v>
+                            </o>
+                            <v n="Id">155L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">158L</v>
+                            </o>
+                            <v n="Id">157L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">160L</v>
+                            </o>
+                            <v n="Id">159L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">162L</v>
+                            </o>
+                            <v n="Id">161L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">164L</v>
+                            </o>
+                            <v n="Id">163L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">166L</v>
+                            </o>
+                            <v n="Id">165L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">168L</v>
+                            </o>
+                            <v n="Id">167L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">170L</v>
+                            </o>
+                            <v n="Id">169L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">172L</v>
+                            </o>
+                            <v n="Id">171L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">174L</v>
+                            </o>
+                            <v n="Id">173L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">"TRUE"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">34L</v>
+                            </o>
+                            <v n="Id">33L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">36L</v>
+                            </o>
+                            <v n="Id">35L</v>
+                          </o>
+                        </l2>
+                        <o n="InputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>i_b_In</v>
+                            <v>i_b_Inactive</v>
+                            <v>i_t_DelOn</v>
+                            <v>i_t_DelOff</v>
+                            <v>i_i_MsgNo</v>
+                            <v>i_quitMode</v>
+                            <v>i_str_Wildcard1</v>
+                            <v>i_str_Wildcard2</v>
+                            <v>i_str_Wildcard3</v>
+                            <v>i_str_Wildcard4</v>
+                            <v>i_str_Wildcard5</v>
+                            <v>i_b_ResetOnErr</v>
+                            <v>i_b_AllowQuitInModeHand</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>TIME</v>
+                            <v>TIME</v>
+                            <v>INT</v>
+                            <v>tErrorMode</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <o n="OutputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>o_b_Q</v>
+                            <v>o_b_ResetReq</v>
+                            <v>o_b_TrgOn</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <v n="CallType" t="Operator">FunctionBlock</v>
+                        <v n="EN">false</v>
+                        <v n="ENO">false</v>
+                        <n n="STSnippet" />
+                        <v n="ContainsExtensibleInputs">false</v>
+                        <v n="ProvidesSTSnippet">false</v>
+                        <v n="Id">152L</v>
+                      </o>
+                    </l2>
+                    <l2 n="Connectors" />
+                    <v n="Id">19L</v>
+                  </o>
+                  <o>
+                    <v n="ILActive">false</v>
+                    <v n="FBDValid">false</v>
+                    <v n="ILValid">false</v>
+                    <l2 n="ILLines" />
+                    <v n="Comment">"Fehler Automatik nicht aktiv (wird direkt in Methode "M_ExtCmdExecute" gesetzt)"</v>
+                    <v n="Title">""</v>
+                    <v n="Label">""</v>
+                    <v n="OutCommented">false</v>
+                    <l2 n="NetworkItems" cet="BoxTreeBox">
+                      <o>
+                        <v n="BoxType">"FxCompMsgErr_V2"</v>
+                        <o n="Instance" t="Operand">
+                          <v n="Operand">"l_fb_ErrAutoInactive"</v>
+                          <v n="Type">"FxCompMsgErr_V2"</v>
+                          <v n="Comment">""</v>
+                          <v n="SymbolComment">""</v>
+                          <v n="Address">""</v>
+                          <o n="Flags" t="Flags">
+                            <v n="Flags">0</v>
+                            <v n="Fixed">false</v>
+                            <v n="Extensible">false</v>
+                          </o>
+                          <v n="LValue">false</v>
+                          <v n="Boolean">false</v>
+                          <v n="IsInstance">true</v>
+                          <v n="Id">175L</v>
+                        </o>
+                        <o n="OutputItems" t="OutputItemList">
+                          <l2 n="OutputItems" cet="Operand">
+                            <n />
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">41L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">42L</v>
+                            </o>
+                          </l2>
+                        </o>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">true</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <n n="InputFlags" />
+                        <l2 n="InputItems" cet="BoxTreeOperand">
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">178L</v>
+                            </o>
+                            <v n="Id">177L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">180L</v>
+                            </o>
+                            <v n="Id">179L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">182L</v>
+                            </o>
+                            <v n="Id">181L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">184L</v>
+                            </o>
+                            <v n="Id">183L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">186L</v>
+                            </o>
+                            <v n="Id">185L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">188L</v>
+                            </o>
+                            <v n="Id">187L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">190L</v>
+                            </o>
+                            <v n="Id">189L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">192L</v>
+                            </o>
+                            <v n="Id">191L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">194L</v>
+                            </o>
+                            <v n="Id">193L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">196L</v>
+                            </o>
+                            <v n="Id">195L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">198L</v>
+                            </o>
+                            <v n="Id">197L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">"TRUE"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">52L</v>
+                            </o>
+                            <v n="Id">51L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">54L</v>
+                            </o>
+                            <v n="Id">53L</v>
+                          </o>
+                        </l2>
+                        <o n="InputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>i_b_In</v>
+                            <v>i_b_Inactive</v>
+                            <v>i_t_DelOn</v>
+                            <v>i_t_DelOff</v>
+                            <v>i_i_MsgNo</v>
+                            <v>i_quitMode</v>
+                            <v>i_str_Wildcard1</v>
+                            <v>i_str_Wildcard2</v>
+                            <v>i_str_Wildcard3</v>
+                            <v>i_str_Wildcard4</v>
+                            <v>i_str_Wildcard5</v>
+                            <v>i_b_ResetOnErr</v>
+                            <v>i_b_AllowQuitInModeHand</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>TIME</v>
+                            <v>TIME</v>
+                            <v>INT</v>
+                            <v>tErrorMode</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <o n="OutputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>o_b_Q</v>
+                            <v>o_b_ResetReq</v>
+                            <v>o_b_TrgOn</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <v n="CallType" t="Operator">FunctionBlock</v>
+                        <v n="EN">false</v>
+                        <v n="ENO">false</v>
+                        <n n="STSnippet" />
+                        <v n="ContainsExtensibleInputs">false</v>
+                        <v n="ProvidesSTSnippet">false</v>
+                        <v n="Id">176L</v>
+                      </o>
+                    </l2>
+                    <l2 n="Connectors" />
+                    <v n="Id">37L</v>
+                  </o>
+                  <o>
+                    <v n="ILActive">false</v>
+                    <v n="FBDValid">false</v>
+                    <v n="ILValid">false</v>
+                    <l2 n="ILLines" />
+                    <v n="Comment">"Fehler ExtCmd-Schnittstelle nicht aktiv (wird direkt in Methode "M_ExtCmdExecute" gesetzt)"</v>
+                    <v n="Title">""</v>
+                    <v n="Label">""</v>
+                    <v n="OutCommented">false</v>
+                    <l2 n="NetworkItems" cet="BoxTreeBox">
+                      <o>
+                        <v n="BoxType">"FxCompMsgErr_V2"</v>
+                        <o n="Instance" t="Operand">
+                          <v n="Operand">"l_fb_ErrExtCmdInactive"</v>
+                          <v n="Type">"FxCompMsgErr_V2"</v>
+                          <v n="Comment">""</v>
+                          <v n="SymbolComment">""</v>
+                          <v n="Address">""</v>
+                          <o n="Flags" t="Flags">
+                            <v n="Flags">0</v>
+                            <v n="Fixed">false</v>
+                            <v n="Extensible">false</v>
+                          </o>
+                          <v n="LValue">false</v>
+                          <v n="Boolean">false</v>
+                          <v n="IsInstance">true</v>
+                          <v n="Id">199L</v>
+                        </o>
+                        <o n="OutputItems" t="OutputItemList">
+                          <l2 n="OutputItems" cet="Operand">
+                            <n />
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">59L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">60L</v>
+                            </o>
+                          </l2>
+                        </o>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">true</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <n n="InputFlags" />
+                        <l2 n="InputItems" cet="BoxTreeOperand">
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">202L</v>
+                            </o>
+                            <v n="Id">201L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">204L</v>
+                            </o>
+                            <v n="Id">203L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">206L</v>
+                            </o>
+                            <v n="Id">205L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">208L</v>
+                            </o>
+                            <v n="Id">207L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">210L</v>
+                            </o>
+                            <v n="Id">209L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">212L</v>
+                            </o>
+                            <v n="Id">211L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">214L</v>
+                            </o>
+                            <v n="Id">213L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">216L</v>
+                            </o>
+                            <v n="Id">215L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">218L</v>
+                            </o>
+                            <v n="Id">217L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">220L</v>
+                            </o>
+                            <v n="Id">219L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">222L</v>
+                            </o>
+                            <v n="Id">221L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">"TRUE"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">70L</v>
+                            </o>
+                            <v n="Id">69L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">72L</v>
+                            </o>
+                            <v n="Id">71L</v>
+                          </o>
+                        </l2>
+                        <o n="InputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>i_b_In</v>
+                            <v>i_b_Inactive</v>
+                            <v>i_t_DelOn</v>
+                            <v>i_t_DelOff</v>
+                            <v>i_i_MsgNo</v>
+                            <v>i_quitMode</v>
+                            <v>i_str_Wildcard1</v>
+                            <v>i_str_Wildcard2</v>
+                            <v>i_str_Wildcard3</v>
+                            <v>i_str_Wildcard4</v>
+                            <v>i_str_Wildcard5</v>
+                            <v>i_b_ResetOnErr</v>
+                            <v>i_b_AllowQuitInModeHand</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>TIME</v>
+                            <v>TIME</v>
+                            <v>INT</v>
+                            <v>tErrorMode</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <o n="OutputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>o_b_Q</v>
+                            <v>o_b_ResetReq</v>
+                            <v>o_b_TrgOn</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <v n="CallType" t="Operator">FunctionBlock</v>
+                        <v n="EN">false</v>
+                        <v n="ENO">false</v>
+                        <n n="STSnippet" />
+                        <v n="ContainsExtensibleInputs">false</v>
+                        <v n="ProvidesSTSnippet">false</v>
+                        <v n="Id">200L</v>
+                      </o>
+                    </l2>
+                    <l2 n="Connectors" />
+                    <v n="Id">55L</v>
+                  </o>
+                  <o>
+                    <v n="ILActive">false</v>
+                    <v n="FBDValid">false</v>
+                    <v n="ILValid">false</v>
+                    <l2 n="ILLines" />
+                    <v n="Comment">"Fehler Component Item nicht bekannt (wird direkt in Methode "M_ExtCmdExecute" gesetzt)"</v>
+                    <v n="Title">""</v>
+                    <v n="Label">""</v>
+                    <v n="OutCommented">false</v>
+                    <l2 n="NetworkItems" cet="BoxTreeBox">
+                      <o>
+                        <v n="BoxType">"FxCompMsgErr_V2"</v>
+                        <o n="Instance" t="Operand">
+                          <v n="Operand">"l_fb_ErrInvalidCompItemNo"</v>
+                          <v n="Type">"FxCompMsgErr_V2"</v>
+                          <v n="Comment">""</v>
+                          <v n="SymbolComment">""</v>
+                          <v n="Address">""</v>
+                          <o n="Flags" t="Flags">
+                            <v n="Flags">0</v>
+                            <v n="Fixed">false</v>
+                            <v n="Extensible">false</v>
+                          </o>
+                          <v n="LValue">false</v>
+                          <v n="Boolean">false</v>
+                          <v n="IsInstance">true</v>
+                          <v n="Id">223L</v>
+                        </o>
+                        <o n="OutputItems" t="OutputItemList">
+                          <l2 n="OutputItems" cet="Operand">
+                            <n />
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">77L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">78L</v>
+                            </o>
+                          </l2>
+                        </o>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">true</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <n n="InputFlags" />
+                        <l2 n="InputItems" cet="BoxTreeOperand">
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">226L</v>
+                            </o>
+                            <v n="Id">225L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">228L</v>
+                            </o>
+                            <v n="Id">227L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">230L</v>
+                            </o>
+                            <v n="Id">229L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">232L</v>
+                            </o>
+                            <v n="Id">231L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">234L</v>
+                            </o>
+                            <v n="Id">233L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">236L</v>
+                            </o>
+                            <v n="Id">235L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">238L</v>
+                            </o>
+                            <v n="Id">237L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">240L</v>
+                            </o>
+                            <v n="Id">239L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">242L</v>
+                            </o>
+                            <v n="Id">241L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">244L</v>
+                            </o>
+                            <v n="Id">243L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">246L</v>
+                            </o>
+                            <v n="Id">245L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">"TRUE"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">88L</v>
+                            </o>
+                            <v n="Id">87L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">90L</v>
+                            </o>
+                            <v n="Id">89L</v>
+                          </o>
+                        </l2>
+                        <o n="InputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>i_b_In</v>
+                            <v>i_b_Inactive</v>
+                            <v>i_t_DelOn</v>
+                            <v>i_t_DelOff</v>
+                            <v>i_i_MsgNo</v>
+                            <v>i_quitMode</v>
+                            <v>i_str_Wildcard1</v>
+                            <v>i_str_Wildcard2</v>
+                            <v>i_str_Wildcard3</v>
+                            <v>i_str_Wildcard4</v>
+                            <v>i_str_Wildcard5</v>
+                            <v>i_b_ResetOnErr</v>
+                            <v>i_b_AllowQuitInModeHand</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>TIME</v>
+                            <v>TIME</v>
+                            <v>INT</v>
+                            <v>tErrorMode</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <o n="OutputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>o_b_Q</v>
+                            <v>o_b_ResetReq</v>
+                            <v>o_b_TrgOn</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <v n="CallType" t="Operator">FunctionBlock</v>
+                        <v n="EN">false</v>
+                        <v n="ENO">false</v>
+                        <n n="STSnippet" />
+                        <v n="ContainsExtensibleInputs">false</v>
+                        <v n="ProvidesSTSnippet">false</v>
+                        <v n="Id">224L</v>
+                      </o>
+                    </l2>
+                    <l2 n="Connectors" />
+                    <v n="Id">73L</v>
+                  </o>
+                  <o>
+                    <v n="ILActive">false</v>
+                    <v n="FBDValid">false</v>
+                    <v n="ILValid">false</v>
+                    <l2 n="ILLines" />
+                    <v n="Comment">"Fehler Item-Kommando ungültig/nicht bekannt (wird direkt in Methode "M_ExtCmdExecute" gesetzt)"</v>
+                    <v n="Title">""</v>
+                    <v n="Label">""</v>
+                    <v n="OutCommented">false</v>
+                    <l2 n="NetworkItems" cet="BoxTreeBox">
+                      <o>
+                        <v n="BoxType">"FxCompMsgErr_V2"</v>
+                        <o n="Instance" t="Operand">
+                          <v n="Operand">"l_fb_ErrInvalidItemCmd"</v>
+                          <v n="Type">"FxCompMsgErr_V2"</v>
+                          <v n="Comment">""</v>
+                          <v n="SymbolComment">""</v>
+                          <v n="Address">""</v>
+                          <o n="Flags" t="Flags">
+                            <v n="Flags">0</v>
+                            <v n="Fixed">false</v>
+                            <v n="Extensible">false</v>
+                          </o>
+                          <v n="LValue">false</v>
+                          <v n="Boolean">false</v>
+                          <v n="IsInstance">true</v>
+                          <v n="Id">247L</v>
+                        </o>
+                        <o n="OutputItems" t="OutputItemList">
+                          <l2 n="OutputItems" cet="Operand">
+                            <n />
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">95L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">96L</v>
+                            </o>
+                          </l2>
+                        </o>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">true</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <n n="InputFlags" />
+                        <l2 n="InputItems" cet="BoxTreeOperand">
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">250L</v>
+                            </o>
+                            <v n="Id">249L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">252L</v>
+                            </o>
+                            <v n="Id">251L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">254L</v>
+                            </o>
+                            <v n="Id">253L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">256L</v>
+                            </o>
+                            <v n="Id">255L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">258L</v>
+                            </o>
+                            <v n="Id">257L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">260L</v>
+                            </o>
+                            <v n="Id">259L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">262L</v>
+                            </o>
+                            <v n="Id">261L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">264L</v>
+                            </o>
+                            <v n="Id">263L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">266L</v>
+                            </o>
+                            <v n="Id">265L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">268L</v>
+                            </o>
+                            <v n="Id">267L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">270L</v>
+                            </o>
+                            <v n="Id">269L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">"TRUE"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">106L</v>
+                            </o>
+                            <v n="Id">105L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">108L</v>
+                            </o>
+                            <v n="Id">107L</v>
+                          </o>
+                        </l2>
+                        <o n="InputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>i_b_In</v>
+                            <v>i_b_Inactive</v>
+                            <v>i_t_DelOn</v>
+                            <v>i_t_DelOff</v>
+                            <v>i_i_MsgNo</v>
+                            <v>i_quitMode</v>
+                            <v>i_str_Wildcard1</v>
+                            <v>i_str_Wildcard2</v>
+                            <v>i_str_Wildcard3</v>
+                            <v>i_str_Wildcard4</v>
+                            <v>i_str_Wildcard5</v>
+                            <v>i_b_ResetOnErr</v>
+                            <v>i_b_AllowQuitInModeHand</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>TIME</v>
+                            <v>TIME</v>
+                            <v>INT</v>
+                            <v>tErrorMode</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <o n="OutputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>o_b_Q</v>
+                            <v>o_b_ResetReq</v>
+                            <v>o_b_TrgOn</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <v n="CallType" t="Operator">FunctionBlock</v>
+                        <v n="EN">false</v>
+                        <v n="ENO">false</v>
+                        <n n="STSnippet" />
+                        <v n="ContainsExtensibleInputs">false</v>
+                        <v n="ProvidesSTSnippet">false</v>
+                        <v n="Id">248L</v>
+                      </o>
+                    </l2>
+                    <l2 n="Connectors" />
+                    <v n="Id">91L</v>
+                  </o>
+                  <o>
+                    <v n="ILActive">false</v>
+                    <v n="FBDValid">false</v>
+                    <v n="ILValid">false</v>
+                    <l2 n="ILLines" />
+                    <v n="Comment">"Fehler Item-Typ nicht passend (wird direkt in Methode "M_ExtCmdExecute" gesetzt)"</v>
+                    <v n="Title">""</v>
+                    <v n="Label">""</v>
+                    <v n="OutCommented">false</v>
+                    <l2 n="NetworkItems" cet="BoxTreeBox">
+                      <o>
+                        <v n="BoxType">"FxCompMsgErr_V2"</v>
+                        <o n="Instance" t="Operand">
+                          <v n="Operand">"l_fb_ErrInvalidItemType"</v>
+                          <v n="Type">"FxCompMsgErr_V2"</v>
+                          <v n="Comment">""</v>
+                          <v n="SymbolComment">""</v>
+                          <v n="Address">""</v>
+                          <o n="Flags" t="Flags">
+                            <v n="Flags">0</v>
+                            <v n="Fixed">false</v>
+                            <v n="Extensible">false</v>
+                          </o>
+                          <v n="LValue">false</v>
+                          <v n="Boolean">false</v>
+                          <v n="IsInstance">true</v>
+                          <v n="Id">271L</v>
+                        </o>
+                        <o n="OutputItems" t="OutputItemList">
+                          <l2 n="OutputItems" cet="Operand">
+                            <n />
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">113L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">114L</v>
+                            </o>
+                          </l2>
+                        </o>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">true</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <n n="InputFlags" />
+                        <l2 n="InputItems" cet="BoxTreeOperand">
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">274L</v>
+                            </o>
+                            <v n="Id">273L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">276L</v>
+                            </o>
+                            <v n="Id">275L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">278L</v>
+                            </o>
+                            <v n="Id">277L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">280L</v>
+                            </o>
+                            <v n="Id">279L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">282L</v>
+                            </o>
+                            <v n="Id">281L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">284L</v>
+                            </o>
+                            <v n="Id">283L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">286L</v>
+                            </o>
+                            <v n="Id">285L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">288L</v>
+                            </o>
+                            <v n="Id">287L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">290L</v>
+                            </o>
+                            <v n="Id">289L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">292L</v>
+                            </o>
+                            <v n="Id">291L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">294L</v>
+                            </o>
+                            <v n="Id">293L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">"TRUE"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">124L</v>
+                            </o>
+                            <v n="Id">123L</v>
+                          </o>
+                          <o>
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">126L</v>
+                            </o>
+                            <v n="Id">125L</v>
+                          </o>
+                        </l2>
+                        <o n="InputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>i_b_In</v>
+                            <v>i_b_Inactive</v>
+                            <v>i_t_DelOn</v>
+                            <v>i_t_DelOff</v>
+                            <v>i_i_MsgNo</v>
+                            <v>i_quitMode</v>
+                            <v>i_str_Wildcard1</v>
+                            <v>i_str_Wildcard2</v>
+                            <v>i_str_Wildcard3</v>
+                            <v>i_str_Wildcard4</v>
+                            <v>i_str_Wildcard5</v>
+                            <v>i_b_ResetOnErr</v>
+                            <v>i_b_AllowQuitInModeHand</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>TIME</v>
+                            <v>TIME</v>
+                            <v>INT</v>
+                            <v>tErrorMode</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>STRING</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <o n="OutputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>o_b_Q</v>
+                            <v>o_b_ResetReq</v>
+                            <v>o_b_TrgOn</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                            <v>BOOL</v>
+                          </l2>
+                        </o>
+                        <v n="CallType" t="Operator">FunctionBlock</v>
+                        <v n="EN">false</v>
+                        <v n="ENO">false</v>
+                        <n n="STSnippet" />
+                        <v n="ContainsExtensibleInputs">false</v>
+                        <v n="ProvidesSTSnippet">false</v>
+                        <v n="Id">272L</v>
+                      </o>
+                    </l2>
+                    <l2 n="Connectors" />
+                    <v n="Id">109L</v>
+                  </o>
+                </l2>
+                <v n="BranchCounter">0</v>
+                <v n="ValidIds">true</v>
+              </o>
+            </Data>
+            <TypeList>
+              <Type n="Boolean">System.Boolean</Type>
+              <Type n="BoxTreeBox">{acfc6f68-8e3a-4af5-bf81-3dd512095a46}</Type>
+              <Type n="BoxTreeOperand">{9de7f100-1b87-424c-a62e-45b0cfc85ed2}</Type>
+              <Type n="Flags">{668066f2-6069-46b3-8962-8db8d13d7db2}</Type>
+              <Type n="Int32">System.Int32</Type>
+              <Type n="Int64">System.Int64</Type>
+              <Type n="Network">{d9a99d73-b633-47db-b876-a752acb25871}</Type>
+              <Type n="NWLImplementationObject">{25e509de-33d4-4447-93f8-c9e4ea381c8b}</Type>
+              <Type n="Operand">{c9b2f165-48a2-4a45-8326-3952d8a3d708}</Type>
+              <Type n="Operator">{bffb3c53-f105-4e85-aba2-e30df579d75f}</Type>
+              <Type n="OutputItemList">{f40d3e09-c02c-4522-a88c-dac23558cfc4}</Type>
+              <Type n="ParamList">{71496971-9e0c-4677-a832-b9583b571130}</Type>
+              <Type n="String">System.String</Type>
+            </TypeList>
+          </XmlArchive>
+        </NWL>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg_ST" Id="{09db6886-a49f-42b4-af1e-02401db0f04b}">
+      <Implementation>
+        <ST><![CDATA[
+
+
+//Achtung Meldungen werden direkt von Methoden aus der Basisklasse beschrieben
+//Beschreiben nicht nötig 
+l_fb_InfWrongSetJump();
+l_fb_InfRunntimeMeasIsActiv();
+l_fb_ErrInGMLStruct();
+l_fb_ErrToManyLoops();
+l_fb_ErrObjActiveAgain();
+l_fb_ErrToManyObjects();
+l_fb_ErrGMLUnknown();
+l_fb_WrnStepDisable();
+l_fb_WrnStepBreaked();
+l_fb_WrnAblaufStoppTokenpause();
+l_fb_WrnGMLTokenpause();
+l_fb_WrnChanWoSfWoAuto();
+
+//erstellen Errorcode
+l_fb_FxMultiBoolToDint_Error(
+	i_b_Bit0:= l_fb_ErrInGMLStruct.o_b_Active, 
+	i_b_Bit1:= l_fb_ErrToManyLoops.o_b_Active, 
+	i_b_Bit2:= l_fb_ErrObjActiveAgain.o_b_Active,
+	i_b_Bit3:= l_fb_ErrToManyObjects.o_b_Active, 
+	i_b_Bit4:= l_fb_ErrGMLUnknown.o_b_Active, 
+	i_b_Bit5:= , 
+	i_b_Bit6:= , 
+	i_b_Bit7:= ,
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_ErrorCode);
+	
+//erstellen Warncode
+l_fb_FxMultiBoolToDint_Warnung(
+	i_b_Bit0:= l_fb_WrnStepDisable.o_b_Active, 
+	i_b_Bit1:= l_fb_WrnStepBreaked.o_b_Active, 
+	i_b_Bit2:= l_fb_WrnAblaufStoppTokenpause.o_b_Active, 
+	i_b_Bit3:= l_fb_WrnGMLTokenpause.o_b_Active, 
+	i_b_Bit4:= l_fb_WrnChanWoSfWoAuto.o_b_Active, 
+	i_b_Bit5:= , 
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> );
+
+//erstellen Infocode
+l_fb_FxMultiBoolToDint_Info(
+	i_b_Bit0:= l_fb_InfWrongSetJump.o_b_Active, 
+	i_b_Bit1:= l_fb_InfRunntimeMeasIsActiv.o_b_Active, 
+	i_b_Bit2:= , 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= , 
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> );
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_ExtCmdExecute" Id="{946e3400-7a80-4882-9086-8c326ad21617}">
+      <Declaration><![CDATA[METHOD PUBLIC M_ExtCmdExecute : BOOL
+VAR_IN_OUT
+	                                     io_fb_Comp:FxComponent_V2_mod;
+	                                     io_ParameterStructure:tPS_FxExtCmdCompItem_UR;
+	                                     io_Gml_DataSet:tGmlStruct;
+END_VAR
+VAR
+	                                     l_stc_FxAECmd:stc_FxExtCmdParam;
+	                                     l_i_ErrCode:INT;
+	                                     l_b_Ok:BOOL;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_b_Ok := TRUE;
+l_i_ErrCode := gvFxExtCmd.gc_i_CmdretSuccess;
+
+//todo_Hg test
+IF NOT io_Gml_DataSet.Reset THEN
+	IF io_fb_Comp.o_stc_StatusPar.b_AutoCycleActive OR io_fb_Comp.o_stc_StatusPar.b_ResetActive THEN
+	
+		//Erzeugung des Kommandos aufgrund der GML-Übergabeparameter  
+		l_b_Ok := M_ParamStrucToExtCmdParam(i_ParamStruc:=io_ParameterStructure, o_stc_CMD=>l_stc_FxAECmd);
+		IF NOT l_b_Ok THEN
+			l_i_ErrCode := gvFxExtCmd.gc_i_CmdretErrParamcheck;	
+		END_IF;
+					
+		IF l_b_Ok THEN
+			//Weiterleitung des Kommandos an das FxComponent-Objekt  
+			l_b_Ok := io_fb_Comp.M_ExecExtCommand(i_stc_CMD:=l_stc_FxAECmd, o_b_Ready=>io_Gml_DataSet.Ready , o_i_ErrCode=>l_i_ErrCode);
+		END_IF;
+		
+		IF NOT l_b_Ok THEN
+			o_i_ParamCheckLastError := l_i_ErrCode;
+			o_i_ParamCheckLastUniqueID := io_Gml_DataSet.UniqueID;
+			o_i_ParamCheckLastObjectID := io_Gml_DataSet.ObjectID;
+			CASE l_i_ErrCode OF
+				-1: //Item-Typ nicht implementiert
+					l_fb_ErrNotImplemented.M_SetError();
+				-2: //Automatik nicht aktiv
+					l_fb_ErrAutoInactive.M_SetError();
+				-3: //ExtCmd-Schnittstelle nicht aktiv
+					l_fb_ErrExtCmdInactive.M_SetError();
+				-4: //Component Item nicht bekannt
+					l_fb_ErrInvalidCompItemNo.M_SetError();
+				-5: //Item-Kommando ungültig/nicht bekannt
+					l_fb_ErrInvalidItemCmd.M_SetError();
+				-6: //Item-Typ nicht passend
+					l_fb_ErrInvalidItemType.M_SetError();
+				-7: //Fehler bei der Parameterprüfung
+					l_fb_ErrParamCheck.M_SetError();
+			END_CASE;
+			
+		END_IF;
+		
+		//Grundstellung zurücksetzen, sobald einmal ein Kommando aufgerufen wurde
+		o_stc_StatusPar.b_InitialPosition := FALSE; 
+	
+	END_IF;
+END_IF;
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetLocalMessageInstance" Id="{e0a540a1-cbb1-4c6f-8dbc-2467e8ee9755}">
+      <Declaration><![CDATA[METHOD M_GetLocalMessageInstance : PVOID
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[CASE l_i_ErrRepType1 OF
+	31099: 
+		IF l_i_ErrRepType2 = 30295 THEN
+			M_GetLocalMessageInstance:=ADR(l_fb_InfWrongSetJump);
+		END_IF
+	31100: M_GetLocalMessageInstance:=ADR(l_fb_ErrInGMLStruct);
+	31101: M_GetLocalMessageInstance:=ADR(l_fb_ErrToManyLoops);
+	31102: M_GetLocalMessageInstance:=ADR(l_fb_ErrObjActiveAgain);
+	31103: M_GetLocalMessageInstance:=ADR(l_fb_WrnStepDisable);
+	31104: M_GetLocalMessageInstance:=ADR(l_fb_ErrToManyObjects);
+	31105: M_GetLocalMessageInstance:=ADR(l_fb_ErrGMLUnknown);
+	31107: M_GetLocalMessageInstance:=ADR(l_fb_WrnChanWoSfWoAuto);
+	31109: M_GetLocalMessageInstance:=ADR(l_fb_WrnStepBreaked);
+	31140: 
+		IF l_i_ErrRepType2 = 31141 THEN
+			M_GetLocalMessageInstance:=ADR(l_fb_WrnAblaufStoppTokenpause);
+		ELSE 
+			M_GetLocalMessageInstance:=ADR(l_fb_WrnGMLTokenpause);
+		END_IF
+	INT#31171: 		
+		IF l_i_ErrRepType2 = INT#31171 THEN
+			M_GetLocalMessageInstance:=ADR(l_fb_InfRunntimeMeasIsActiv);
+		END_IF
+END_CASE
+
+
+	]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetPtrForErrMsgInstance" Id="{ec6e712f-ab02-4869-bbe7-111cc45a1988}">
+      <Declaration><![CDATA[METHOD M_GetPtrForErrMsgInstance : PVOID
+VAR
+        l_i_X                           :INT;
+      l_i_Idx                         :INT;
+END_VAR
+VAR CONSTANT
+        lc_i_Undefined                  :INT:=INT#-1;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_GetPtrForErrMsgInstance := M_GetLocalMessageInstance();
+IF M_GetPtrForErrMsgInstance = 0 THEN
+M_GetPtrForErrMsgInstance := SUPER^.M_GetPtrForErrMsgInstance();	
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetPtrForInfMsgInstance" Id="{ab166aa0-4821-405c-8c07-07d1e08699d8}">
+      <Declaration><![CDATA[METHOD M_GetPtrForInfMsgInstance : PVOID
+VAR
+        l_i_X                           :INT;
+      l_i_Idx                         :INT;
+END_VAR
+VAR CONSTANT
+        lc_i_Undefined                  :INT:=INT#-1;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_GetPtrForInfMsgInstance := M_GetLocalMessageInstance();
+IF M_GetPtrForInfMsgInstance = 0 THEN
+	M_GetPtrForInfMsgInstance := SUPER^.M_GetPtrForInfMsgInstance();
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetPtrForWrnMsgInstance" Id="{f3918087-7bfc-469b-9ebc-6f93a76a7c87}">
+      <Declaration><![CDATA[METHOD M_GetPtrForWrnMsgInstance : PVOID
+VAR
+        l_i_X                           :INT;
+      l_i_Idx                         :INT;
+END_VAR
+VAR CONSTANT
+        lc_i_Undefined                  :INT:=INT#-1;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_GetPtrForWrnMsgInstance := M_GetLocalMessageInstance();
+IF M_GetPtrForWrnMsgInstance = 0 THEN
+	M_GetPtrForWrnMsgInstance := SUPER^.M_GetPtrForWrnMsgInstance();
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ParamStrucToExtCmdParam" Id="{ad7b4f3e-1796-4317-92d6-cec8cf027b1a}">
+      <Declaration><![CDATA[METHOD PRIVATE M_ParamStrucToExtCmdParam: BOOL
+VAR_INPUT
+	    i_ParamStruc:tPS_FxExtCmdCompItem_UR;
+END_VAR
+VAR_OUTPUT
+	       o_stc_CMD:stc_FxExtCmdParam;
+END_VAR
+VAR
+	       l_b_OK:BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+//Erzeugung des GML-Kommandos aus der Parameterstruktur  
+
+l_b_OK:=TRUE;
+o_stc_CMD.i_CompItemNo:=i_ParamStruc.I_nItemIndex;
+o_stc_CMD.i_CompItemType:=i_ParamStruc.I_CompType;
+o_stc_CMD.b_WaitForExecuted:=i_ParamStruc.A_WaitForExecuted;
+CASE i_ParamStruc.I_CompType OF
+	gvFxExtCmd.gc_i_CompitemtypeUniversal: // Universal
+	gvFxExtCmd.gc_i_CompitemtypeMot: //Motor
+		o_stc_CMD.i_ItemCmd:=i_ParamStruc.A_MotorCmd;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_MotorCmd>=0);
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_MotorCmd<=3);
+
+		o_stc_CMD.a_i_ParamInt[1]:=i_ParamStruc.A_nAcc;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_nAcc>0);
+
+		o_stc_CMD.a_i_ParamInt[2]:=i_ParamStruc.A_nVel;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_nVel>0);
+
+		o_stc_CMD.a_t_ParamTime[1]:=i_ParamStruc.A_nTimeOut;
+	gvFxExtCmd.gc_i_CompitemtypeCyl: //Zylinder
+		o_stc_CMD.i_ItemCmd:=i_ParamStruc.A_CylCmd;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_CylCmd>=0);
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_CylCmd<3);
+
+		o_stc_CMD.a_t_ParamTime[1]:=i_ParamStruc.A_nTimeOut;
+		
+	gvFxExtCmd.gc_i_CompitemtypeVac: //Vakuum
+		o_stc_CMD.i_ItemCmd:=i_ParamStruc.A_VacCmd;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_VacCmd>=0);
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_VacCmd<4);
+		o_stc_CMD.a_t_ParamTime[2]:=i_ParamStruc.A_nPulseAbblasen;
+	ELSE
+		l_b_OK:=FALSE;
+END_CASE
+M_ParamStrucToExtCmdParam:=l_b_OK;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_registerMsgComp" Id="{2ef86007-130a-4410-90e7-5b0a324b1d4f}">
+      <Declaration><![CDATA[METHOD M_registerMsgComp : BOOL
+VAR_INPUT
+	       i_str_HandlingName:STRING(255);	//Zeichnungsname als String. Z.B. 'p_i1_handling*
+END_VAR
+VAR
+	       l_i_I:INT;
+	       l_i_CompItemCount:INT;
+	       l_i_CompMsgCount:INT;
+	       l_i_CompParamCount:INT;
+	    l_ptr_stc_CompItemDesc:POINTER TO stc_FxCompItemDesc;
+	    l_ptr_stc_CompMsgDesc:POINTER TO stc_FxCompMsgDesc_mod;
+	    l_ptr_stc_CompParamDesc:POINTER TO stc_FxCompParamDesc;
+	     l_a_str_StrPathSplitted:ARRAY [1..lc_i_maxNrOfPathFields]OF STRING;
+	       l_str_PathOfGMLDrawing:STRING(gvLib.gc_i_InstancepathMaxLen);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_i_CompMsgCount:=FxGetInstanceManager().P_CompMsgRegistered;
+
+//Pfad vom GML Management aufsplitten, damit Teile davon für das erstellen des GML Pfades verwendet werden können.
+l_a_str_StrPathSplitted := M_SplitInstancePath(l_str_Path);
+//Pfad für die GML Zeichnung zusammen stellen
+l_str_PathOfGMLDrawing := CONCAT(l_a_str_StrPathSplitted[1],F_ToCHR(DINT_TO_BYTE(gvLib.gc_di_DotCharacter)));
+l_str_PathOfGMLDrawing := CONCAT(CONCAT(l_str_PathOfGMLDrawing,l_a_str_StrPathSplitted[2]),F_ToCHR(DINT_TO_BYTE(gvLib.gc_di_DotCharacter)));
+l_str_PathOfGMLDrawing := CONCAT(l_str_PathOfGMLDrawing,i_str_HandlingName);
+
+FOR l_i_I:=0 TO (l_i_CompMsgCount-1) DO
+	l_ptr_stc_CompMsgDesc:=FxGetInstanceManager().M_GetCompMsgDesc(l_i_I);
+	IF l_ptr_stc_CompMsgDesc>0 THEN
+		IF NOT l_ptr_stc_CompMsgDesc^.b_InitDone THEN
+			//Prüfen ob die Meldung in einer GML Zeichnung deklariert wurde. Falls ja, wird sie beim fbGMLManagement registriert.
+			//Grund: Das Handling kann nur als Programmbaustein erzeugt werden. Es kann also nie eine Komponente sein.
+			//Stattdessen werden die Meldung beim GML Management registiert. Dieses ist eine FPT Komponente
+			IF  FxGetInstanceManager().M_IsValidParent(i_str_Parent:=l_str_PathOfGMLDrawing, i_str_Child:=l_ptr_stc_CompMsgDesc^.str_Path) THEN
+				l_ptr_stc_CompMsgDesc^.b_InitDone := TRUE;
+				M_InitAddMsg(i_ptr_fb_PfbMsg:=l_ptr_stc_CompMsgDesc^.ptr_fb_Msg, i_str_FullPath:=l_ptr_stc_CompMsgDesc^.str_Path);
+			END_IF
+		END_IF
+	ELSE
+		l_b_InitErr:=TRUE;
+		l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, INT_TO_STRING(l_i_I));
+		l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, ':CompMsg=NULL|');
+	END_IF
+END_FOR]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ResetInitialPosition" Id="{b09c9978-3162-4b5d-aae0-ef8706e83ae3}">
+      <Declaration><![CDATA[METHOD PUBLIC M_ResetInitialPosition : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Initialposition setzen wenn gvFlexPack.g_b_Reset Aktiv
+M_ResetInitialPosition := FALSE;
+
+IF o_stc_StatusPar.b_ResetActive THEN
+	// nur zulässig während aktivem gvFlexPack.g_b_Reset-Vorgang
+	o_stc_StatusPar.b_InitialPosition := FALSE;
+	M_ResetInitialPosition := TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetInitialPosition" Id="{0037dd18-675c-4034-ac82-fcc23877c163}">
+      <Declaration><![CDATA[METHOD PUBLIC M_SetInitialPosition : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Initialposition setzen wenn gvFlexPack.g_b_Reset Aktiv
+M_SetInitialPosition := FALSE;
+
+IF o_stc_StatusPar.b_ResetActive THEN
+	// nur zulässig während aktivem gvFlexPack.g_b_Reset-Vorgang
+	o_stc_StatusPar.b_InitialPosition := TRUE;
+	M_SetInitialPosition := TRUE;
+	_ModulInternal[_i_currModuleNumbTaskA].InitialHandlingReady	:= TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SplitInstancePath" Id="{79004afb-bb6e-429f-8cdf-5f7af4359701}">
+      <Declaration><![CDATA[METHOD PRIVATE M_SplitInstancePath : ARRAY [1..lc_i_maxNrOfPathFields]OF STRING
+VAR_INPUT
+	   i_str_Src                       :STRING(255);
+END_VAR
+VAR
+	 
+         l_str_Separator                 :STRING(1) := '.';
+      l_a_str_Split:ARRAY[1..lc_i_maxNrOfPathFields] OF STRING(255);
+         l_b_ResultSplit                 :BOOL;
+         l_i_I                           :INT;
+END_VAR
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+l_a_str_Split[1] := i_str_Src;
+
+FOR l_i_I:=1 TO lc_i_MaxNrOfPathFields-1 DO
+	l_b_ResultSplit := FindAndSplit( pSeparator     := ADR(l_str_Separator),  pSrcString := ADR(l_a_str_Split[l_i_I]), 
+								  pLeftString    := ADR(l_a_str_Split[l_i_I]),   nLeftSize  := SIZEOF(l_a_str_Split[l_i_I]), 
+								  pRightString   := ADR(l_a_str_Split[l_i_I+1]), nRightSize := SIZEOF(l_a_str_Split[l_i_I+1]),
+								  bSearchFromRight := FALSE );
+	M_SplitInstancePath[l_i_I]:=l_a_str_Split[l_i_I];							  
+	IF NOT l_b_ResultSplit THEN
+		EXIT;
+	END_IF
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

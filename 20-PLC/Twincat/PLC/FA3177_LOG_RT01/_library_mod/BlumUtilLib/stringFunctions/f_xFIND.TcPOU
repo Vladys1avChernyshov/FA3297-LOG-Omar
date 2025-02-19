@@ -1,0 +1,82 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_xFIND" Id="{f5c51fae-f8ba-4360-9707-d3edd1a30c0b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_xFIND : UINT
+(*
+short description :  extended find
+versionNo. 			:  2.00
+adaptationNo. 		:  1.00 <= for version control of system-dependent adjustments 
+date					:  2007-01-01
+programmer 			:  Gappmaier Michael
+TwinCAT support	:  TC2 / TC3
+
+(c) Julius Blum GmbH, 2007
+
+changes to version 		: 1.00 	on <2018-08-20> by <gap>:	- TwinCAT3 / 64Bit
+																				- max. Stringlänge auf 10000 begrenzt
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+Sucht in einem String eine Zeichenkette (Länge max 65535)
+
+*)
+VAR_INPUT
+	i_pvo_adr_string								:pvoid;												(* Adresse STRING *)
+	i_str_find										:STRING(MAX_STRING_LENGTH);					(* zu suchender Text *)
+END_VAR
+
+VAR
+	l_ptby	 										:POINTER TO BYTE;									(* Zeiger *)
+	l_ui_len_string								:UINT;												(* Länge des zudurchsuchenden Strings *)
+	l_ui_len_find									:UINT;												(* Länge des zu suchenden Strings *)
+	l_ui_pos											:UINT;												(* Suchposition *)
+	l_str_temp										:STRING(MAX_STRING_LENGTH);					(* zu vergeleichender Text *)
+	l_b_end											:BOOL;												(* String nicht gefunden  *)
+END_VAR
+
+VAR CONSTANT
+	lc_ui_maxStringLength						:UINT:= 10000;										(* max. Stringlänge *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	f_xFIND:= 0;
+	IF i_pvo_adr_string <> 0 THEN
+		l_ui_len_string:= 0;
+		l_ptby:= i_pvo_adr_string;
+		WHILE l_ptby^ <> 16#0 AND (l_ui_len_string <= lc_ui_maxStringLength) DO							(* Länge String ermitteln *)
+			l_ui_len_string:= l_ui_len_string + 1;
+			l_ptby:= l_ptby + 1;
+		END_WHILE
+
+		l_ui_len_find:= 0;
+		l_ptby:= ADR(i_str_find);
+		WHILE (l_ptby^ <> 16#0) AND (l_ui_len_find <= lc_ui_maxStringLength) DO							(* Länge Suchstring ermitteln *)
+			l_ui_len_find:= l_ui_len_find + 1;
+			l_ptby:= l_ptby + 1;
+		END_WHILE
+
+		IF (l_ui_len_string > 0) AND (l_ui_len_string <= lc_ui_maxStringLength) AND (l_ui_len_find > 0) AND (l_ui_len_string >= l_ui_len_find) THEN
+			l_b_end:= FALSE;
+			l_ui_pos:= 0;
+			MEMSET(ADR(l_str_temp), 0, SIZEOF(l_str_temp));
+
+			WHILE l_str_temp <> i_str_find DO			(* String Zeichen für Zeichen durchsuchen *)
+				IF l_ui_pos > (l_ui_len_string - l_ui_len_find) THEN
+					l_b_end:= TRUE;
+					EXIT;
+				END_IF
+				MEMSET(ADR(l_str_temp), 0, SIZEOF(l_str_temp));
+				MEMCPY(ADR(l_str_temp), i_pvo_adr_string + l_ui_pos, l_ui_len_find);
+				l_ui_pos:= l_ui_pos + 1;
+			END_WHILE
+
+			IF NOT l_b_end THEN
+				f_xFIND:= l_ui_pos;
+			END_IF
+		END_IF
+	END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

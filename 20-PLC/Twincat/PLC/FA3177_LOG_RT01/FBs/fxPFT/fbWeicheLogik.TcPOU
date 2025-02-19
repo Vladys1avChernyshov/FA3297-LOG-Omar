@@ -1,0 +1,110 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fbWeicheLogik" Id="{700789ec-bf4a-4ccc-b33a-b17eee3f48c4}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fbWeicheLogik
+VAR_INPUT
+	 i_b_ExtLogicActiv           :BOOL;
+END_VAR
+VAR_INPUT
+	 i_i_ReceiveCmd                :INT;				//Schnittstelle zur Fördertechnik, empfängt Kommandos
+	 i_stc_PalDat1                 :stc_PalData;	//Palettendaten von Platz Seite 1
+	 i_stc_PalDat                  :stc_PalData;	//Palettendaten vom Platz
+	 i_stc_PalDat2                 :stc_PalData;	//Palettendaten von Platz Seite 2
+	 i_stc_PalDat3                 :stc_PalData;	//Palettendaten von Platz Seite 3
+	 i_b_ReqPalInSide1             :BOOL;				//Palette eintakten Seite 1
+	 i_b_ReqPalInSide2             :BOOL;				//Palette eintakten Seite 2
+	 i_b_ReqPalInSide3             :BOOL;				//Palette eintakten Seite 3
+	 i_b_ReqPalOutSide1            :BOOL;				//Palette austakten Seite 1
+	 i_b_ReqPalOutSide2            :BOOL;				//Palette austakten Seite 2
+	 i_b_ReqPalOutSide3            :BOOL;				//Palette austakten Seite 3
+	 i_b_LeerfahrenRuesten         :BOOL;				//Leerfahren Rüsten, Paletten werden richtung Palettenspender transportiert
+END_VAR
+VAR_OUTPUT
+	 o_i_SendCmd                   :INT;			//Schnittstelle zur Fördertechnik, sendet Kommandos
+END_VAR
+VAR CONSTANT
+	 lc_i_ClearData                :INT := -1;
+	 lc_i_WaitForCmd               :INT := 1;
+	
+	 lc_i_SendPalSide1             :INT := 10;
+	 lc_i_SendPalSide2             :INT := 20;
+	 lc_i_SendPalSide3             :INT := 30;
+	
+	 lc_i_ReceivePalSide1          :INT := 50;
+	 lc_i_ReceivePalSide2          :INT := 60;
+	 lc_i_ReceivePalSide3          :INT := 70;
+	
+	 lc_i_PalInpos                 :INT := 100;
+END_VAR
+VAR
+	 l_b_PalInPos                  :BOOL;	//Palette
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+IF i_b_ExtLogicActiv THEN
+	//Cmd abgeschlossen
+	IF i_i_ReceiveCmd = o_i_SendCmd THEN
+		o_i_SendCmd := lc_i_WaitForCmd;
+	END_IF;
+	
+	//Palette eintakten von Seite 1
+	IF (o_i_SendCmd = lc_i_WaitForCmd) AND (i_i_ReceiveCmd = lc_i_WaitForCmd) AND i_b_ReqPalInSide1 AND (i_stc_PalDat.di_Handle = 0) AND (i_stc_PalDat1.di_Handle > 0) AND i_b_LeerfahrenRuesten THEN
+		o_i_SendCmd := lc_i_ReceivePalSide1;
+	END_IF;
+	
+	//Palette austakten Seite 1
+	IF (o_i_SendCmd = lc_i_WaitForCmd) AND (i_i_ReceiveCmd = lc_i_WaitForCmd) AND i_b_ReqPalOutSide1 AND (i_stc_PalDat.di_Handle > 0) AND (i_stc_PalDat1.di_Handle = 0) AND NOT i_b_LeerfahrenRuesten THEN
+		o_i_SendCmd := lc_i_SendPalSide1;
+		l_b_PalInPos := FALSE;
+	END_IF;
+	
+	//Palette eintakten von Seite 2
+	IF (o_i_SendCmd = lc_i_WaitForCmd) AND (i_i_ReceiveCmd = lc_i_WaitForCmd) AND i_b_ReqPalInSide2 AND (i_stc_PalDat.di_Handle = 0) AND (i_stc_PalDat2.di_Handle > 0) AND NOT i_b_LeerfahrenRuesten THEN
+		o_i_SendCmd := lc_i_ReceivePalSide2;
+	END_IF;
+	
+	//Palette austakten Seite 2
+	IF (o_i_SendCmd = lc_i_WaitForCmd) AND (i_i_ReceiveCmd = lc_i_WaitForCmd) AND i_b_ReqPalOutSide2 AND (i_stc_PalDat.di_Handle > 0) AND (i_stc_PalDat2.di_Handle = 0) AND i_b_LeerfahrenRuesten THEN
+		o_i_SendCmd := lc_i_SendPalSide2;
+		l_b_PalInPos := FALSE;
+	END_IF;
+	
+	//Palette eintakten von Seite 3
+	IF (o_i_SendCmd = lc_i_WaitForCmd) AND (i_i_ReceiveCmd = lc_i_WaitForCmd) AND i_b_ReqPalInSide3 AND (i_stc_PalDat.di_Handle = 0) AND (i_stc_PalDat3.di_Handle > 0) AND i_b_LeerfahrenRuesten THEN
+		o_i_SendCmd := lc_i_ReceivePalSide3;
+	END_IF;
+	
+	//Palette austakten Seite 3
+	IF (o_i_SendCmd = lc_i_WaitForCmd) AND (i_i_ReceiveCmd = lc_i_WaitForCmd) AND i_b_ReqPalOutSide3 AND (i_stc_PalDat.di_Handle > 0) AND (i_stc_PalDat3.di_Handle = 0) THEN
+		o_i_SendCmd := lc_i_SendPalSide3;
+		l_b_PalInPos := FALSE;
+	END_IF;
+	
+	//Palette InPos
+	IF i_i_ReceiveCmd = lc_i_PalInpos THEN
+		l_b_PalInPos := TRUE;
+		o_i_SendCmd := lc_i_PalInpos;
+	END_IF;
+	
+	//Bei Gleichzeitigkeit ein-/ausfördern ReqSeite1/ReqSeite3
+	IF (i_b_ReqPalOutSide1 AND i_stc_PalDat1.di_Handle=0) AND (i_b_ReqPalOutSide3 AND i_stc_PalDat3.di_Handle=0) THEN
+		//Ausfördern an Palettierplatz1 hat Prio
+		o_i_SendCmd := lc_i_SendPalSide1;
+	END_IF
+	
+	IF (i_b_ReqPalInSide1 AND i_stc_PalDat1.di_Handle>0) AND (i_b_ReqPalInSide3 AND i_stc_PalDat3.di_Handle>0) THEN
+		//Einfördern von Palettierplatz2 hat Prio
+		o_i_SendCmd := lc_i_ReceivePalSide3;
+	END_IF
+	
+	
+	//Schnittstelle zurücksetzen
+	IF (i_i_ReceiveCmd = lc_i_ClearData) AND ((i_i_ReceiveCmd > 0) OR (o_i_SendCmd > 0)) THEN
+		o_i_SendCmd := lc_i_ClearData;
+	END_IF;
+	
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

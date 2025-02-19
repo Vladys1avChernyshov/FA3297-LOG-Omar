@@ -1,0 +1,351 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_kukaRobotBlum_FPT_US" Id="{ba4eb85a-88ef-45e8-985f-69b799c99652}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_kukaRobotBlum_FPT_US
+
+VAR_IN_OUT
+	io_parameterStructure		:tPS_KukaRobot_KRC5_US;
+	io_Gml_DataSet					:tGmlStruct;
+END_VAR
+
+VAR_INPUT
+	i_str_name									:STRING(50);								(* Robotername *)
+	i_b_enableToMove							:BOOL:= TRUE;								(* Fahrfreigabe *)
+	i_usi_defaultOverride						:USINT:= 25;								(* Override 1-100% *)
+	i_ui_EL6692_state							:UINT;										(* Status EtherCAT EL6692 *)
+	i_b_EL6692_TxPDO_error						:BOOL;										(* EL6692 Other side isn´t in OP state *)
+	i_b_debug									:BOOL:=TRUE;										(* Fehlersuche aktivieren *)
+	i_i_errorOffset								:INT:= 2020;								(* Offset zur internen Fehlernummer *)
+	i_by_toolCode								:BYTE;										(* Werkzeuginformation *)
+	i_di_typDataInfo							:DINT;										(* _i_di_TypdataInfo - Typdaten (anwenderspezifisch) *)
+	i_by_programOverride							:BYTE:=100;									(* Programmoverride der von der SPS vorgegeben werden kann (FPT Bedrüfniss, bei Blum nicht in Verwendung *)
+	i_b_control_0        						:BOOL;                  				(* _i_b_Control_0 - Kontrollbit 0 (anwendungsspezifisch) *)
+	i_b_control_1        						:BOOL;                  				(* _i_b_Control_1 - Kontrollbit 1 (anwendungsspezifisch) *)
+	i_b_control_2        						:BOOL;                  				(* _i_b_Control_2 - Kontrollbit 2 (anwendungsspezifisch) *)
+	i_b_control_3        						:BOOL;                  				(* _i_b_Control_3 - Kontrollbit 3 (anwendungsspezifisch) *)
+	i_b_control_4        						:BOOL;                  				(* _i_b_Control_4 - Kontrollbit 4 (anwendungsspezifisch) *)
+	i_b_control_5        						:BOOL;                  				(* _i_b_Control_5 - Kontrollbit 5 (anwendungsspezifisch) *)
+	i_b_control_6        						:BOOL;                  				(* _i_b_Control_6 - Kontrollbit 6 (anwendungsspezifisch) *)
+	i_b_control_7        						:BOOL;                  				(* _i_b_Control_7 - Kontrollbit 7 (anwendungsspezifisch) *)
+	i_by_control       							:ARRAY[0..7]OF	BYTE;      				(* _i_by_Control_0 - Kontrollbyte 0 (anwendungsspezifisch) *)
+	i_di_control     							:ARRAY[0..7]OF DINT;      				(* _i_di_Control_0 - Dint Wert 0 (anwendungsspezifisch) *)
+	i_ptby_plcInterfaceFromRobot				:POINTER TO ARRAY[1..256] OF BYTE;	(* Bytearray Schnittstelle vom Roboter zur SPS -> "o_status" *)
+	i_ptby_plcInterfaceToRobot					:POINTER TO ARRAY[1..256] OF BYTE;	(* Bytearray Schnittstelle von SPS zum Roboter <- "o_control" *)
+	o_KRCInterfaceFromPlcToRobot				:stc_FxPlcToKrc; 						(* Kommunikationsinterface PLC zu Roboter. Wird via  "i_ptt_plcInterfaceToRobot" an den Roboter übertragen *)
+END_VAR
+
+VAR_OUTPUT
+	o_control									:tKukaRobot_fromPlc_KRC5;			
+	o_status									:tKukaRobot_toPlc_KRC5;	
+		(* Kommunikationsinterface PLC zu Roboter. Wird via  "i_ptt_plcInterfaceToRobot" an den Roboter übertragen *)		
+	o_KRCInterfaceFromRobotToPlc				:stc_FxKrcToPlc;	(* Kommunikationsinterface Roboter zu PLC. Wird via  "i_ptt_plcInterfaceFromRobot" vom Roboter empfangen *)
+	
+	o_toZPoint									:tmachineParameterToZPoint_robot;(* Schnittstellen zum ZPoint mit Positionsdaten und Arbeitsbereichszuständen *)
+	o_by_requested_Type							:BYTE;									(* angeforderter Typ *)
+	o_by_requested_Job							:BYTE;									(* angeforderter Job *)
+	o_by_requested_Step							:BYTE;									(* angeforderter Schritt *)
+	o_lr_positionX       						:LREAL;              				(* _o_di_PositionX - Achsposition in mm * 100 *)
+	o_lr_positionY       						:LREAL;              				(* _o_di_PositionY - Achsposition in mm * 100 *)
+	o_lr_positionZ       						:LREAL;              				(* _o_di_PositionZ - Achsposition in mm * 100 *)
+	o_lr_positionA       						:LREAL;              				(* _o_di_PositionA - Achswinkel in ° * 100 *)
+	o_lr_positionB       						:LREAL;              				(* _o_di_PositionB - Achswinkel in ° * 100 *)
+	o_lr_positionC       						:LREAL;              				(* _o_di_PositionC - Achswinkel in ° * 100 *)
+	o_lr_axis1           						:LREAL;              				(* _o_di_Axis1 - Achswinkel in ° * 100 *)
+	o_lr_axis2           						:LREAL;              				(* _o_di_Axis2 - Achswinkel in ° * 100 *)
+	o_lr_axis3           						:LREAL;              				(* _o_di_Axis3 - Achswinkel in ° * 100 *)
+	o_lr_axis4           						:LREAL;              				(* _o_di_Axis4 - Achswinkel in ° * 100 *)
+	o_lr_axis5           						:LREAL;              				(* _o_di_Axis5 - Achswinkel in ° * 100 *)
+	o_lr_axis6           						:LREAL;              				(* _o_di_Axis6 - Achswinkel in ° * 100 *)
+	//o_RobotState 								:Fx_RobotState;						(* Roboterstatus - FPT spezifische Informationen *)
+	//o_RC_StatusPar								:FxKRC_to_PLC;			
+END_VAR
+
+VAR
+	l_fb_robot						:fb_KukaRobot_KRC5_US := (
+											i_str_name												:= i_str_name,			(* Robotername *)
+											i_usi_defaultOverride								:=	100							(* externer Override *)
+											);
+
+	l_ui_occ								:UINT;																						(* Onlinchangecounter *)
+
+	l_i_StateOvPro					:INT;
+	l_by_OvProLast					:BYTE;
+
+END_VAR
+
+VAR_OUTPUT
+	o_b_Roboter_bei_TSx			:BOOL;																							(* Roboter bei Kette *)
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	l_fb_robot(
+
+		(* IN - OUTPUT *)
+		io_parameterStructure					:= io_parameterStructure,
+		io_Gml_DataSet								:= io_Gml_DataSet,
+
+
+		(* INPUT *)
+		i_str_name						:=		i_str_name,					             (* Robotername *)
+		i_b_enableToMove				:=		i_b_enableToMove,			         	(* Fahrfreigabe *)
+		i_usi_defaultOverride			:=		i_usi_defaultOverride,		     		(* Override 1-100% *)
+		i_ui_EL6692_state				:=		i_ui_EL6692_state,			        	(* Status EtherCAT EL6692 *)
+		i_b_EL6692_TxPDO_error			:=		i_b_EL6692_TxPDO_error,		    		(* EL6692 Other side isn´t in OP state *)
+		i_b_debug						:=		i_b_debug,					              (* Fehlersuche aktivieren *)
+		i_i_errorOffset					:=		i_i_errorOffset	,			         	(* Offset zur internen Fehlernummer *)
+		i_by_toolCode					:=		i_by_toolCode,				           	(* Werkzeuginformation *)
+		i_di_typDataInfo				:=		i_di_typDataInfo,			         	(* _i_di_TypdataInfo - Typdaten (anwenderspezifisch) *)
+		i_by_programOverride				:= i_by_programOverride,						(* Programmoverride der von der SPS vorgegeben werden kann. (FlexOP) *)
+		i_b_control_0        			:=		i_b_control_0,        		     		(* _i_b_Control_0 - Kontrollbit 0 (anwendungsspezifisch) *)
+		i_b_control_1        			:=		i_b_control_1,        		     		(* _i_b_Control_1 - Kontrollbit 1 (anwendungsspezifisch) *)
+		i_b_control_2        			:=		i_b_control_2,        		     		(* _i_b_Control_2 - Kontrollbit 2 (anwendungsspezifisch) *)
+		i_b_control_3        			:=		i_b_control_3,        		     		(* _i_b_Control_3 - Kontrollbit 3 (anwendungsspezifisch) *)
+		i_b_control_4        			:=		i_b_control_4,        		     		(* _i_b_Control_4 - Kontrollbit 4 (anwendungsspezifisch) *)
+		i_b_control_5        			:=		i_b_control_5,        		     		(* _i_b_Control_5 - Kontrollbit 5 (anwendungsspezifisch) *)
+		i_b_control_6        			:=		i_b_control_6,        		     		(* _i_b_Control_6 - Kontrollbit 6 (anwendungsspezifisch) *)
+		i_b_control_7        			:=		i_b_control_7,        		     		(* _i_b_Control_7 - Kontrollbit 7 (anwendungsspezifisch) *)
+		i_by_control       				:=		i_by_control,      			      		(* _i_by_Control_0 - Kontrollbyte 0 (anwendungsspezifisch) *)
+		i_di_control     				:=		i_di_control,     			        	(* _i_di_Control_0 - Dint Wert 0 (anwendungsspezifisch) *)
+		i_ptby_plcInterfaceFromRobot	:=		i_ptby_plcInterfaceFromRobot,			(* Bytearray Schnittstelle vom Roboter zur SPS -> "o_status" *)
+		i_ptby_plcInterfaceToRobot		:=		i_ptby_plcInterfaceToRobot,	 			(* Bytearray Schnittstelle von SPS zum Roboter <- "o_control" *)
+			                                                        
+			(* OUTPUT *)
+					         
+		o_control			    => 	o_control		 	,		     							(* Kommunikationsinterface PLC zu Roboter. Wird via  "i_ptt_plcInterfaceToRobot" an den Roboter übertragen *)
+		o_status			    => 	o_status		 	,		       							(* Kommunikationsinterface Roboter zu PLC. Wird via  "i_ptt_plcInterfaceFromRobot" vom Roboter empfangen *)
+		o_toZPoint			   	=>	o_toZPoint			,	 									(* angeforterter Typ *)
+		o_by_requested_Type		=>	o_by_requested_Type	,	  									(* angeforterter Job *)
+		o_by_requested_Job	 	=>	o_by_requested_Job	,										(* angeforterter Schritt *)
+		o_by_requested_Step		=>	o_by_requested_Step	, 	   						        	(* _o_di_PositionX - Achsposition in mm * 100 *)
+		o_lr_positionX      	=>	o_lr_positionX     	, 	   						        	(* _o_di_PositionY - Achsposition in mm * 100 *)
+		o_lr_positionY      	=>	o_lr_positionY     	, 	   						        	(* _o_di_PositionZ - Achsposition in mm * 100 *)
+		o_lr_positionZ      	=>	o_lr_positionZ     	, 	   						        	(* _o_di_PositionA - Achswinkel in ° * 100 *)
+		o_lr_positionA      	=>	o_lr_positionA     	, 	   						        	(* _o_di_PositionB - Achswinkel in ° * 100 *)
+		o_lr_positionB      	=>	o_lr_positionB     	, 	   						        	(* _o_di_PositionC - Achswinkel in ° * 100 *)
+		o_lr_positionC      	=>	o_lr_positionC     	, 	   						        	(* _o_di_Axis1 - Achswinkel in ° * 100 *)
+		o_lr_axis1          	=>	o_lr_axis1         	, 	   						        	(* _o_di_Axis2 - Achswinkel in ° * 100 *)
+		o_lr_axis2          	=>	o_lr_axis2         	, 	   						        	(* _o_di_Axis3 - Achswinkel in ° * 100 *)
+		o_lr_axis3          	=>	o_lr_axis3         	, 	   						        	(* _o_di_Axis4 - Achswinkel in ° * 100 *)
+		o_lr_axis4          	=>	o_lr_axis4         	, 	   						        	(* _o_di_Axis5 - Achswinkel in ° * 100 *)
+		o_lr_axis5          	=>	o_lr_axis5         	, 	   						        	(* _o_di_Axis6 - Achswinkel in ° * 100 *)
+		o_lr_axis6          	=>	o_lr_axis6         	,									(* p_machineparameter_ix.ToZpoint.Mxx_yyy_robot, Schnittstellen zum ZPoint mit Positionsdaten und Arbeitsbereichszuständen *)
+);          
+
+
+a_flexOpProgramOverrride();
+
+a_KRCInterfaceFromRobotToPlc();
+
+a_KRCInterfaceFromPlcToRobot();
+
+a_nearPathError();
+
+]]></ST>
+    </Implementation>
+    <Action Name="a_flexOpProgramOverrride" Id="{b7778612-6292-461c-8c93-2bf535c77945}">
+      <Implementation>
+        <ST><![CDATA[//Übernahme Override
+CASE l_i_StateOvPro OF
+	0: //Init
+		//aus FlexOP
+		
+		IF (l_fb_robot.o_status.by_Override_Pro <> gvSYS.g_i_UiRcOvPro) AND (l_fb_robot.o_status.by_Override_Pro = i_by_programOverride) THEN 
+			l_i_StateOvPro := 10;
+		END_IF;
+		//aus KRL
+		IF (l_fb_robot.o_status.by_Override_Pro <> gvSYS.g_i_UiRcOvPro) AND (l_fb_robot.o_status.by_Override_Pro <> l_by_OvProLast) THEN 
+			l_i_StateOvPro := 20;
+		END_IF;
+		
+	10://aus FlexOP
+		i_by_programOverride := TO_BYTE(gvSYS.g_i_UiRcOvPro);
+		IF i_by_programOverride = l_fb_robot.o_status.by_Override_Pro THEN
+			l_i_StateOvPro :=11; 
+		END_IF;
+	11://OvPro speichern
+		l_by_OvProLast := TO_BYTE(gvSYS.g_i_UiRcOvPro);
+		l_i_StateOvPro := 0;
+		
+	20://aus KRL
+		gvSYS.g_i_UiRcOvPro := l_fb_robot.o_status.by_Override_Pro;
+		IF l_fb_robot.o_status.by_Override_Pro = gvSYS.g_i_UiRcOvPro THEN
+			l_i_StateOvPro := 21;
+		END_IF;
+	21://OvPro speichern
+		l_by_OvProLast := l_fb_robot.o_status.by_Override_Pro;
+		i_by_programOverride := l_fb_robot.o_status.by_Override_Pro;
+		l_i_StateOvPro := 0;
+END_CASE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_KRCInterfaceFromPlcToRobot" Id="{4f2be85f-fac6-49a7-baeb-e0ff39193ed4}">
+      <Implementation>
+        <ST><![CDATA[//möglicher Inhalt füllen.
+
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_EXT_START 		;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_MOVE_ENABLE    ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_CONF_MESS      ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_DRIVES_ON      ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_DRIVES_OFF     ;
+//:= i                                                  ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_PGNO_B0        ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_PGNO_B1        ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_PGNO_B2        ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_PGNO_B3        ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_PGNO_B4        ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_PGNO_B5        ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_PGNO_B6        ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_PGNO_B7        ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_AE_STOPCYCLEREQ   ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_PrgReset          ;
+//:= i_KRCInterfaceFromPlcToRobot.oRC_SimuActive        ;
+//l_fb_robot.o_status.by_Override_Pro := i_KRCInterfaceFromPlcToRobot.oRC_by_OvPro          ;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_KRCInterfaceFromRobotToPlc" Id="{6050df26-e54d-4d31-9fcf-3518e29bc7cb}">
+      <Implementation>
+        <ST><![CDATA[
+o_KRCInterfaceFromRobotToPlc.b_RcAeStopMess := l_fb_robot.o_status.b_GeneralError;   
+o_KRCInterfaceFromRobotToPlc.b_RcAePeriRdy := l_fb_robot.o_status.b_DrivesOn OR (l_fb_robot.o_status.b_SafetyOk AND l_fb_robot.o_status.b_NoEmergencyStop);    
+o_KRCInterfaceFromRobotToPlc.b_RcAeAlarmStop := l_fb_robot.o_status.b_NoEmergencyStop;
+o_KRCInterfaceFromRobotToPlc.b_RcAeUserSaf := l_fb_robot.o_status.b_SafetyOk;       
+o_KRCInterfaceFromRobotToPlc.b_RcAeT1 := l_fb_robot.o_status.b_T1;             
+o_KRCInterfaceFromRobotToPlc.b_RcAeT2 := l_fb_robot.o_status.b_T2;             
+o_KRCInterfaceFromRobotToPlc.b_RcAeAut := l_fb_robot.o_status.b_Automatic;      
+o_KRCInterfaceFromRobotToPlc.b_RcAeExtern := l_fb_robot.o_status.b_AutoExtern;     
+o_KRCInterfaceFromRobotToPlc.b_RcAeOnPath := l_fb_robot.o_status.b_OnPath;         
+o_KRCInterfaceFromRobotToPlc.b_RcAeProAct := l_fb_robot.o_status.b_ProgramActive;  
+o_KRCInterfaceFromRobotToPlc.b_RcAeInHome := l_fb_robot.o_status.b_InHome;         
+o_KRCInterfaceFromRobotToPlc.b_RcAeProMove := l_fb_robot.o_status.b_ProgramMoving;  
+o_KRCInterfaceFromRobotToPlc.b_RcAeRobStopped := l_fb_robot.o_status.b_RobStopped;     
+o_KRCInterfaceFromRobotToPlc.b_RcAeNearPosret := l_fb_robot.o_status.b_NearPath;  
+o_KRCInterfaceFromRobotToPlc.b_RcAeWorkstate1 := l_fb_robot.o_status.b_Workspace_1;
+o_KRCInterfaceFromRobotToPlc.b_RcAeWorkstate2 := l_fb_robot.o_status.b_Workspace_2;
+o_KRCInterfaceFromRobotToPlc.b_RcAeWorkstate3 := l_fb_robot.o_status.b_Workspace_3;
+o_KRCInterfaceFromRobotToPlc.b_RcAeWorkstate4 := l_fb_robot.o_status.b_Workspace_4;
+o_KRCInterfaceFromRobotToPlc.b_RcAeWorkstate5 := l_fb_robot.o_status.b_Workspace_5;
+o_KRCInterfaceFromRobotToPlc.b_RcAeWorkstate6 := l_fb_robot.o_status.b_Workspace_6;
+o_KRCInterfaceFromRobotToPlc.b_RcAeWorkstate7 := l_fb_robot.o_status.b_Workspace_7;
+o_KRCInterfaceFromRobotToPlc.b_RcAeWorkstate8 := l_fb_robot.o_status.b_Workspace_8;
+	
+o_KRCInterfaceFromRobotToPlc.b_RcAeRobCal := l_fb_robot.o_status.b_RobCal;				
+o_KRCInterfaceFromRobotToPlc.b_RcAeInHome1 := FALSE;
+o_KRCInterfaceFromRobotToPlc.b_RcAeInHome2 := FALSE;
+o_KRCInterfaceFromRobotToPlc.b_RcAeInHome3 := FALSE;
+o_KRCInterfaceFromRobotToPlc.b_RcAeInHome4 := FALSE;
+o_KRCInterfaceFromRobotToPlc.b_RcAeInHome5	:= FALSE;
+o_KRCInterfaceFromRobotToPlc.b_RcAePowerFail := FALSE;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCollAlarm := l_fb_robot.o_status.b_collDetect;
+o_KRCInterfaceFromRobotToPlc.b_RcAeAxWorkstate1 := l_fb_robot.o_status.b_AxWorkspace_1;
+o_KRCInterfaceFromRobotToPlc.b_RcAeAxWorkstate2 := l_fb_robot.o_status.b_AxWorkspace_2;
+o_KRCInterfaceFromRobotToPlc.b_RcAeAxWorkstate3 := l_fb_robot.o_status.b_AxWorkspace_3;
+o_KRCInterfaceFromRobotToPlc.b_RcAeAxWorkstate4 := l_fb_robot.o_status.b_AxWorkspace_4;
+o_KRCInterfaceFromRobotToPlc.b_RcAeAxWorkstate5 := l_fb_robot.o_status.b_AxWorkspace_5;
+o_KRCInterfaceFromRobotToPlc.b_RcAeAxWorkstate6 := l_fb_robot.o_status.b_AxWorkspace_6;
+o_KRCInterfaceFromRobotToPlc.b_RcAeAxWorkstate7 := l_fb_robot.o_status.b_AxWorkspace_7;
+o_KRCInterfaceFromRobotToPlc.b_RcAeAxWorkstate8 := l_fb_robot.o_status.b_AxWorkspace_8;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCylWorkstate1 := l_fb_robot.o_status.b_CylWorkspace_1;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCylWorkstate2 := l_fb_robot.o_status.b_CylWorkspace_2;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCylWorkstate3 := l_fb_robot.o_status.b_CylWorkspace_3;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCylWorkstate4 := l_fb_robot.o_status.b_CylWorkspace_4;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCylWorkstate5 := l_fb_robot.o_status.b_CylWorkspace_5;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCylWorkstate6 := l_fb_robot.o_status.b_CylWorkspace_6;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCylWorkstate7 := l_fb_robot.o_status.b_CylWorkspace_7;
+o_KRCInterfaceFromRobotToPlc.b_RcAeCylWorkstate8 := l_fb_robot.o_status.b_CylWorkspace_8;
+
+//RobotState Info zusammenfassen
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_AUT := l_fb_robot.o_status.b_Automatic;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_EXT := l_fb_robot.o_status.b_AutoExtern;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_EmergencyStopOk := l_fb_robot.o_status.b_NoEmergencyStop;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_AxesMastered := l_fb_robot.o_status.b_RobCal;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_InHome := l_fb_robot.o_status.b_InHome;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_HasPart := FALSE;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_OnPath := l_fb_robot.o_status.b_OnPath;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_PeriEnable := o_KRCInterfaceFromRobotToPlc.b_RcAePeriRdy;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_PrgExecute := FALSE;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_PrgNoReq := FALSE;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_StandStill := l_fb_robot.o_status.b_RobStopped;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_T1 := l_fb_robot.o_status.b_T1;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_T2 := l_fb_robot.o_status.b_T2;
+o_KRCInterfaceFromRobotToPlc.stc_RobotState.b_UserSafetyOk := l_fb_robot.o_status.b_SafetyOk;
+
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActA1 := l_fb_robot.o_status.di_Axis1;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActA2 := l_fb_robot.o_status.di_Axis2;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActA3 := l_fb_robot.o_status.di_Axis3;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActA4 := l_fb_robot.o_status.di_Axis4;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActA5 := l_fb_robot.o_status.di_Axis5;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActA6 := l_fb_robot.o_status.di_Axis6;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActA := l_fb_robot.o_status.di_PositionA;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActB := l_fb_robot.o_status.di_PositionB;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActC := l_fb_robot.o_status.di_PositionC;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActX := l_fb_robot.o_status.di_PositionX;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActY := l_fb_robot.o_status.di_PositionY;
+o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActZ := l_fb_robot.o_status.di_PositionZ;
+
+//Evtl. auch übergeben? 
+//:= l_fb_robot.o_status.di_PositionE1;
+//:= l_fb_robot.o_status.di_PositionE2;
+//:= l_fb_robot.o_status.di_PositionE3;
+//:= l_fb_robot.o_status.di_PositionE4;
+//:= l_fb_robot.o_status.di_PositionE5;
+//:= l_fb_robot.o_status.di_PositionE6;
+
+//Variablen die Momentan noch nicht benötigt werden 
+//-------------------------------------------------------------------------
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_BRAKETEST_MONTIME := l_fb_robot.o_status.iRC_AE_BRAKETEST_MONTIME;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_BRAKETEST_REQ_INT := l_fb_robot.o_status.iRC_AE_BRAKETEST_REQ_INT;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_BRAKETEST_WORK := l_fb_robot.o_status.iRC_AE_BRAKETEST_WORK;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_BRAKES_OK := l_fb_robot.o_status.iRC_AE_BRAKES_OK;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_BRAKETEST_WARN := l_fb_robot.o_status.iRC_AE_BRAKETEST_WARN;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_PR_MODE := l_fb_robot.o_status.iRC_AE_PR_MODE;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_SS_MODE := l_fb_robot.o_status.iRC_AE_SS_MODE;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_MOVE_ENA_ACK := l_fb_robot.o_status.iRC_AE_MOVE_ENA_ACK;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_SPOC_MOTION_ENABLE := l_fb_robot.o_status.iRC_AE_SPOC_MOTION_ENABLE;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_COLL_ENABLE := l_fb_robot.o_status.iRC_AE_COLL_ENABLE;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_MAINTENANCE_TO_PLC := l_fb_robot.o_status.iRC_AE_MAINTENANCE_TO_PLC;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_COLLISION := l_fb_robot.o_status.iRC_AE_COLLISION;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_COLLISION_STOP := l_fb_robot.o_status.iRC_AE_COLLISION_STOP;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_PRGRESET := l_fb_robot.o_status.iRC_AE_PRGRESET;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_STOPCYCLEDONE := l_fb_robot.o_status.iRC_AE_STOPCYCLEDONE;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_ERRMSG_RESETREQ := l_fb_robot.o_status.iRC_AE_ERRMSG_RESETREQ;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_INFMSG_WRITE := l_fb_robot.o_status.iRC_AE_INFMSG_WRITE;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_INFMSG_RESET := l_fb_robot.o_status.iRC_AE_INFMSG_RESET;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_REDUCE_OVPRO := l_fb_robot.o_status.iRC_AE_REDUCE_OVPRO;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_POS_MAITNENANCE := l_fb_robot.o_status.iRC_AE_POS_MAITNENANCE;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_APPL_RUN := l_fb_robot.o_status.iRC_AE_APPL_RUN;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_I_O_ACTCONF := l_fb_robot.o_status.iRC_AE_I_O_ACTCONF;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_IntNOTAUS := l_fb_robot.o_status.iRC_AE_IntNOTAUS;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_LAST_BUF_NOK := l_fb_robot.o_status.iRC_AE_LAST_BUF_NOK;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_PGNO_FBIT_REFL := l_fb_robot.o_status.iRC_AE_PGNO_FBIT_REFL;
+//o_KRCInterfaceFromRobotToPlc.iRC_AE_PGNO_REQ := l_fb_robot.o_status.iRC_AE_PGNO_REQ;
+//o_KRCInterfaceFromRobotToPlc.iRC_RC_RDY := l_fb_robot.o_status.iRC_AE_RDY;		
+//o_KRCInterfaceFromRobotToPlc.iRC_OvPro := l_fb_robot.o_status.iRC_by_OvPro;
+//o_KRCInterfaceFromRobotToPlc.iRC_MeasPulse1 := l_fb_robot.o_status.iRC_MeasPulse1;
+//o_KRCInterfaceFromRobotToPlc.iRC_MeasPulse2 := l_fb_robot.o_status.iRC_MeasPulse2;
+//o_KRCInterfaceFromRobotToPlc.iRC_MeasPulse3 := l_fb_robot.o_status.iRC_MeasPulse3;
+//o_KRCInterfaceFromRobotToPlc.iRC_MeasPulse4 := l_fb_robot.o_status.iRC_MeasPulse4;
+
+
+//SubmitCycleCount := l_fb_robot.o_status.iRC_SUBMIT_CYCLECOUNT;
+//ProStateR := l_fb_robot.o_status.iRC_PRO_STATE_R;
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_nearPathError" Id="{b312211e-3e8d-4b84-be04-316dbf21384d}">
+      <Implementation>
+        <ST><![CDATA[IF NOT l_fb_robot.l_b_nearPath  THEN
+	IF  __ISVALIDREF(_fb_displayErrRepA.l_ref_BlumComponent) THEN	
+		IF _fb_displayErrRepA.l_ref_BlumComponent.l_stc_ControlPar.stc_SysInfo.b_MsgConfirm THEN
+			//GML Reset auslösen, damit sich der Fehler über das FelxOp quittieren lässt.
+			_modulInternal[_i_currModuleNumbTaskA].InitialHandlingReady := FALSE;
+		END_IF
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

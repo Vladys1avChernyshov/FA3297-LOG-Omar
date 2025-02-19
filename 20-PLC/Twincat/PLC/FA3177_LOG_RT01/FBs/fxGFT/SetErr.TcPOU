@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="SetErr" Id="{734efaac-8c37-433f-917a-17bb28e59214}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK SetErr
+//Baustein zur Generierung von Fehlermeldungen die nicht im FxComponent initialisiert werden müssen/können
+VAR_INPUT
+	  i_stc_ControlPar            :stc_FxControlPar;
+	  i_b_Activate                :BOOL;					//Bedingung, die gültig sein muss, damit die Meldung aktiv wird	
+	  i_b_Disable                 :BOOL:=FALSE;			//Wenn dieser Eingang aktiv ist, wird die Meldung unterdrückt
+	  i_t_DelOn                   :TIME:=T#0S;			//Verzögerung des Einschaltsvorgangs
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	  o_b_Active                  :BOOL; 				//Meldung aktiv
+END_VAR
+VAR
+	  l_fb_SrErr                  :SR;					//Meldung speichern bis quittiert
+	  l_fb_TonSetErr              :TON;					//Einschaltverzögerung um Fehlermeldung anzuzeigen
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Auslösen einer Meldung (mit Entprellung).
+// Meldung ist nur aktiv, wenn auch eine Betriebsart angewählt ist.
+l_fb_TonSetErr(In:=(NOT i_b_Disable) AND i_b_Activate AND (i_stc_ControlPar.stc_SysInfo.b_ModeAuto OR i_stc_ControlPar.stc_SysInfo.b_ModeHand),PT:=i_t_DelOn);
+l_fb_SrErr(SET1:= l_fb_TonSetErr.Q, RESET:=i_stc_ControlPar.stc_SysInfo.b_MsgConfirm, Q1=> o_b_Active); //Fehler müssen immer quittiert werden]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

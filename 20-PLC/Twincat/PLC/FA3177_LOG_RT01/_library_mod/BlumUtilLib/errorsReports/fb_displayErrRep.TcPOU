@@ -1,0 +1,150 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_displayErrRep" Id="{304d38d4-d69c-42e6-b676-90ebb2bd76b5}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_displayErrRep
+(*
+short description	:	DisplayErrorReport Variante für FPT Anlagen.
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2024-06-06
+programmer			:	Alge Thomas
+
+(c) Blum, 2024
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes TO adaptation	:	?.?? 		on <yyyy-mm-dd> BY <name>: - ....
+*)
+VAR_INPUT
+	i_str_taskInfo					: STRING(1);						(* Taskinformation *)
+	i_b_start						: BOOL := TRUE;						(* Befehl: Fehler/Meldung eintragen *)
+	i_i_numberOfLines				: INT := 1;							(* Anzahl verwendeter Zeilen (1-4) *)
+	i_i_e_errRepType1				: INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	i_str_e_text1					: STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	i_i_e_errRepType2				: INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	i_str_e_text2					: STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	i_i_e_errRepType3				: INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	i_str_e_text3					: STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	i_i_e_errRepType4				: INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	i_str_e_text4					: STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	i_i_e_mode						: INT := pstError;					(* Fehlerart (pstError, error, report) *)
+	i_i_quitMode					: tErrorMode;						(* Fehlerquittierung (withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul) *)
+	i_i_quitFromZpointMode			: INT := noAutoQuit_noAutoStartInitHandling;
+																		(* Automatische Fehlerquittierung vom ZPoint:
+																			0: noAutoQuit_noAutoStartInitHandling
+																			1: AutoQuit_noAutoStartInitHandling
+																			2: noAutoQuit_AutoStartInitHandling
+																			3: AutoQuit_AutoStartInitHandling *)
+	i_i_priority					: INT;								(* Priorität des Fehlers (0=niedrigste Priorität) *)
+	
+END_VAR
+VAR
+	l_ref_BlumComponent				: REFERENCE TO fxBlumComponent_V1;	// Reference zu einem BlumMsgHandler
+END_VAR
+VAR_OUTPUT
+//	o_i_quitFromZpointMode	: INT;	(* Speicher für i_i_quitFromZpointMode *)
+	o_b_tryToQuit			: BOOL;	(* Quittierversuch *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF NOT __ISVALIDREF(l_ref_BlumComponent)
+THEN
+	RETURN;
+END_IF
+
+//Aufruf DisplayErr Methode im fxBlumComponent
+l_ref_BlumComponent.M_DisplayErrorReport(
+	i_i_ErrRepType1	:= i_i_e_errRepType1,
+	i_str_Text1		:= i_str_e_text1,
+	i_i_ErrRepType2	:= i_i_e_errRepType2,
+	i_str_Text2		:= i_str_e_text2,
+	i_i_ErrRepType3	:= i_i_e_errRepType3,
+	i_str_Text3		:= i_str_e_text3,
+	i_i_ErrRepType4	:= i_i_e_errRepType4,
+	i_str_Text4		:= i_str_e_text4,
+	i_e_Mode		:= i_i_e_mode,
+	i_e_QuitMode	:= i_i_quitMode
+	);
+o_b_tryToQuit := l_ref_BlumComponent.o_stc_MessageControl.b_Ack;
+
+//Eingänge löschen, damit sie bei einem nächsten Aufruf nicht mit alten Werten befüllt sind.
+i_i_e_errRepType1	:= 0;
+i_str_e_text1		:= '';
+i_i_e_errRepType2	:= 0;
+i_str_e_text2		:= '';
+i_i_e_errRepType3	:= 0;
+i_str_e_text3		:= '';
+i_i_e_errRepType4	:= 0;
+i_str_e_text4		:= '';
+i_i_e_mode			:= pstError;
+i_i_quitMode		:= quitFromModul;]]></ST>
+    </Implementation>
+    <Folder Name="_Public" Id="{08ff871c-7449-4e74-bcd5-52dc4f70de96}" />
+    <Method Name="M_buildDisplayErrorReportInsertText" Id="{57344090-4e87-4771-b38d-8eec041328fe}">
+      <Declaration><![CDATA[METHOD M_buildDisplayErrorReportInsertText : STRING(lc_i_maxString)
+VAR_INPUT
+	i_str_wc1:STRING(lc_i_maxString); //Wildcard 1-8
+	i_str_wc2:STRING(lc_i_maxString); //Wildcard 1-8
+	i_str_wc3:STRING(lc_i_maxString); //Wildcard 1-8
+	i_str_wc4:STRING(lc_i_maxString); //Wildcard 1-8
+	i_str_wc5:STRING(lc_i_maxString); //Wildcard 1-8
+	i_str_wc6:STRING(lc_i_maxString); //Wildcard 1-8
+	i_str_wc7:STRING(lc_i_maxString); //Wildcard 1-8
+	i_str_wc8:STRING(lc_i_maxString); //Wildcard 1-8
+END_VAR
+VAR CONSTANT	
+	lc_i_maxString							:INT:=INT#255;
+	lc_str_wildcardSeparator			:STRING[1] := ':';
+	lc_i_maxNrOfWildcards				:INT:=INT#8;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_buildDisplayErrorReportInsertText := i_str_wc1;
+IF i_str_wc2 <> '' OR i_str_wc3 <> '' OR i_str_wc4 <> '' OR i_str_wc5 <> '' OR i_str_wc6 <> '' OR i_str_wc7 <> '' OR i_str_wc8 <> '' THEN
+	M_buildDisplayErrorReportInsertText := concat(M_buildDisplayErrorReportInsertText,CONCAT(lc_str_wildcardSeparator, i_str_wc2));	
+END_IF
+IF i_str_wc3 <> '' OR i_str_wc4 <> '' OR i_str_wc5 <> '' OR i_str_wc6 <> '' OR i_str_wc7 <> '' OR i_str_wc8 <> '' THEN
+	M_buildDisplayErrorReportInsertText := concat(M_buildDisplayErrorReportInsertText,CONCAT(lc_str_wildcardSeparator, i_str_wc3));	
+END_IF
+IF i_str_wc4 <> '' OR i_str_wc5 <> '' OR i_str_wc6 <> '' OR i_str_wc7 <> '' OR i_str_wc8 <> '' THEN
+	M_buildDisplayErrorReportInsertText := concat(M_buildDisplayErrorReportInsertText,CONCAT(lc_str_wildcardSeparator, i_str_wc4));	
+END_IF
+IF i_str_wc5 <> '' OR i_str_wc6 <> '' OR i_str_wc7 <> '' OR i_str_wc8 <> '' THEN
+	M_buildDisplayErrorReportInsertText := concat(M_buildDisplayErrorReportInsertText,CONCAT(lc_str_wildcardSeparator, i_str_wc5));	
+END_IF
+IF i_str_wc6 <> '' OR i_str_wc7 <> '' OR i_str_wc8 <> '' THEN
+	M_buildDisplayErrorReportInsertText := concat(M_buildDisplayErrorReportInsertText,CONCAT(lc_str_wildcardSeparator, i_str_wc6));	
+END_IF
+IF i_str_wc7 <> '' OR i_str_wc8 <> '' THEN
+	M_buildDisplayErrorReportInsertText := concat(M_buildDisplayErrorReportInsertText,CONCAT(lc_str_wildcardSeparator, i_str_wc7));	
+END_IF
+IF i_str_wc8 <> '' THEN
+	M_buildDisplayErrorReportInsertText := concat(M_buildDisplayErrorReportInsertText,CONCAT(lc_str_wildcardSeparator, i_str_wc8));	
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetReference" Id="{8442b64d-d3f2-492f-9ddc-eb327050a0c7}" FolderPath="_Public\">
+      <Declaration><![CDATA[METHOD PUBLIC M_SetReference : BOOL
+VAR_INPUT
+	i_ref_BlumComponent	: REFERENCE TO fxBlumComponent_V1; // Reference zu einer BlumComponent
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Auf valide Referenz prüfen
+IF NOT __ISVALIDREF(i_ref_BlumComponent)
+THEN
+	RETURN;
+END_IF
+
+// Reference zuweisen
+l_ref_BlumComponent REF= i_ref_BlumComponent;
+
+// return TRUE
+M_SetReference	:= TRUE;]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

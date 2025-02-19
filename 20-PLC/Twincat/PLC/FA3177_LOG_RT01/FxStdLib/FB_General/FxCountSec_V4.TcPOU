@@ -1,0 +1,93 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCountSec_V4" Id="{c8528d3e-c134-4580-988d-88d889fcac22}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+==========================================================
+Hilfsfunktion zum Zählen von längeren Zeitbereichen.
+==========================================================
+Genauigkeit des Wertes: 1s
+
+:V4_HG_170726:
+	- Konvertierung von Multiprog-Library
+	- Eliminierung VAR-EXTERN
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCountSec_V4
+VAR_IN_OUT
+	   io_di_Count                 :DINT;				// Zeitdauer [s] 
+END_VAR
+VAR_INPUT
+	   i_b_Set                     :BOOL;				// Starten des Zählvorgangs
+	   i_b_Reset                   :BOOL;				// Zurücksetzen des Zählwerts
+	   i_stc_TimeInfo              :stc_FxPlcTimeInfo;		// Zeitinfo-Struktur (wird zentral aufbereitet)
+END_VAR
+VAR
+	   l_di_TickCountStart         :DINT;
+	   l_di_TickCountStop          :DINT;
+	   l_b_Active                  :BOOL;
+	   l_fb_FxPulse                :FxPulse_V2;
+	   l_fb_RTrig500Msec           :R_TRIG;
+	   l_fb_RTrigActive            :R_TRIG;
+	   l_fb_FTrigActive            :F_TRIG;
+	   l_di_QStart                 :DINT;
+	   l_di_Diff                   :DINT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF i_b_Reset THEN
+	io_di_Count:=DINT#0;
+	l_di_TickCountStart := DINT#0;
+	l_di_TickCountStop := DINT#0;
+	l_di_QStart := DINT#0;
+END_IF;
+
+l_b_Active := i_b_Set AND (NOT i_b_Reset);
+l_fb_RTrigActive(CLK:=l_b_Active);
+l_fb_FTrigActive(CLK:=l_b_Active);
+
+(* Bedingung wird True, Startzeitpunkt speichern *)
+IF l_fb_RTrigActive.Q THEN
+	//COMMENT_HG 170726: Eliminierung VAR-EXTERN	
+	//m_nTickCountStart := gvSYS.g_di_PlcSysTickCnt;
+	//m_nTickCountStop := gvSYS.g_di_PlcSysTickCnt;
+	l_di_TickCountStart := i_stc_TimeInfo.di_TickCount;
+	l_di_TickCountStop := i_stc_TimeInfo.di_TickCount;
+	l_di_QStart := io_di_Count;
+END_IF;
+
+(* Stop hochzählen, solange die Bedingung erfüllt ist *)
+IF l_b_Active THEN
+	//COMMENT_HG 170726: Eliminierung VAR-EXTERN	
+	//m_nTickCountStop := gvSYS.g_di_PlcSysTickCnt;
+	l_di_TickCountStop := i_stc_TimeInfo.di_TickCount;
+END_IF;
+
+(* Update der Ausgangsvariablen (alle 1 s); auch beim Zustandswechsel *)
+l_fb_FxPulse(i_t_Time:=T#500MS);
+l_fb_RTrig500Msec(CLK:=l_fb_FxPulse.o_b_Out);
+IF l_fb_RTrig500Msec.Q OR l_fb_FTrigActive.Q THEN
+
+	(*Startbedingung, daß beim Neustart der Wert nicht zurückgesetzt wird *)
+	IF l_di_QStart = DINT#0 THEN
+		l_di_QStart := io_di_Count;
+	END_IF;
+
+	//COMMENT_HG 170726: Eliminierung VAR-EXTERN	
+	//m_Diff := (l_di_TickCountStop - l_di_TickCountStart) / INT_TO_DINT(gvSYS.g_i_PlcTicksPerSec);
+	IF i_stc_TimeInfo.i_TicksPerSec > 0 THEN
+		l_di_Diff := (l_di_TickCountStop - l_di_TickCountStart) / INT_TO_DINT(i_stc_TimeInfo.i_TicksPerSec);
+	ELSE
+		l_di_Diff := -1; //ungültiger Wert -> Berechnung nicht durchführbar
+	END_IF
+	io_di_Count:= l_di_QStart  + l_di_Diff;
+END_IF;
+]]></ST>
+    </Implementation>
+    <LineIds Name="FxCountSec_V4">
+      <LineId Id="3" Count="46" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

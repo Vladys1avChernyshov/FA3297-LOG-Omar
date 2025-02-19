@@ -1,0 +1,568 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompMsg_V2_mod" Id="{e2d05a60-c8ff-4428-9a9d-dd3c644c1990}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'} 
+(*
+==========================================================
+Basisklasse für Baugruppen-Meldungen
+==========================================================
+Nicht zur direkten Verwendung (->abgeleitete Variante verwenden). 
+
+:V2.4_HG_210413:
+	- Erweiterung Baustein um interne Zähler zum Diagnostizieren der Meldungshäufigkeit und -dauer.
+	- Der Zugriff erfolgt über Property-Aufrufe, um die Standard-Ansicht des Bausteins nicht zu überfrachten.
+
+:V2.3_HG_190504:
+	- Fehlerbehebung "Fehler beim Init, wenn Instanzname zu lang". ACHTUNG: die maximale Instanzpfadlänge ist auf 255 Zeichen 
+		begrenzt! Beim Überschreiten dieses Werts kommt es wieder zum Initialisierungsfehler. Allerdings sollte dies in der 
+		Praxis nicht vorkommen, da Variablennamen generell nicht unnötig lang sein sollen.
+
+:V2.2_HG_190228:
+	- Erweiterung um Instanzpfad-Eigenschaft (Wegfall strOPCPrefix beim Init, Eigenschaft "P_OPCName")
+	- Erweiterung Sichtbarkeit "Q" via OPC, dadurch kann Weiterleitungsvariable im Component-Baustein entfallen
+	- Erweiterung auf automatische Initialisierung (Wegfall M_InitAddMsg)
+
+:V2.1_HG_190223:
+	- Überwachung, ob die Meldung initialisiert wurde - ansonsten blinken lassen
+
+:V2_HG_190219:
+	- Überarbeitung Reset-Signalisierung beim Auftreten eines Fehlers, Eliminierung Zugriffsnotwendigkeit auf abgeleitete Klassen
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompMsg_V2_mod IMPLEMENTS __SYSTEM.IQueryInterface
+VAR_INPUT
+	   i_b_Activate                  :BOOL:=FALSE;			//Bedingung, die gültig sein muss, damit die Meldung aktiv wird	
+	   i_b_Disable                   :BOOL:=FALSE;		//Wenn dieser Eingang aktiv ist, wird die Meldung unterdrückt
+	   i_t_DelOn                     :TIME:=T#0S;			//Verzögerung des Einschaltsvorgangs
+	   i_t_DelOff                    :TIME:=T#0S;		//Nachlaufzeit (verzögerte Abschaltung)
+		
+	   i_i_MsgNo                     :INT;
+	   i_QuitMode                    :tErrorMode;
+	   i_str_Wildcard1               :STRING;
+	   i_str_Wildcard2               :STRING;
+	   i_str_Wildcard3               :STRING;
+	   i_str_Wildcard4               :STRING;
+	   i_str_Wildcard5               :STRING;
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_Active                    :BOOL; 					//Meldung aktiv
+END_VAR
+VAR 
+    {attribute 'instance-path'} 
+    {attribute 'noinit'} 
+      l_str_Path                    :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+	
+	   l_stc_ControlPar              :stc_FxControlPar;
+	   l_stc_Type                    :e_FxCompMsgType:=e_FxCompMsgType.e_Invalid;
+	   l_b_Active                    :BOOL;
+	   l_str_OpcName                 :STRING;
+	   l_fb_TonActive                :TON;
+	   l_fb_TofActive                :TOF;
+	   l_fb_TonNoInit                :TON;
+	   l_fb_PulseNoInit              :FxPulse_V2;
+	   l_b_QNoInit                   :BOOL;
+	   l_b_InitDone                  :BOOL;			//Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
+	   l_b_RegisterInstanceOk        :BOOL;	//Hilfsvariable zur Analyse, ob Instanz korrekt registriert wurde
+	   l_fb_RTrigSwOn                :R_TRIG;
+	   l_fb_CountSecOn               :FxCountSec_V4;	
+	
+      l_b_Confirmed                 :BOOL;		//Meldung wurde quittiert
+	   l_b_DisplayErrorReportMessage :BOOL;
+END_VAR
+
+//Diagnose-Variablen
+VAR 
+	   l_di_MsgCountSinceReset       :DINT;	// Anzahl, wie oft die Meldung seit dem letzten Automatik-Reset aufgetreten ist
+	   l_di_MsgCountSinceRestart     :DINT; 	// Anzahl, wie oft die Meldung seit dem letzten SPS-Neustart aufgetreten ist
+	   l_di_DurOnH                   :DINT;					// Statistikinfo: Einschaltdauer [h]
+END_VAR
+
+VAR //Display Error Report
+	   l_b_Start                     :BOOL := TRUE;					(* Befehl: Fehler/Meldung eintragen *)
+	   l_i_NumberOfLines             :INT := 1;						(* Anzahl verwendeter Zeilen (1-4) *)
+	   l_i_ErrRepType1               :INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	   l_str_Text1                   :STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_a_str_Wc                    :ARRAY[1..8]OF STRING;		(* Wildcards in einzelne Felder für  FlexOP auftrennen. *)
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	   l_i_ErrRepType2               :INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	   l_str_Text2                   :STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	   l_i_ErrRepType3               :INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	   l_str_Text3                   :STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	   l_i_ErrRepType4               :INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	   l_str_Text4                   :STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	   l_i_Mode                      :INT := pstError;				(* Fehlerart (pstError, error, report) *)
+	   l_QuitMode                    :tErrorMode;	(* Fehlerquittierung (withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul) *)
+	   l_i_QuitFromZpointMode        :INT := noAutoQuit_noAutoStartInitHandling;
+																		(* Automatische Fehlerquittierung vom ZPoint:
+																			0: noAutoQuit_noAutoStartInitHandling
+																			1: AutoQuit_noAutoStartInitHandling
+																			2: noAutoQuit_AutoStartInitHandling
+																			 l_3                                                                                 :AutoQuit_AutoStartInitHandling *)
+	   l_i_Priority                  :INT;								(* Priorität des Fehlers (0=niedrigste Priorität) *)
+	
+
+END_VAR
+VAR PERSISTENT
+	   lp_di_MsgCountTotal           :DINT;			// Anzahl, wie oft die Meldung insgesamt aufgetreten ist
+	   lp_di_DurOnSec                :DINT;				// Statistikinfo: Einschaltdauer [s]
+END_VAR
+
+
+VAR CONSTANT
+	   lc_str_WildcardSeparator      :STRING(1):=':';
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+]]></ST>
+    </Implementation>
+    <Method Name="M_deleteDisplayErrReport" Id="{2e168783-5adf-4a95-a509-04139a822371}">
+      <Declaration><![CDATA[METHOD M_deleteDisplayErrReport : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+//Fehler kommt von Blum`s displayErrRep
+IF l_b_DisplayErrorReportMessage THEN
+	//Quittierlogik BLUM Meldungen (DisplayErrorReport)
+	IF l_QuitMode = quitFromModul OR l_QuitMode = quitFromZPoint OR l_QuitMode = quitFromZPointOrModul THEN
+		//Erst Quittieren wenn die Meldung (i_b_In) nicht mehr ansteht
+		IF l_stc_ControlPar.stc_SysInfo.b_MsgConfirm THEN
+			i_b_Activate 								:= FALSE;
+			l_b_DisplayErrorReportMessage 	:= FALSE;
+			l_b_Start						:= FALSE;
+			l_i_NumberOfLines				:= 1;
+			l_i_ErrRepType1				:= 0;
+			l_str_Text1 					:= '';
+			l_i_ErrRepType2				:= 0;
+			l_str_Text2 					:= '';
+			l_i_ErrRepType3				:= 0;
+			l_str_Text3 					:= '';
+			l_i_ErrRepType4				:= 0;
+			l_str_Text4 					:= '';
+			l_i_Priority 					:= 0;
+		END_IF
+	ELSE
+		//Beim nicht mehr aufrufen löschen
+		i_b_Activate 								:= FALSE;
+		l_b_DisplayErrorReportMessage 	:= FALSE;
+		l_b_Start						:= FALSE;
+		l_i_NumberOfLines				:= 1;
+    	l_i_ErrRepType1				:= 0;
+    	l_str_Text1 					:= '';
+    	l_i_ErrRepType2				:= 0;
+    	l_str_Text2 					:= '';
+    	l_i_ErrRepType3				:= 0;
+    	l_str_Text3 					:= '';
+    	l_i_ErrRepType4				:= 0;
+    	l_str_Text4 					:= '';
+    	l_i_Priority 					:= 0;
+	END_IF	
+END_IF
+
+//IF l_b_DisplayErrorReportMessage THEN 
+//	i_b_In 								:= FALSE;
+//	l_b_DisplayErrorReportMessage 	:= FALSE;
+//	l_b_Start						:= FALSE;
+//	l_i_NumberOfLines				:= 1;
+//    l_i_ErrRepType1				:= 0;
+//    l_str_Text1 					:= '';
+//    l_i_ErrRepType2				:= 0;
+//    l_str_Text2 					:= '';
+//    l_i_ErrRepType3				:= 0;
+//    l_str_Text3 					:= '';
+//    l_i_ErrRepType4				:= 0;
+//    l_str_Text4 					:= '';
+//    l_i_Priority 					:= 0;
+//END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_displayErrReport" Id="{f23e5e1b-8e36-4951-a4e3-69df69c5fe14}">
+      <Declaration><![CDATA[METHOD PUBLIC M_displayErrReport : BOOL
+VAR_INPUT
+	  i_b_Start:BOOL := TRUE;					(* Befehl: Fehler/Meldung eintragen *)
+	  i_i_NumberOfLines:INT := 1;						(* Anzahl verwendeter Zeilen (1-4) *)
+	 i_i_ErrRepType1               :INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	 i_str_Text1                   :STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	 i_i_ErrRepType2               :INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	 i_str_Text2                   :STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	 i_i_ErrRepType3               :INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	 i_str_Text3                   :STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	 i_i_ErrRepType4               :INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	 i_str_Text4                   :STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	 i_i_Mode                      :INT := pstError;				(* Fehlerart (pstError, error, report) *)
+	 i_QuitMode                    :tErrorMode;		(* Fehlerquittierung (withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul) *)
+	  i_i_QuitFromZpointMode:INT := noAutoQuit_noAutoStartInitHandling;
+																		(* Automatische Fehlerquittierung vom ZPoint:
+																			0: noAutoQuit_noAutoStartInitHandling
+																			1: AutoQuit_noAutoStartInitHandling
+																			2: noAutoQuit_AutoStartInitHandling
+																			3: AutoQuit_AutoStartInitHandling *)
+	  i_i_Priority:INT;								(* Priorität des Fehlers (0=niedrigste Priorität) *)
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Übergabe Display gvPDM_PAL1.g_b_Err Report zut FPT Welt
+IF i_b_Start THEN
+	l_b_Start						:= i_b_Start;				
+	l_i_NumberOfLines				:= i_i_NumberOfLines;		
+	l_i_ErrRepType1				:= i_i_ErrRepType1;		
+	l_str_Text1 					:= i_str_Text1;		
+	l_a_str_Wc							:= splitInsertText(i_str_Text1);										
+	l_i_ErrRepType2				:= i_i_ErrRepType2;		
+	l_str_Text2 					:= i_str_Text2;										
+	l_i_ErrRepType3				:= i_i_ErrRepType3;		
+	l_str_Text3 					:= i_str_Text3;											
+	l_i_ErrRepType4				:= i_i_ErrRepType4;	
+	l_str_Text4 					:= i_str_Text4;												
+	l_i_Mode						:= i_i_Mode;				
+	l_QuitMode 					:= i_QuitMode;			
+	l_i_QuitFromZpointMode 			:= i_i_QuitFromZpointMode;																	
+	l_i_Priority 					:= i_i_Priority;		
+	l_b_DisplayErrorReportMessage 	:= TRUE;	
+	i_b_Activate								:= TRUE;	
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Execute" Id="{076957f3-d811-4072-bcab-6157b05c67e0}">
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Aufruf von FPT Meldung mit nur 1 Line
+IF i_b_Activate AND NOT l_b_DisplayErrorReportMessage THEN
+	l_i_ErrRepType1 		:= i_i_MsgNo;
+	l_i_NumberOfLines 		:= 1;
+	l_QuitMode 			:= i_QuitMode; // Meldung von FPT Quit Mode Prüfen bei gvPDM_PAL1.g_b_Err 
+	l_i_Priority			:= 0;
+	l_str_Text1 			:=i_str_Wildcard1;
+	l_str_Text1 			:=CONCAT(l_str_Text1,lc_str_WildcardSeparator);
+	l_str_Text1 			:=CONCAT(l_str_Text1,i_str_Wildcard2);
+	l_str_Text1 			:=CONCAT(l_str_Text1,lc_str_WildcardSeparator);
+	l_str_Text1 			:=CONCAT(l_str_Text1,i_str_Wildcard3);
+	l_str_Text1 			:=CONCAT(l_str_Text1,lc_str_WildcardSeparator);
+	l_str_Text1 			:=CONCAT(l_str_Text1,i_str_Wildcard4);
+	l_str_Text1 			:=CONCAT(l_str_Text1,lc_str_WildcardSeparator);
+	l_str_Text1 			:=CONCAT(l_str_Text1,i_str_Wildcard5);
+	l_a_str_Wc[1]				:= i_str_Wildcard1;
+	l_a_str_Wc[2]				:= i_str_Wildcard2;
+	l_a_str_Wc[3]				:= i_str_Wildcard3;
+	l_a_str_Wc[4]				:= i_str_Wildcard4;
+	l_a_str_Wc[5]				:= i_str_Wildcard5;
+	l_a_str_Wc[6]				:= '';
+	l_a_str_Wc[7]				:= '';
+	l_a_str_Wc[8]				:= '';
+	l_i_ErrRepType2 		:= 0;
+	l_str_Text2			:= '';
+	l_i_ErrRepType3 		:= 0;
+	l_str_Text3			:= '';
+	l_i_ErrRepType4 		:= 0;
+	l_str_Text4			:= '';
+END_IF
+
+
+// Auslösen einer Meldung (mit ein-/ausschalt-Entprellung).
+// Meldung ist nur aktiv, wenn auch eine Betriebsart angewählt ist.
+l_fb_TonActive(In:=(NOT i_b_Disable) AND i_b_Activate AND (l_stc_ControlPar.stc_SysInfo.b_ModeAuto OR l_stc_ControlPar.stc_SysInfo.b_ModeHand),PT:=i_t_DelOn, Q=>, ET=>);
+l_fb_TofActive(In:=l_fb_TonActive.Q,PT:=i_t_DelOff, Q=>l_b_Active, ET=>);
+
+//Überwachung auf korrekte Initialisierung - falls nicht, Meldung blinken lassen
+l_fb_TonNoInit(In:=NOT l_b_InitDone,PT:=T#2S, Q=>, ET=>);
+l_fb_PulseNoInit(i_t_Time:=T#1S, o_b_Out=>);
+l_b_QNoInit := l_fb_TonNoInit.Q AND l_fb_PulseNoInit.o_b_Out;
+
+
+//Interne Diagnose-Zähler
+l_fb_RTrigSwOn(CLK:=l_b_Active, Q=> );
+IF l_fb_RTrigSwOn.Q THEN 
+	lp_di_MsgCountTotal := lp_di_MsgCountTotal +1;
+	l_di_MsgCountSinceRestart := l_di_MsgCountSinceRestart +1;
+	l_di_MsgCountSinceReset := l_di_MsgCountSinceReset +1;
+END_IF
+IF l_stc_ControlPar.stc_CmdAuto.b_Reset THEN
+	l_di_MsgCountSinceReset := 0;
+END_IF
+//Zähler Einschaltdauer
+l_fb_CountSecOn(io_di_Count:=lp_di_DurOnSec, i_b_Set:=l_b_Active AND (l_stc_ControlPar.stc_SysInfo.b_ModeAuto OR l_stc_ControlPar.stc_SysInfo.b_ModeHand),i_stc_TimeInfo:=l_stc_ControlPar.stc_TimeInfo);
+l_di_DurOnH:=lp_di_DurOnSec/DINT#3600;
+
+
+////Fehler kommt von Blum`s displayErrRep
+//IF l_b_DisplayErrorReportMessage THEN
+//	//Quittierlogik BLUM Meldungen (DisplayErrorReport)
+//	IF l_QuitMode = quitFromModul OR l_QuitMode = quitFromZPoint OR l_QuitMode = quitFromZPointOrModul THEN
+//		IF l_R_TRIG_SwOn.Q THEN
+//			o_b_Q := TRUE;
+//		END_IF
+//		//Erst Quittieren wenn die Meldung (i_b_In) nicht mehr ansteht
+//		IF l_ControlPar.SysInfo.MsgConfirm AND NOT l_TON_0.Q THEN
+//			o_b_Q := FALSE;
+//		END_IF
+//	ELSE
+//		o_b_Q := l_b_Q;
+//	END_IF	
+//END_IF
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{b143352f-1a32-4925-b071-01811f934232}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_b_InitDone:=TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InitInstance" Id="{52a9ba8a-ad05-41d5-b825-b52534fb044a}">
+      <Declaration><![CDATA[{attribute 'call_after_global_init_slot' := '40100'}
+{attribute 'call_after_online_change_slot' := '40100'}
+METHOD PRIVATE M_InitInstance : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Hinzufügen einer Funktionsbausteinreferenz i_b_In das globale Instanzarray, damit diese nachträglich automatisch der FxComponent zugeordnet werden kann.
+l_b_RegisterInstanceOk:=FxGetInstanceManager().M_RegisterCompMsg(THIS, l_str_Path);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_ControlPar" Id="{ed1d91e8-c9b4-478b-b282-99c3b3e004c1}">
+      <Declaration><![CDATA[PROPERTY P_ControlPar : stc_FxControlPar]]></Declaration>
+      <Set Name="Set" Id="{83eaa746-2032-4c70-ace1-4533528867d8}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[l_stc_ControlPar := P_ControlPar;]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Property Name="P_HasErr" Id="{78847db4-30d9-4023-a9a9-cb4f035d1910}">
+      <Declaration><![CDATA[PROPERTY P_HasErr : BOOL]]></Declaration>
+      <Get Name="Get" Id="{911cd9f5-8563-4605-b569-8bb24b91c67d}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: FALSE, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_HasErr:=FALSE;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_HasInf" Id="{21f8f4cc-dbb8-4820-9d36-989cef454671}">
+      <Declaration><![CDATA[PROPERTY P_HasInf : BOOL]]></Declaration>
+      <Get Name="Get" Id="{74b105fc-1b21-43f1-aeb8-8598a2e88242}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: FALSE, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_HasInf:=FALSE;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_HasWrn" Id="{c4db1f3a-dee6-4134-a71d-202ff2107406}">
+      <Declaration><![CDATA[PROPERTY P_HasWrn : BOOL]]></Declaration>
+      <Get Name="Get" Id="{bc26947b-8470-4c86-9cc2-3d04113f7322}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: FALSE, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_HasWrn:=FALSE;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgCountSinceReset" Id="{f0dbbea8-ec73-43b1-b852-606ace0e7bf2}">
+      <Declaration><![CDATA[PROPERTY P_MsgCountSinceReset : DINT]]></Declaration>
+      <Get Name="Get" Id="{1ce9cda9-977c-4676-a4ef-f554c0ee4222}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgCountSinceReset := l_di_MsgCountSinceReset;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgCountSinceRestart" Id="{c9db8e7e-ffbc-4938-8379-0d0f1fab6fa3}">
+      <Declaration><![CDATA[PROPERTY P_MsgCountSinceRestart : DINT]]></Declaration>
+      <Get Name="Get" Id="{acb912af-93c4-4d5c-b781-b6157bb4c913}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgCountSinceRestart := l_di_MsgCountSinceRestart;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgCountTotal" Id="{765f88dd-49c8-41d1-8538-b4d403fad411}">
+      <Declaration><![CDATA[PROPERTY P_MsgCountTotal : DINT]]></Declaration>
+      <Get Name="Get" Id="{b5d89d32-1136-49ef-a6e4-e75a536092aa}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgCountTotal := lp_di_MsgCountTotal;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgDurationTotal" Id="{d01bd3c7-1f20-4e79-b437-346acea67d22}">
+      <Declaration><![CDATA[PROPERTY P_MsgDurationTotal : DINT]]></Declaration>
+      <Get Name="Get" Id="{b060371c-2730-404c-a524-5e2ddc5f3249}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgDurationTotal := lp_di_DurOnSec;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_ResetReq" Id="{ac425810-b039-4752-a6f2-531006e17333}">
+      <Declaration><![CDATA[PROPERTY P_ResetReq : BOOL]]></Declaration>
+      <Get Name="Get" Id="{432ca761-1c89-4637-a007-c57b33620e56}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: FALSE, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_ResetReq:=FALSE;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_SignalState" Id="{d64bae4e-5318-4b1e-a3ee-67d2ef210d9e}">
+      <Declaration><![CDATA[PROPERTY P_SignalState : e_FxCompMsgSignalMode]]></Declaration>
+      <Get Name="Get" Id="{977243cb-ccf2-43de-80c4-b1348f06c5d5}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: none, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_SignalState:=e_FxCompMsgSignalMode.e_None;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_Type" Id="{f08c1226-cb3e-488c-ba67-e389e0fc7ec2}">
+      <Declaration><![CDATA[PROPERTY P_Type : e_FxCompMsgType]]></Declaration>
+      <Get Name="Get" Id="{a0a2d6a3-7232-4dd0-a9aa-92f16bd39637}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Type := l_stc_Type;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Method Name="splitInsertText" Id="{7f0d0e3b-ecdf-4b41-9d76-55364963205c}">
+      <Declaration><![CDATA[ METHOD PRIVATE splitInsertText : ARRAY [1..8]OF STRING
+VAR_INPUT
+	  i_str_Src                     :STRING(255);
+END_VAR
+VAR
+	 
+      l_str_Separator               :STRING(1) := ':';
+      l_a_str_Split                 :ARRAY[1..8] OF STRING(255);
+      l_b_ResultSplit               :BOOL;
+      l_i_I                         :INT;
+END_VAR
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+l_a_str_Split[1] := i_str_Src;
+
+FOR l_i_I:=1 TO 8-1 DO
+	l_b_ResultSplit := FindAndSplit( pSeparator     := ADR(l_str_Separator),  pSrcString := ADR(l_a_str_Split[l_i_I]), 
+								  pLeftString    := ADR(l_a_str_Split[l_i_I]),   nLeftSize  := SIZEOF(l_a_str_Split[l_i_I]), 
+								  pRightString   := ADR(l_a_str_Split[l_i_I+1]), nRightSize := SIZEOF(l_a_str_Split[l_i_I+1]),
+								  bSearchFromRight := FALSE );
+	splitInsertText[l_i_I]:=l_a_str_Split[l_i_I];							  
+	IF NOT l_b_ResultSplit THEN
+		EXIT;
+	END_IF
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxCompMsg_V2_mod">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.M_deleteDisplayErrReport">
+      <LineId Id="3" Count="52" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.M_displayErrReport">
+      <LineId Id="3" Count="18" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.M_Execute">
+      <LineId Id="3" Count="73" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.M_Init">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.M_InitInstance">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_ControlPar.Set">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_HasErr.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_HasInf.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_HasWrn.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_MsgCountSinceReset.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_MsgCountSinceRestart.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_MsgCountTotal.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_MsgDurationTotal.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_ResetReq.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_SignalState.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.P_Type.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2_mod.splitInsertText">
+      <LineId Id="3" Count="12" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

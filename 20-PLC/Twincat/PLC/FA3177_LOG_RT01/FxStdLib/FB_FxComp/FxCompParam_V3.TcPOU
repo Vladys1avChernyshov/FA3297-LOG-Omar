@@ -1,0 +1,127 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompParam_V3" Id="{8e5e2834-af27-49e7-9c0d-ba8d79c3865b}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'} 
+(*
+FxStdLib
+==========================================================
+Basisklasse für Baugruppen-Parameter
+==========================================================
+Nicht zur direkten Verwendung (->abgeleitete Variante verwenden). 
+
+:V3_HG_210410:
+	- Neue Ausgangsvariable "TrgChanged", damit einfach von außen auf eine Parameteränderung reagiert werden kann.
+
+:V2.3_HG_190504:
+	- Fehlerbehebung "Fehler beim Init, wenn Instanzname zu lang". ACHTUNG: die maximale Instanzpfadlänge ist auf 255 Zeichen 
+		begrenzt! Beim Überschreiten dieses Werts kommt es wieder zum Initialisierungsfehler. Allerdings sollte dies in der 
+		Praxis nicht vorkommen, da Variablennamen generell nicht unnötig lang sein sollen.
+
+:V2.2_HG_190228:
+	- Erweiterung um Instanzpfad-Eigenschaft (Wegfall strOPCPrefix beim Init)
+	- Erweiterung auf automatische Initialisierung (Wegfall M_InitAddParam)
+
+:V2.1_HG_190223:
+	- Anzeigen des Initialisierungszustandes im Diagnosestring 
+
+:V2_HG_190219:
+	- Erweiterung um die Möglichkeit, bei einer Änderung eine Resetanforderung ausgelöst wird
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompParam_V3
+VAR_INPUT
+	   i_stc_Unit              :e_FxCompParamType:=e_FxCompParamType.e_Invalid;
+	   i_b_ResetOnChange       :BOOL:=FALSE; 									//Wenn TRUE, wird mit der Änderung des Parameters kurzzeitig eine Reset-Anforderung ausgelöst
+END_VAR
+VAR_OUTPUT
+	   o_str_Diag              :STRING;
+	   o_b_TrgResetReq         :BOOL; 											//Puls "Resetanforderung aktiv" (wird übergeordnet zyklisch ausgewertet
+	   o_b_TrgChanged          :BOOL; 											//Puls "Parameter hat sich geändert"
+END_VAR
+VAR 
+    {attribute 'instance-path'} 
+    {attribute 'noinit'} 
+       l_str_Path              :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+	   l_str_OpcName           :STRING;
+	   l_b_UnitValid           :BOOL;
+	   l_fb_TpValChanged       :TP;
+	   l_fb_TpResetReq         :TP;
+	   l_b_InitDone            :BOOL;			//Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
+	   l_b_RegisterInstanceOk  :BOOL;			//Hilfsvariable zur Analyse, ob Instanz korrekt registriert wurde
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Method Name="M_Execute" Id="{f2327628-00e1-4281-bcbf-dda510d6ab69}">
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//ggf. Ausgabe von Diagnoseinformationen
+o_str_Diag:='';
+IF l_b_InitDone THEN
+	IF NOT l_b_UnitValid THEN
+		o_str_Diag:='Invalid Unit:';
+		o_str_Diag:=CONCAT(o_str_Diag,INT_TO_STRING(i_stc_Unit));
+	END_IF
+ELSE
+	o_str_Diag:='!!NoInit!!'; //Komponente (noch) nicht initialisiert
+END_IF
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{3855f882-197a-431c-85c3-a5bf7af8caac}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_b_InitDone:=TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InitInstance" Id="{09110536-e0b4-4fb8-ad1d-1ac4cdda151b}">
+      <Declaration><![CDATA[{attribute 'call_after_global_init_slot' := '40100'}
+{attribute 'call_after_online_change_slot' := '40100'}
+METHOD PRIVATE M_InitInstance : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Hinzufügen einer Funktionsbausteinreferenz in das globale Instanzarray, damit diese nachträglich automatisch der FxComponent zugeordnet werden kann.
+l_b_RegisterInstanceOk:=FxGetInstanceManager().M_RegisterCompParam(THIS, l_str_Path);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_Unit" Id="{92c90780-9c01-4ebe-ad88-295ae8bdd6dc}">
+      <Declaration><![CDATA[PROPERTY P_Unit : e_FxCompParamType]]></Declaration>
+      <Get Name="Get" Id="{42faa2c3-4ad7-4943-a076-6520438a30d9}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Unit:=i_stc_Unit;
+]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxCompParam_V3">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompParam_V3.M_Execute">
+      <LineId Id="3" Count="11" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompParam_V3.M_Init">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompParam_V3.M_InitInstance">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompParam_V3.P_Unit.Get">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

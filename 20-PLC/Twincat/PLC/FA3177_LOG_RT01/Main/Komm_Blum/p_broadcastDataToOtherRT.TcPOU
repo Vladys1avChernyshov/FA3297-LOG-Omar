@@ -1,0 +1,130 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_broadcastDataToOtherRT" Id="{fc80cfba-eb46-4779-9e03-350f68e046f0}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_broadcastDataToOtherRT
+(*
+short description	:	Datenaustausch zwischen PLC via "ADSSETVAR"
+versionNo.			:	3.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-04-18
+programmer			:	Gappmaier Michael
+TwinCAT support	:  TC3
+
+(c) BLUM, 2011
+
+changes to version 		: 1.00 	on <2018-06-27> by <gap>: - Version für TC3
+changes to version		: 1.00 	on <2015-03-07> by <gap>: 	- Verwendung von "fb_adsWriteDataForVariableName" 
+changes to version		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+
+Benötigte Bausteine:
+	fb_dataTransferTo
+		fb_adsWriteDataForVariableName
+		fb_adsWriteDataForHandle
+		fb_adsReleaseHandle
+		fb_adsGetHandleForVariableName
+
+
+Hinweis:	Die Struktur(Variable) welche übertragen wird muss bei Quell und Ziel und hier im Backup gleich groß sein
+*)
+
+VAR
+		 l_a_BroadcastDataTo                                         :ARRAY [1..lc_i_Transmissions] OF t_broadcastDataTo;					(* Konfiguration Übertragungen *)
+		 l_a_fb_AdsDataTransferCiWrite                               :ARRAY [1..lc_i_Transmissions] OF fb_adsDataTransferFptWrite;		(* Übertragungen *)		
+		 l_str_VariableNameDestination                               :STRING(MAX_STRING_LENGTH);		(* Name der Ziel Variable *)
+		 l_pvo_AddressOfDataSource                                   :PVOID;									(* Adresse der Datenquelle *)
+		 l_udi_LenghtOfDataToWrite                                   :UDINT;									(* Länge der Daten die geschrieben werden soll *)		
+		 l_i_I                                                       :INT;										(* Schleife *)
+		 l_i_Sc                                                      :INT:= 0;								(* Schrittkette *)
+		 l_w_Crc                                                     :WORD;									(* CRC Quellstruktur/variable  *)
+		 l_w_CrcLastTransmission                                     :WORD;									(* CRC Quellstruktur/variable  *)
+  		 l_udi_Occ                                                   :UDINT:= 1234567890;					(* OnlineChangeCounter *)		
+END_VAR
+
+
+VAR CONSTANT
+		 lc_i_Transmissions                                          :INT:= 10;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[   IF _AppInfo.OnlineChangeCnt <> l_udi_Occ THEN
+(* USER *)
+		l_str_VariableNameDestination:= 'FPT_Robotik._CommFPT_FPTtoPLC[1]';					(* Zielstruktur/variable *)	
+		l_pvo_AddressOfDataSource:= ADR(gvBlum_OUT.o_a_by_Blum);							(* Quellstruktur/variable *)
+		l_udi_LenghtOfDataToWrite:= SIZEOF(gvBlum_OUT.o_a_by_Blum);						(* Quellstruktur/variable *)	
+	
+		l_a_BroadcastDataTo[1].netIdOfTargetMachine:= '10.94.67.2.1.1';				(* NetID vom A-LAN *)
+		l_a_BroadcastDataTo[1].portOfTargetRuntime:= 855;								(* RT1=851 RT2=852 RT3=853 RTx=8xx *)
+		l_a_BroadcastDataTo[1].str_transmissionname:= 'FPT to Blum';					(* Zielname der PLC und RT *)
+		
+(* USER *)
+
+		l_udi_Occ := _AppInfo.OnlineChangeCnt;
+   END_IF
+
+	(* Übertragung *)	
+	a_transmit();
+	
+	(*ADS Error*)
+	gvSYS.g_b_SysADSError := l_a_fb_AdsDataTransferCiWrite[1].o_b_error AND NOT gvAPP.g_stc_AppControlPar.stc_SysInfo.b_MsgConfirm;
+]]></ST>
+    </Implementation>
+    <Action Name="a_transmit" Id="{a41e3334-28fc-4281-829d-920e727bc37f}">
+      <Implementation>
+        <ST><![CDATA[CASE l_i_Sc OF
+
+	0: (* Init *)
+		FOR l_i_I:= 1 TO lc_i_Transmissions DO
+			l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_enable:= FALSE;
+			l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_execute:= FALSE;			
+		END_FOR
+		l_i_Sc:= 10;
+
+	10: (* Konfiguration *)
+		FOR l_i_I:= 1 TO lc_i_Transmissions DO
+			IF l_a_BroadcastDataTo[l_i_I].str_transmissionname <> '' THEN
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_netIdOfTargetMachine:= l_a_BroadcastDataTo[l_i_I].netIdOfTargetMachine;	
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_portOfTargetRuntime:= l_a_BroadcastDataTo[l_i_I].portOfTargetRuntime;	
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_str_transmissionname:= l_a_BroadcastDataTo[l_i_I].str_transmissionname;	
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_str_variableName:= l_str_VariableNameDestination;
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_enable:= TRUE;
+			END_IF		
+		END_FOR
+		l_i_Sc:= 20;
+		
+	20: (* Daten haben sich geändert *)	
+		IF l_pvo_AddressOfDataSource > 0 AND l_udi_LenghtOfDataToWrite > 0 THEN
+			l_w_Crc:=	F_DATA_TO_CRC16_CCITT(pData:= l_pvo_AddressOfDataSource, cbData:= l_udi_LenghtOfDataToWrite, crc:= 16#4647);
+			IF l_w_CrcLastTransmission <> l_w_Crc THEN
+				l_w_CrcLastTransmission:= l_w_Crc;
+				l_i_Sc:= 30;
+			END_IF
+		END_IF	
+				
+	30: (* Daten sofort übertragen *)
+		FOR l_i_I:= 1 TO lc_i_Transmissions DO
+			l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_execute:= l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_enable;			
+		END_FOR
+		l_i_Sc:= 40;
+	
+	40: (* execute zurücknehmen *)
+		FOR l_i_I:= 1 TO lc_i_Transmissions DO
+			l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_execute:= FALSE;			
+		END_FOR
+		l_i_Sc:= 20;
+
+END_CASE
+
+(* Instanzaufrufe *)
+FOR l_i_I:= 1 TO lc_i_Transmissions DO
+	l_a_fb_AdsDataTransferCiWrite[l_i_i]( i_pvo_addressOfDataSource:= l_pvo_AddressOfDataSource,	
+										i_udi_lenghtOfDataToWrite:= l_udi_LenghtOfDataToWrite,
+										i_b_msgConfirm:= gvSYS.g_b_UiSysMsgConfirm);
+END_FOR
+
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

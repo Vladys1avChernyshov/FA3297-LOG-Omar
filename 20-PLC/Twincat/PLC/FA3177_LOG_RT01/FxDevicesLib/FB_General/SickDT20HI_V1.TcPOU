@@ -1,0 +1,57 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="SickDT20HI_V1" Id="{4108e7bb-675a-4899-a780-29a0f64fb2a7}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxDevicesLib
+==========================================================
+SICK Wegmesssensor DT20HI
+==========================================================
+Der Baustein wandelt den analogen Eingangswert Bezug
+nehmend auf den Messbereich des Sensors in eine
+Wegangabe. Die Skalierung am Busmodul beträgt 4096.
+
+:V1_DH_180919:
+	- Übernahme aus Multiprog FxDevicesLib_V3 SickDT20HI_V2, Anpassung auf Twincat-Struktur 
+	- Änderung der Variablenbezeichnungen
+	
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK SickDT20HI_V1
+VAR_INPUT
+	   i_w_ActualValue               :WORD;		//Analoger Sensor-Istwert
+	   i_b_InMeasuringRange          :BOOL;		//digitaler Sensoreingang für Messung in gültigem Bereich 
+	   i_di_MinDistance_4mA          :DINT;		//untere Messgrenze bei 4mA	(bei DT20HI-P214B bspw. DINT#100)
+	   i_di_MaxDistance_20mA         :DINT;		//obere Messgrenze bei 20mA (bei DT20HI-P214B bspw. DINT#600)
+END_VAR
+VAR_OUTPUT
+	   o_di_OutPos                   :DINT;		//Istwert als Position	
+	   o_b_ErrOutOfRange             :BOOL;		//Error außerhalb Messbereich
+END_VAR
+VAR
+	   l_di_Current                  :DINT;		
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//Ausgangsstrom des Sensors entsprechend der Skalierung im Busmodul
+l_di_Current := (LIMIT(DINT#0, WORD_TO_DINT(i_w_ActualValue), DINT#4096) * DINT#16000) / DINT#4096;
+
+//Umrechnung in den Messbereich des Sensors zzgl. dem Wert des unteren Messbereiches
+o_di_OutPos	:= ((l_di_Current * (i_di_MaxDistance_20mA - i_di_MinDistance_4mA)) / DINT#16000) + i_di_MinDistance_4mA;
+
+//Fehler Messbereichsüberschreitung 
+o_b_ErrOutOfRange := NOT i_b_InMeasuringRange;
+]]></ST>
+    </Implementation>
+    <LineIds Name="SickDT20HI_V1">
+      <LineId Id="9" Count="0" />
+      <LineId Id="18" Count="0" />
+      <LineId Id="22" Count="0" />
+      <LineId Id="21" Count="0" />
+      <LineId Id="24" Count="0" />
+      <LineId Id="27" Count="0" />
+      <LineId Id="25" Count="0" />
+      <LineId Id="32" Count="0" />
+      <LineId Id="31" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

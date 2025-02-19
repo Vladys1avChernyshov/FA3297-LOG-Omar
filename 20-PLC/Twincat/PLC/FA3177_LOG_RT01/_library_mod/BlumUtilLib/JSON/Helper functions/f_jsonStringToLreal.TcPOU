@@ -1,0 +1,163 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonStringToLreal" Id="{19085c45-30d1-4e37-b35b-b9ce68645acc}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonStringToLreal: LREAL
+(*
+short description	:	JSON string to LREAL
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+	Der Baustein wandelt einen String mit definierter Länge in eine LREAL Zahl um. Evtl. führender und nachfolgender Whitespace wird ignoriert.
+	Wenn ein Fehler bei der Umwandlung erkannt wurde, dann wird io_b_error gesetzt.
+	Der Rückgabewert entspricht im Normal- und Fehlerfall der Beckhoff STRING_TO_LREAL funktion.
+	
+*)
+VAR_INPUT
+	
+	i_ptstr_inputString		:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* Pointer auf Eingangsstring *)
+	i_ui_lenghtOfString		:UINT;	(* länge des Eingangsstrings *)
+
+END_VAR
+
+VAR_IN_OUT
+
+	io_b_error		:BOOL;	(* Fehler bei Umwandlung der des Strings *)
+
+END_VAR
+
+VAR
+
+	l_ui_charIdx		:UINT;			(* Index auf das aktuelle Zeichen des Strings *)
+	l_lr_decimal		:LREAL := 1.0;	(* Nachkommastellen *)
+	l_lr_signExponent	:LREAL := 1.0;	(* Vorzeichen des exponenten *)
+	l_lr_exponent		:LREAL;			(* Exponent *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Führenden Whitespace ignorieren *)
+(* '     +12345.6789e-12'	*)
+(*  ||||| 						*)
+WHILE l_ui_charIdx < i_ui_lenghtOfString DO
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#20(* SP *): 
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+	ELSE
+		EXIT;	
+	END_CASE
+END_WHILE
+
+(* Vorzeichen, wenn vorhanden, einlesen *)
+(* '     +12345.6789e-12'	*)
+(*       |						*)
+IF l_ui_charIdx < i_ui_lenghtOfString THEN
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#2B(* + *):
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+		BYTE#16#2D(* - *): 
+			l_lr_decimal := -1.0;
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+	END_CASE
+END_IF
+
+(* Ganzzahl einlesen *)
+(* '     +12345.6789e-12'	*)
+(*        |||||				*)
+WHILE l_ui_charIdx < i_ui_lenghtOfString DO
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#30..BYTE#16#39(* 0123456789 *):
+			f_jsonStringToLreal := (f_jsonStringToLreal * LREAL#10.0) + (i_ptstr_inputString^[l_ui_charIdx] - BYTE#16#30);
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+	ELSE
+		EXIT;
+	END_CASE
+END_WHILE
+
+(* Dezimalpunkt einlesen *)
+(* '     +12345.6789e-12'	*)
+(*             |				*)
+IF l_ui_charIdx < i_ui_lenghtOfString THEN
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#2E(* . *):
+			(* Nachkommastellen einlesen *)
+			(* '     +12345.6789e-12'	*)
+			(*					 ||||			*)
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+			WHILE l_ui_charIdx < i_ui_lenghtOfString DO
+				CASE i_ptstr_inputString^[l_ui_charIdx] OF
+					BYTE#16#30..BYTE#16#39(* 0123456789 *):
+						f_jsonStringToLreal := (f_jsonStringToLreal * LREAL#10.0) + (i_ptstr_inputString^[l_ui_charIdx] - BYTE#16#30);
+						l_lr_decimal := l_lr_decimal / LREAL#10.0;
+						l_ui_charIdx := l_ui_charIdx + UINT#1;
+					ELSE
+						EXIT;
+				END_CASE
+			END_WHILE
+	END_CASE
+END_IF
+f_jsonStringToLreal := f_jsonStringToLreal * l_lr_decimal;
+
+(* Exponent einlesen *)
+(* '     +12345.6789e-12'	*)
+(*                  |		*)
+IF l_ui_charIdx < i_ui_lenghtOfString THEN
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#45(* E *),	
+		BYTE#16#65(* e *):
+			(* Vorzeichen Exponent einlesen *)
+			(* '     +12345.6789e-12'	*)
+			(*					      |		*)
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+			IF l_ui_charIdx < i_ui_lenghtOfString THEN
+				CASE i_ptstr_inputString^[l_ui_charIdx] OF
+					BYTE#16#2B(* + *):
+						l_ui_charIdx := l_ui_charIdx + UINT#1;
+					BYTE#16#2D(* - *):
+						l_lr_signExponent := LREAL#-1.0;
+						l_ui_charIdx := l_ui_charIdx + UINT#1;
+				END_CASE
+				(* Exponent einlesen *)
+				(* '     +12345.6789e-12'	*)
+				(*							 ||	*)
+				WHILE l_ui_charIdx < i_ui_lenghtOfString DO
+					CASE i_ptstr_inputString^[l_ui_charIdx] OF
+						BYTE#16#30..BYTE#16#39(* 0123456789 *):
+							l_lr_exponent := (l_lr_exponent * LREAL#10.0) + (i_ptstr_inputString^[l_ui_charIdx] - BYTE#16#30);
+							l_ui_charIdx := l_ui_charIdx + UINT#1;
+						ELSE
+							EXIT;
+						END_CASE
+				END_WHILE
+				f_jsonStringToLreal := f_jsonStringToLreal * EXPT(10, l_lr_exponent * l_lr_signExponent);
+			END_IF
+	END_CASE
+END_IF
+
+(* Nachfolgenden Whitespace ignorieren *)
+(* '     +12345.6789e-12     '	*)
+(*                      ||||| 	*)
+WHILE l_ui_charIdx < i_ui_lenghtOfString DO
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#20(* SP *): 
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+	ELSE
+		EXIT;	
+	END_CASE
+END_WHILE
+
+(* Fehler ausgeben, wenn wir nicht sauber durch den String gelaufen sind und irgendwo hängen geblieben sind *)
+io_b_error := l_ui_charIdx < i_ui_lenghtOfString;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

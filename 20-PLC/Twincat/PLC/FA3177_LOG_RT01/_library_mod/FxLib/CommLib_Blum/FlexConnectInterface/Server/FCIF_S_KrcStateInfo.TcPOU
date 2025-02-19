@@ -1,0 +1,432 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_S_KrcStateInfo" Id="{335540de-99a1-4498-a23d-8e546b0e15eb}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Interface zur Übermittlung elementarer Roboter-Variablen
+an das Device 
+==========================================================
+Hiermit werden die grundlegenden Zustandsinformationen eines übergeordneten Roboters bereitgestellt.
+Das Interface ist optimiert auf einen KUKA-Roboter.
+
+:V1.3.0_DH_200417 (Library-Grundentwicklung):
+	- von SW_190117 und ABz_190122 vogenommene Änderungen wieder eingefügt:
+		* Erweiterung um externe RC-Steuerung 
+		* Erweiterung der Flexiblen Auswahl (Nr. 34) (Ax Arbeisträume und zyklische Arbeisträume) 
+	- Änderung Auswertung der Positionswerte durch Bugfix in Multiprog
+		
+:V1.2.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+
+:V1.1.4_ABz_190122:
+	- Erweiterung der Flexiblen Auswahl (Nr. 34) (Ax Arbeisträume und zyklische Arbeisträume)
+:V1.1.3_SW_190117:
+	- Erweiterung um externe RC-Steuerung
+	
+:V1.1.2_SW_180823:
+	- Umstrukturierung Angabe Positionen als flexible Auswahl von 6 Positionen
+	
+:V1.1.1_HG_180601:
+	- Fehlerbereinigung in A_Interface (hat zum Versatz in der Schnittstelle geführt)
+	
+:V1.1.0_AB_180523:
+	- Erweiterung um Signale  o_b_RC_AE_USER_SAF                                                                  :V1.0.0_HG_180427:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+
+(* Mögliche Auswahl für die erforderlichen Positionswerte :
+00= Keine Daten
+01= Pos X
+02= Pos Y
+03= Pos Z
+04= Pos A
+05= Pos B
+06= Pos C
+07= Status (Byte0) und Turn (Byte1)(SRI)
+08= Achse A1
+09= Achse A2
+10= Achse A3
+11= Achse A4
+12= Achse A5
+13= Achse A6
+14= Achse E1
+15= Achse E2
+16= Achse E3
+17= Achse E4
+18= Achse E5
+19= Achse E6
+20= Datum (JJJJMMTT)
+21= Uhrzeit(HHMMSS)
+22= Zähler Ablage1 (SRI)
+23= Zähler Ablage2 (SRI)
+24= Zähler Ablage3 (SRI)
+25= Zähler Ablage4 (SRI)
+26= Zähler Ablage5 (SRI)
+27= Zähler Ablage6 (SRI)
+28= Zähler Aufnahme 1 (SRI)
+29= Zähler Aufnahme 2 (SRI)
+30= Zähler Aufnahme 3 (SRI)
+31= Zähler Aufnahme 4 (SRI)
+32= Zähler Aufnahme 5 (SRI)
+33= Zähler Aufnahme 6 (SRI)
+34= AXWORKSTATE 1-8	und CYLWORKSTATE 1-8 
+
+*)
+FUNCTION_BLOCK FCIF_S_KrcStateInfo EXTENDS FCIF_S
+VAR_IN_OUT
+	   io_i_RcOvPro                  :INT;		
+END_VAR
+VAR_INPUT
+	   i_b_ClientConnected           :BOOL;
+	
+	   i_b_RcStopCycleRequest        :BOOL;
+	   i_b_RcExtRobStart             :BOOL;
+	   i_b_RcExtRobStop              :BOOL;
+	   i_b_RcExtRobReset             :BOOL;
+	   i_b_RcExtRobDrivesOn          :BOOL;
+	   i_b_RcExtRobDrivesOff         :BOOL;
+	   i_b_RcExtMsgConfirm           :BOOL;
+	
+	   i_usi_RcPosWert1Auswahl       :USINT;
+	   i_usi_RcPosWert2Auswahl       :USINT;
+	   i_usi_RcPosWert3Auswahl       :USINT;
+	   i_usi_RcPosWert4Auswahl       :USINT;
+	   i_usi_RcPosWert5Auswahl       :USINT;
+	   i_usi_RcPosWert6Auswahl       :USINT;
+END_VAR
+VAR_OUTPUT
+	//KRCStateInfo-Interface
+	   o_b_RcKeyModeT1               :BOOL;
+	   o_b_RcKeyModeT2               :BOOL;
+	   o_b_RcKeyModeAut              :BOOL;
+	   o_b_RcKeyModeExt              :BOOL;
+	   o_b_RcNotHaltOk               :BOOL;
+	   o_b_RcExecute                 :BOOL;
+	   o_b_RcStillstand              :BOOL;
+	   o_b_RcInHome                  :BOOL;
+	   o_b_RcAeUserSaf               :BOOL;
+	   o_b_RcAePgnoReq               :BOOL;
+
+	   o_b_RcWorkspace1Bel           :BOOL;
+	   o_b_RcWorkspace2Bel           :BOOL;
+	   o_b_RcWorkspace3Bel           :BOOL;
+	   o_b_RcWorkspace4Bel           :BOOL;
+	   o_b_RcWorkspace5Bel           :BOOL;
+	   o_b_RcWorkspace6Bel           :BOOL;
+	   o_b_RcWorkspace7Bel           :BOOL;
+	
+	   o_b_RcStopCycleActive         :BOOL;
+
+	   o_dw_RcPosWert1Dw             :DWORD;
+	   o_dw_RcPosWert2Dw             :DWORD;
+	   o_dw_RcPosWert3Dw             :DWORD;
+	   o_dw_RcPosWert4Dw             :DWORD;
+	   o_dw_RcPosWert5Dw             :DWORD;
+	   o_dw_RcPosWert6Dw             :DWORD;
+
+	   o_r_RcPosWert1Real            :REAL;
+	   o_r_RcPosWert2Real            :REAL;
+	   o_r_RcPosWert3Real            :REAL;
+	   o_r_RcPosWert4Real            :REAL;
+	   o_r_RcPosWert5Real            :REAL;
+	   o_r_RcPosWert6Real            :REAL;
+
+END_VAR
+
+VAR
+	   l_fb_FxMultiByteToDword01     :FxMultiByteToDWord_V2;
+	   l_fb_FxMultiByteToDword02     :FxMultiByteToDWord_V2;
+	   l_fb_FxMultiByteToDword03     :FxMultiByteToDWord_V2;
+	   l_fb_FxMultiByteToDword04     :FxMultiByteToDWord_V2;
+	   l_fb_FxMultiByteToDword05     :FxMultiByteToDWord_V2;
+	   l_fb_FxMultiByteToDword06     :FxMultiByteToDWord_V2;
+END_VAR
+
+VAR CONSTANT
+	   lc_by_FcInterfaceKrcStateInfo :BYTE:= 12;
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_i_InterfaceType:=lc_by_FcInterfaceKrcStateInfo;	
+SUPER^.M_Execute(); //Aufruf Basisklasse
+]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{99b098ad-4e7a-4cbd-8584-a0f8106e5c66}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* ClientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+
+(*
+BYTE 	Bit	Adresse	Typ			Beschreibung		Kommentar
+RCState
+0		0	0.0		BOOL		o_b_RC_KeyModeT1
+0		1	0.1		BOOL		o_b_RC_KeyModeT2
+0		2	0.2		BOOL		o_b_RC_KeyModeAUT
+0		3	0.3		BOOL		o_b_RC_KeyModeExt
+0		4	0.4		BOOL		o_b_RC_NotHaltOK
+0		5	0.5		BOOL		o_b_RC_Execute
+0		6	0.6		BOOL		o_b_RC_Stillstand
+0		7	0.7		BOOL		o_b_RC_InHome
+RCWorkStates
+1		0	1.0		BOOL		o_b_RC_Workspace1Bel
+1		1	1.1		BOOL		o_b_RC_Workspace2Bel
+1		2	1.2		BOOL		o_b_RC_Workspace3Bel
+1		3	1.3		BOOL		o_b_RC_Workspace4Bel
+1		4	1.4		BOOL		o_b_RC_Workspace5Bel
+1		5	1.5		BOOL		o_b_RC_Workspace6Bel
+1		6	1.6		BOOL		o_b_RC_Workspace7Bel
+1		7	1.7		BOOL		o_b_RC_AE_USER_SAF
+RCState	
+2		0	2.0		BOOL		o_b_RC_StopCycleActive
+2		1	2.1		BOOL		o_b_RC_AE_PGNO_REQ		
+2		2	2.2		BOOL		
+2		3	2.3		BOOL		
+2		4	2.4		BOOL		
+2		5	2.5		BOOL		
+2		6	2.6		BOOL		
+2		7	2.7		BOOL		
+Reserve	
+3		0	3.0		BOOL	
+3		1	3.1		BOOL		
+3		2	3.2		BOOL		
+3		3	3.3		BOOL		
+3		4	3.4		BOOL		
+3		5	3.5		BOOL		
+3		6	3.6		BOOL		
+3		7	3.7		BOOL		
+RCPosInfos
+4					DWORD		RC_PosWert1
+8					DWORD		RC_PosWert2
+12					DWORD		RC_PosWert3
+16					DWORD		RC_PosWert4
+20					DWORD		RC_PosWert5
+24					DWORD		RC_PosWert6
+Override
+28					BYTE		io_i_RC_OvPro
+*)
+
+//0 RCState
+o_b_RcKeyModeT1		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+o_b_RcKeyModeT2		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+o_b_RcKeyModeAut		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+o_b_RcKeyModeExt		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3;
+o_b_RcNotHaltOk		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].4;
+o_b_RcExecute			:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].5;
+o_b_RcStillstand		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].6;
+o_b_RcInHome			:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].7;
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//1 RCWorkStates
+o_b_RcWorkspace1Bel	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+o_b_RcWorkspace2Bel	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+o_b_RcWorkspace3Bel	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+o_b_RcWorkspace4Bel	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3;
+o_b_RcWorkspace5Bel	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].4;
+o_b_RcWorkspace6Bel	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].5;
+o_b_RcWorkspace7Bel	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].6;
+o_b_RcAeUserSaf		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].7;
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//2 RCState
+o_b_RcStopCycleActive := i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0; 
+o_b_RcAePgnoReq := i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+//3 Reserve
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//RCPosInfos
+//4 RC PosWert1
+l_fb_FxMultiByteToDword01(
+	i_by_Byte0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S], 
+	i_by_Byte1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1], 
+	i_by_Byte2:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+2], 
+	i_by_Byte3:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+3]);
+IF (i_usi_RcPosWert1Auswahl >= 1 AND i_usi_RcPosWert1Auswahl <= 6) OR (i_usi_RcPosWert1Auswahl >= 8 AND i_usi_RcPosWert1Auswahl <= 19) THEN
+	o_r_RcPosWert1Real:=DINT_TO_REAL(DWORD_TO_DINT(l_fb_FxMultiByteToDword01.o_dw_Dword))/REAL#100.0;
+	o_dw_RcPosWert1Dw := 0;
+ELSE
+	o_dw_RcPosWert1Dw:=l_fb_FxMultiByteToDword01.o_dw_Dword;
+	o_r_RcPosWert1Real := 0.0;
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+4;
+
+//8 RC PosWert2
+l_fb_FxMultiByteToDword02(
+	i_by_Byte0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S], 
+	i_by_Byte1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1], 
+	i_by_Byte2:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+2], 
+	i_by_Byte3:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+3]);
+IF (i_usi_RcPosWert2Auswahl >= 1 AND i_usi_RcPosWert2Auswahl <= 6) OR (i_usi_RcPosWert2Auswahl >= 8 AND i_usi_RcPosWert2Auswahl <= 19) THEN
+	o_r_RcPosWert2Real:=DINT_TO_REAL(DWORD_TO_DINT(l_fb_FxMultiByteToDword02.o_dw_Dword))/REAL#100.0;
+	o_dw_RcPosWert2Dw := 0;
+ELSE
+	o_dw_RcPosWert2Dw:=l_fb_FxMultiByteToDword02.o_dw_Dword;
+	o_r_RcPosWert2Real := 0.0;
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+4;
+
+//12 RC PosWert3
+l_fb_FxMultiByteToDword03(
+	i_by_Byte0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S], 
+	i_by_Byte1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1], 
+	i_by_Byte2:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+2], 
+	i_by_Byte3:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+3]);
+IF (i_usi_RcPosWert3Auswahl >= 1 AND i_usi_RcPosWert3Auswahl <= 6) OR (i_usi_RcPosWert3Auswahl >= 8 AND i_usi_RcPosWert3Auswahl <= 19) THEN
+	o_r_RcPosWert3Real:=DINT_TO_REAL(DWORD_TO_DINT(l_fb_FxMultiByteToDword03.o_dw_Dword))/REAL#100.0;
+	o_dw_RcPosWert3Dw := 0;
+ELSE
+	o_dw_RcPosWert3Dw:=l_fb_FxMultiByteToDword03.o_dw_Dword;
+	o_r_RcPosWert3Real := 0.0;
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+4;
+
+//16 RC PosWert4
+l_fb_FxMultiByteToDword04(
+	i_by_Byte0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S], 
+	i_by_Byte1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1], 
+	i_by_Byte2:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+2], 
+	i_by_Byte3:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+3]);
+IF (i_usi_RcPosWert4Auswahl >= 1 AND i_usi_RcPosWert4Auswahl <= 6) OR (i_usi_RcPosWert4Auswahl >= 8 AND i_usi_RcPosWert4Auswahl <= 19) THEN
+	o_r_RcPosWert4Real:=DINT_TO_REAL(DWORD_TO_DINT(l_fb_FxMultiByteToDword04.o_dw_Dword))/REAL#100.0;
+	o_dw_RcPosWert4Dw := 0;
+ELSE
+	o_dw_RcPosWert4Dw:=l_fb_FxMultiByteToDword04.o_dw_Dword;
+	o_r_RcPosWert4Real := 0.0;
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+4;
+
+//20 RC PosWert5
+l_fb_FxMultiByteToDword05(
+	i_by_Byte0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S], 
+	i_by_Byte1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1], 
+	i_by_Byte2:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+2], 
+	i_by_Byte3:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+3]);
+IF (i_usi_RcPosWert5Auswahl >= 1 AND i_usi_RcPosWert5Auswahl <= 6) OR (i_usi_RcPosWert5Auswahl >= 8 AND i_usi_RcPosWert5Auswahl <= 19) THEN
+	o_r_RcPosWert5Real:=DINT_TO_REAL(DWORD_TO_DINT(l_fb_FxMultiByteToDword05.o_dw_Dword))/REAL#100.0;
+	o_dw_RcPosWert5Dw := 0;
+ELSE
+	o_dw_RcPosWert5Dw:=l_fb_FxMultiByteToDword05.o_dw_Dword;
+	o_r_RcPosWert5Real := 0.0;
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+4;
+
+//24 RC PosWert6
+l_fb_FxMultiByteToDword06(
+	i_by_Byte0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S], 
+	i_by_Byte1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1], 
+	i_by_Byte2:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+2], 
+	i_by_Byte3:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+3]);
+IF (i_usi_RcPosWert6Auswahl >= 1 AND i_usi_RcPosWert6Auswahl <= 6) OR (i_usi_RcPosWert6Auswahl >= 8 AND i_usi_RcPosWert6Auswahl <= 19) THEN
+	o_r_RcPosWert6Real:=DINT_TO_REAL(DWORD_TO_DINT(l_fb_FxMultiByteToDword06.o_dw_Dword))/REAL#100.0;
+	o_dw_RcPosWert6Dw := 0;
+ELSE
+	o_dw_RcPosWert6Dw:=l_fb_FxMultiByteToDword06.o_dw_Dword;
+	o_r_RcPosWert6Real := 0.0;
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+4;
+	
+//28 Override
+IF o_b_Active AND i_b_ClientConnected THEN
+	io_i_RcOvPro:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S];
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+
+(*-------------------------------------------------------*)
+(* ServerOut -> ClientIn *)						
+(*-------------------------------------------------------*)
+
+(*
+BYTE 	Bit	Adresse	Typ			Beschreibung		Kommentar
+RC_Request	
+0		0	0.0		BOOL		i_b_RC_StopCycleRequest	
+0		1	0.1		BOOL		Reserve
+0		2	0.2		BOOL		Reserve
+0		3	0.3		BOOL		Reserve
+0		4	0.4		BOOL		Reserve
+0		5	0.5		BOOL		Reserve
+0		6	0.6		BOOL		Reserve
+0		7	0.7		BOOL		Reserve
+EXT RC Control
+1		0	1.0		BOOL		i_b_RC_EXT_RobStart	
+1		1	1.1		BOOL		i_b_RC_EXT_RobStop
+1		2	1.2		BOOL		i_b_RC_EXT_RobReset
+1		3	1.3		BOOL		i_b_RC_EXT_RobDrivesOn
+1		4	1.4		BOOL		i_b_RC_EXT_RobDrivesOff
+1		5	1.5		BOOL		i_b_RC_EXT_MsgConfirm
+1		6	1.6		BOOL		Reserve
+1		7	1.7		BOOL		Reserve
+2		0	2.0		BOOL		Reserve
+2		1	2.1		BOOL		Reserve
+2		2	2.2		BOOL		Reserve
+2		3	2.3		BOOL		Reserve
+2		4	2.4		BOOL		Reserve
+2		5	2.5		BOOL		Reserve
+2		6	2.6		BOOL		Reserve
+2		7	2.7		BOOL		Reserve
+3		0	3.0		BOOL		Reserve
+3		1	3.1		BOOL		Reserve
+3		2	3.2		BOOL		Reserve
+3		3	3.3		BOOL		Reserve
+3		4	3.4		BOOL		Reserve
+3		5	3.5		BOOL		Reserve
+3		6	3.6		BOOL		Reserve
+3		7	3.7		BOOL		Reserve
+RCPosInfo Auswahl
+4					USINT		i_usi_RC_PosWert1_Auswahl
+5					USINT       i_usi_RC_PosWert2_Auswahl
+6					USINT       i_usi_RC_PosWert3_Auswahl
+7					USINT       i_usi_RC_PosWert4_Auswahl
+8					USINT       i_usi_RC_PosWert5_Auswahl
+9					USINT       i_usi_RC_PosWert6_Auswahl
+
+*)
+
+//0 RC_Request
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].0 := i_b_RcStopCycleRequest;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+
+//1 EXT RC Control
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].0 := i_b_RcExtRobStart;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].1 := i_b_RcExtRobStop;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].2 := i_b_RcExtRobReset;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].3 := i_b_RcExtRobDrivesOn;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].4 := i_b_RcExtRobDrivesOff;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].5 := i_b_RcExtMsgConfirm;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+
+//2 Reserve
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+
+//3 Reserve
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+
+//RCPosInfo Auswahl
+//4 i_usi_RC_PosWert1_Auswahl
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := i_usi_RcPosWert1Auswahl;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+//5 i_usi_RC_PosWert2_Auswahl
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := i_usi_RcPosWert2Auswahl;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+//6 i_usi_RC_PosWert3_Auswahl
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := i_usi_RcPosWert3Auswahl;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+//7 i_usi_RC_PosWert4_Auswahl
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := i_usi_RcPosWert4Auswahl;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+//8 i_usi_RC_PosWert5_Auswahl
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := i_usi_RcPosWert5Auswahl;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+//9 i_usi_RC_PosWert6_Auswahl
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := i_usi_RcPosWert6Auswahl;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

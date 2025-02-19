@@ -1,0 +1,45 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompParamREAL_V3" Id="{13cbe75f-2d79-4013-80ee-e7cacaf0108c}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+==========================================================
+Verwaltung von Baugruppen-Parameter vom Typ REAL
+==========================================================
+
+:V3_HG_210410:
+	- Anpassung auf neue Basisklassen- g_version:V2_HG_190219:
+	- Anpassung auf neue Basisklassen-Version
+	
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompParamREAL_V3 EXTENDS FxCompParam_V3
+VAR_IN_OUT
+	   io_r_In             :REAL;
+END_VAR
+VAR_OUTPUT
+	   o_r_Q               :REAL;
+END_VAR
+VAR_INPUT
+	   i_r_Min             :REAL:=-3.402823E38;			//Minimal zulässiger Parameterwert
+	   i_r_Max             :REAL:=3.402823E38;			//Maximal zulässiger Parameterwert
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_b_UnitValid:=(i_stc_Unit>0) AND (i_stc_Unit<100);
+l_b_UnitValid:=l_b_UnitValid OR (i_stc_Unit>=300);
+SUPER^.M_Execute();
+
+io_r_In:=LIMIT(i_r_Min,io_r_In,i_r_Max);
+l_fb_TpResetReq(IN:=(o_r_Q<>io_r_In) AND i_b_ResetOnChange, PT:=T#1S, Q=>o_b_TrgResetReq, ET=> );
+l_fb_TpValChanged(IN:=(o_r_Q<>io_r_In) AND l_b_InitDone, PT:=T#1S, Q=>o_b_TrgChanged, ET=> );
+o_r_Q:=io_r_In;
+
+]]></ST>
+    </Implementation>
+    <LineIds Name="FxCompParamREAL_V3">
+      <LineId Id="3" Count="8" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

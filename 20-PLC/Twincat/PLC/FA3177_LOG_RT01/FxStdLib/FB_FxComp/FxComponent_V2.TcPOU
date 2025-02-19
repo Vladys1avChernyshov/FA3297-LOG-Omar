@@ -1,0 +1,733 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxComponent_V2" Id="{156075f4-e40c-4729-9c40-11eaec1947cc}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'} 
+(*
+FxStdLib
+==========================================================
+Basisklasse "FlexToolsComponent"
+==========================================================
+Abstrakte Basisklasse für alle Flextools-Komponenten (Baugruppen).
+
+:V2.7_TB_231219:
+	- FxControlParToVar_V4 entfernt
+
+:V2.6_TB_230523:
+	- Namensänderung der globalen Variablenliste gvFxStdLib
+
+:V2.5 HG 210422:
+	- Eliminierung Compiler-Warning "at least one statement is excpected"
+	- Anpassungen aufgrund Änderungen FxCompParam
+	- Anpassung Meldungsauswertung aufgrund neuem Typ FxCompMsgMulti
+
+:V2.4_HG_190504:
+	- Anpassung Instanzpfadlänge-String auf definierten Wert.
+	- Optimierung: Im Falle eines Init-Fehlers wird nicht "NoInit", sonder "InitErr" angezeigt.
+
+:V2.3_HG_190302:
+	- Einfache Anzeige der Fehler & Warnungen in separaten Diagnose-Strings.	
+
+:V2.2_HG_190228:
+	- Erweiterung um Instanzpfad-Eigenschaft (Wegfall strOPCPrefix beim Init)
+	- Umstrukturierung zur automatischen Initialisierung der FxComp-Childelemente
+
+:V2.1_HG_190223:
+	- Anzeigen des Initialisierungszustandes im Diagnosestring 
+	- Erweiterung um aktive Meldungsinitialisierung (zur Erkennung, wenn eine Meldung nicht initialisiert ist)
+	- Erweiterung um aktive Parameterinitialisierung (zur Erkennung, wenn ein Parameter nicht initialisiert ist)
+	- Erweiterte Diagnoseanzeige im Falle einer fehlerfhaften Initialisierung
+
+:V2_HG_190219:
+	- Erweiterung zur korrekten Behandlung Online-Change-Funktionalität
+	- Überarbeitung Reset-Signalisierung beim Auftreten eines Fehlers
+	- Erweiterung der Parameter-Funktionalität, dass diese auch Resets auslösen können
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxComponent_V2
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_stc_StatusPar       :stc_FxStatusPar; 
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_Diag            :STRING; 
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_DiagErr         :STRING; 				//Klartextanzeige der anstehenden Fehler
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_DiagWrn         :STRING;				//Klartextanzeige der anstehenden Warnungen 
+END_VAR
+VAR 
+    {attribute 'instance-path'} 
+    {attribute 'noinit'} 
+       l_str_Path            :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+
+	   l_stc_ControlPar      :stc_FxControlPar;
+	   l_a_stc_ItemArr       :ARRAY[0..gvFxStdLib.gc_i_MaxItemNo] OF stc_FxCompItemDesc;
+	   l_i_ItemCount         :INT;
+	   l_a_stc_MsgArr        :ARRAY[0..gvFxStdLib.gc_i_MaxMsgNo] OF stc_FxCompMsgDesc;
+	   l_i_MsgCount          :INT;
+	   l_a_stc_ParamArr      :ARRAY[0..gvFxStdLib.gc_i_MaxParamNo] OF stc_FxCompParamDesc;
+	   l_i_ParamCount        :INT;
+
+	   l_b_InitDone          :BOOL;				//Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
+	   l_b_InitErr           :BOOL;				//Fehler bei der Initialisierung aufgetreten
+	   l_str_InitErrDetail   :STRING;			//Hinweistext auf Fehlerdetails
+
+	   l_b_MsgConfirm        :BOOL;
+	   l_b_ModeAutoActive    :BOOL;
+	   l_b_ModeAuto          :BOOL;
+	   l_b_OpModeValid       :BOOL;
+	   l_fb_TpAutoStart      :TP;
+	   l_b_ReqAutoStart      :BOOL;
+	   l_b_ModeHandActive    :BOOL;
+	   l_b_ModeHand          :BOOL;
+	   l_b_PeriEnable        :BOOL;
+	   l_i_CompNo            :INT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Method Name="M_Execute" Id="{0aa190a9-8c91-4dd0-8b17-3480d22d74e7}">
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute
+
+VAR
+	                  l_i_I:INT;
+	          l_ptr_fb_Item:POINTER TO FxCompItem_V2;	
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Aufbereitung states für Baugruppenübersicht
+//Die zugrundeliegenden Variablen müssen im abgeleiteten
+//zugeordnet werden.
+o_stc_StatusPar.by_StateAuto:=0;
+IF o_stc_StatusPar.b_AutoCycleActive THEN
+	o_stc_StatusPar.by_StateAuto:=1;
+END_IF
+IF o_stc_StatusPar.b_Error THEN
+	o_stc_StatusPar.by_StateAuto:=2;
+END_IF
+o_stc_StatusPar.by_StateInit:=0;
+IF o_stc_StatusPar.b_InitialPosition THEN
+	o_stc_StatusPar.by_StateInit:=3;
+END_IF
+IF o_stc_StatusPar.b_ResetReq THEN
+	o_stc_StatusPar.by_StateInit:=1;
+END_IF
+IF o_stc_StatusPar.b_ResetActive THEN
+	o_stc_StatusPar.by_StateInit:=2;
+END_IF
+IF o_stc_StatusPar.b_ResetActive AND o_stc_StatusPar.b_InitialPosition THEN
+	o_stc_StatusPar.by_StateInit:=4;
+END_IF
+	
+//----------------------------------------------------------
+//Aufbereitung Automatik-Kommandos
+l_b_ReqAutoStart:=l_stc_ControlPar.stc_CmdAuto.b_Start AND l_b_InitDone;
+l_fb_TpAutoStart(IN:=l_b_ReqAutoStart,PT:=T#200MS);
+l_stc_ControlPar.stc_CmdAuto.b_Start:=l_fb_TpAutoStart.Q;
+//Auto-Stop wird übergeordnet (GroupManagement) verwaltet
+
+//----------------------------------------------------------
+//Überprüfung Fehlerstatus aller CompItems und der 
+//Baugruppe selbst
+o_stc_StatusPar.b_Error:=FALSE;
+o_stc_StatusPar.b_ResetReq:=FALSE;
+o_stc_StatusPar.b_Wait:=FALSE;
+o_stc_StatusPar.b_WaitUser:=FALSE;
+o_stc_StatusPar.b_WaitParts:=FALSE;
+o_str_Diag:='';
+o_str_DiagErr:='';
+o_str_DiagWrn:='';
+
+IF l_b_InitDone THEN
+	FOR l_i_I:=0 TO (l_i_MsgCount-1) DO
+		
+		//Überwachung auf anstehende Baugruppen-Fehler
+		IF l_a_stc_MsgArr[l_i_I].ptr_fb_Msg^.P_HasErr THEN
+			o_stc_StatusPar.b_Error:=TRUE;
+			o_str_Diag:=CONCAT(o_str_Diag, 'CompErr:');
+			o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(l_i_I)); //Messagenummer
+			o_str_Diag:=CONCAT(o_str_Diag, '|');
+
+			//Klartext-Fehlerdiagnose
+			o_str_DiagErr:=CONCAT(o_str_DiagErr, l_a_stc_MsgArr[l_i_I].str_Path); 
+			o_str_DiagErr:=CONCAT(o_str_DiagErr, '|');
+		END_IF
+
+		//Überwachung auf anstehende ResetRequests
+		//Meldet eine der Baugruppen eine gvFlexPack.g_b_Reset-Anforderung?	
+		IF l_a_stc_MsgArr[l_i_I].ptr_fb_Msg^.P_ResetReq THEN
+			o_stc_StatusPar.b_ResetReq:=TRUE;
+			o_str_Diag:=CONCAT(o_str_Diag, 'CompErrResetReq:');
+			o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(l_i_I)); //Messagenummer
+			o_str_Diag:=CONCAT(o_str_Diag, '|');
+		END_IF
+		
+		IF l_a_stc_MsgArr[l_i_I].ptr_fb_Msg^.P_HasWrn THEN
+			o_str_Diag:=CONCAT(o_str_Diag, 'CompWrn:');
+			o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(l_i_I)); //Messagenummer
+			o_str_Diag:=CONCAT(o_str_Diag, '|');
+
+			//Klartext-Warnmeldungsdiagnose
+			o_str_DiagWrn:=CONCAT(o_str_DiagWrn, l_a_stc_MsgArr[l_i_I].str_Path); 
+			o_str_DiagWrn:=CONCAT(o_str_DiagWrn, '|');
+		END_IF
+			
+		//Überwachung auf anstehende Wartemeldungen
+		CASE l_a_stc_MsgArr[l_i_I].ptr_fb_Msg^.P_SignalState OF
+			e_FxCompMsgSignalMode.e_Wait:	
+				o_stc_StatusPar.b_Wait:=TRUE;
+				o_str_Diag:=CONCAT(o_str_Diag, 'Wait|');
+			e_FxCompMsgSignalMode.e_WaitUser:	
+				o_stc_StatusPar.b_WaitUser:=TRUE;
+				o_str_Diag:=CONCAT(o_str_Diag, 'WaitUser|');
+			e_FxCompMsgSignalMode.e_WaitParts:	
+				o_stc_StatusPar.b_WaitParts:=TRUE;
+				o_str_Diag:=CONCAT(o_str_Diag, 'WaitParts|');
+		END_CASE
+			
+		IF l_a_stc_MsgArr[l_i_I].ptr_fb_Msg^.P_HasInf THEN
+			o_str_Diag:=CONCAT(o_str_Diag, 'CompInf:');
+			o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(l_i_I)); //Messagenummer
+			o_str_Diag:=CONCAT(o_str_Diag, '|');
+		END_IF
+	
+		//Weitergabe ControlPar
+		l_a_stc_MsgArr[l_i_I].ptr_fb_Msg^.P_ControlPar:=l_stc_ControlPar;
+	
+	END_FOR
+	FOR l_i_I:=0 TO (l_i_ItemCount-1) DO
+		l_ptr_fb_Item:=l_a_stc_ItemArr[l_i_I].ptr_fb_Item;
+		IF l_ptr_fb_Item^.P_Error  THEN
+			o_stc_StatusPar.b_Error:=TRUE;
+			o_str_Diag:=CONCAT(o_str_Diag, 'CompItemErr:');
+			o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(l_i_I)); //Messagenummer
+			o_str_Diag:=CONCAT(o_str_Diag, '|');
+			
+			//Klartext-Fehlerdiagnose
+			o_str_DiagErr:=CONCAT(o_str_DiagErr, l_a_stc_ItemArr[l_i_I].str_Path); 
+			o_str_DiagErr:=CONCAT(o_str_DiagErr, ':');
+			IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Err1 THEN
+				o_str_DiagErr:=CONCAT(o_str_DiagErr, 'err1|');
+			END_IF			
+			IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Err2 THEN
+				o_str_DiagErr:=CONCAT(o_str_DiagErr, 'err2|');
+			END_IF			
+			IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Err3 THEN
+				o_str_DiagErr:=CONCAT(o_str_DiagErr, 'err3|');
+			END_IF			
+			IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Err4 THEN
+				o_str_DiagErr:=CONCAT(o_str_DiagErr, 'err4|');
+			END_IF			
+		END_IF
+
+		IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Wrn1 OR l_ptr_fb_Item^.o_stc_ItemInfo.b_Wrn2 OR l_ptr_fb_Item^.o_stc_ItemInfo.b_Wrn3 OR l_ptr_fb_Item^.o_stc_ItemInfo.b_Wrn4 THEN
+
+			//Klartext-Warnmeldungsdiagnose
+			o_str_DiagWrn:=CONCAT(o_str_DiagWrn, l_a_stc_ItemArr[l_i_I].str_Path); 
+			o_str_DiagWrn:=CONCAT(o_str_DiagWrn, ':');
+			IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Wrn1 THEN
+				o_str_DiagErr:=CONCAT(o_str_DiagErr, 'wrn1|');
+			END_IF			
+			IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Wrn2 THEN
+				o_str_DiagErr:=CONCAT(o_str_DiagErr, 'wrn2|');
+			END_IF			
+			IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Wrn3 THEN
+				o_str_DiagErr:=CONCAT(o_str_DiagErr, 'wrn3|');
+			END_IF			
+			IF l_ptr_fb_Item^.o_stc_ItemInfo.b_Wrn4 THEN
+				o_str_DiagErr:=CONCAT(o_str_DiagErr, 'wrn4|');
+			END_IF			
+			
+		END_IF
+	
+		//Weitergabe ControlPar
+		l_a_stc_ItemArr[l_i_I].ptr_fb_Item^.P_ControlPar:=l_stc_ControlPar;
+	END_FOR
+
+	//COMMENT_HG 190210: Erweiterung der Parameter-Funktionalität, dass diese auch Resets auslösen können
+	FOR l_i_I:=0 TO (l_i_ParamCount-1) DO
+		//Überwachung auf anstehende ResetRequests
+		//Meldet einer der Parameter eine gvFlexPack.g_b_Reset-Anforderung?	
+		IF l_a_stc_ParamArr[l_i_I].ptr_fb_CompParam^.o_b_TrgResetReq THEN
+			o_stc_StatusPar.b_ResetReq:=TRUE;
+			o_str_Diag:=CONCAT(o_str_Diag, 'CompParResetReq:');
+			o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(l_i_I)); //Parameternummer
+			o_str_Diag:=CONCAT(o_str_Diag, '|');
+		END_IF
+	END_FOR
+	
+	//----------------------------------------------------------
+	//Aufbereitung Hilfsvariablen
+	l_b_ModeHand			:= l_stc_ControlPar.stc_SysInfo.b_ModeHand;
+	l_b_ModeAuto			:= l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
+	l_b_ModeHandActive	:= l_stc_ControlPar.stc_SysInfo.b_ModeHandActive;
+	l_b_ModeAutoActive	:= l_stc_ControlPar.stc_SysInfo.b_ModeAutoActive;
+	l_b_MsgConfirm		:= l_stc_ControlPar.stc_SysInfo.b_MsgConfirm;
+	l_b_OpModeValid		:= NOT l_stc_ControlPar.stc_SysInfo.b_ModeHand AND NOT l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
+	l_b_PeriEnable		:= l_stc_ControlPar.b_PeriEnable;
+ELSE
+	IF NOT l_b_InitErr THEN
+		o_str_Diag:='!!NoInit!!'; //Komponente (noch) nicht initialisiert
+	END_IF
+END_IF
+
+//----------------------------------------------------------
+//Prüfen, ob weitere Diagnoseinfos ausgegeben werden sollen
+IF l_b_InitErr THEN
+	o_str_Diag:=CONCAT(o_str_Diag, '!!InitErr:');
+	o_str_Diag:=CONCAT(o_str_Diag, l_str_InitErrDetail);
+	o_str_Diag:=CONCAT(o_str_Diag, '|');
+ELSIF l_stc_ControlPar.b_PeriEnable = FALSE THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'PeriEnableOff|');
+ELSIF o_stc_StatusPar.b_ResetActive THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'ResetActive|');
+ELSIF l_b_ModeHandActive THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'ModeHandActive|');
+ELSIF l_b_ModeHand THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'ModeHand|');
+ELSIF o_stc_StatusPar.b_ResetReq  THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'ResetReq|');
+ELSIF o_stc_StatusPar.b_AutoCycleActive THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'AutoCycleActive|');
+ELSIF l_b_ModeAutoActive THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'ModeAutoActive|');
+ELSIF l_b_ModeAuto THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'ModeAuto|');
+ELSIF l_b_OpModeValid=FALSE THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'NoOpMode|');
+END_IF
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetUIConfig" Id="{7e38bb86-8fdd-4cc7-9e96-f7a362a3c70e}">
+      <Declaration><![CDATA[METHOD M_GetUIConfig : BOOL
+VAR_INPUT
+	     i_stc_Type            :e_FxUiItemType;
+	        i_i_ItemIndex         :INT;
+	     i_ref_stc_FxUiItem    :REFERENCE TO stc_FxUiItem;
+END_VAR
+
+VAR
+	        l_i_Index             :INT;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_GetUIConfig:=FALSE;
+l_i_Index:=0;
+
+CASE i_stc_Type OF
+	e_FxUiItemType.e_Hand:
+		i_ref_stc_FxUiItem.stc_Type:=e_FxUiItemType.e_Hand;
+	
+		l_i_Index:=-1;
+		IF i_i_ItemIndex<l_i_ItemCount THEN
+			//Index zeigt auf das Actor-Array
+			l_i_Index:=i_i_ItemIndex;
+			IF l_i_Index<l_i_ItemCount THEN
+				i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,l_a_stc_ItemArr[l_i_Index].str_Path);
+				i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.state');
+				i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(1); //COMMENT_HG 190203: Vorbereitet für spätere Einbindung HF-Typ
+				M_GetUIConfig:=TRUE;
+			END_IF
+		ELSE
+			//COMMENT_HG 190203: Vorbereitet für spätere Einbindung HF-Typ
+			//Index zeigt auf die manuellen Handfunktionen
+			l_i_Index:=i_i_ItemIndex-l_i_ItemCount;
+		END_IF
+
+		i_ref_stc_FxUiItem.i_ItemNo:=i_i_ItemIndex+1;
+		
+
+	e_FxUiItemType.e_Param:
+		i_ref_stc_FxUiItem.stc_Type:=e_FxUiItemType.e_Param;
+		i_ref_stc_FxUiItem.i_ItemNo:=i_i_ItemIndex+1;
+		IF i_i_ItemIndex<l_i_ParamCount THEN
+			i_ref_stc_FxUiItem.str_OPCInfo:=l_a_stc_ParamArr[i_i_ItemIndex].str_Path;
+			i_ref_stc_FxUiItem.str_Unit:=INT_TO_STRING(l_a_stc_ParamArr[l_i_Index].ptr_fb_CompParam^.i_stc_Unit); 
+			M_GetUIConfig:=TRUE;
+		ELSE
+			i_ref_stc_FxUiItem.str_OPCInfo:='';
+			M_GetUIConfig:=TRUE;
+		END_IF
+		
+	e_FxUiItemType.e_Message:
+		i_ref_stc_FxUiItem.stc_Type:=e_FxUiItemType.e_Message;
+		
+		l_i_Index:=-1;
+		IF (i_i_ItemIndex/12)<l_i_ItemCount THEN
+			//Index zeigt auf das Actor-Array
+			l_i_Index:=i_i_ItemIndex/12;
+			IF l_i_Index<l_i_ItemCount THEN
+				i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,l_a_stc_ItemArr[l_i_Index].str_Path);
+				i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Invalid); //default, falls Meldung nicht aktiv 
+				
+				CASE (i_i_ItemIndex MOD 12) OF
+					0:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.err1');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_ErrCount >0) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Err); 
+						END_IF
+					1:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.err2');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_ErrCount >1) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Err); 
+						END_IF
+					2:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.err3');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_ErrCount >2) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Err); 
+						END_IF
+					3:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.err4');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_ErrCount >3) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Err); 
+						END_IF
+					4:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.wrn1');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_WrnCount >0) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Wrn); 
+						END_IF
+					5:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.wrn2');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_WrnCount >1) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Wrn); 
+						END_IF
+					6:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.wrn3');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_WrnCount >2) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Wrn); 
+						END_IF
+					7:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.wrn4');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_WrnCount >3) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Wrn); 
+						END_IF
+					8:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.inf1');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_InfCount >0) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Inf); 
+						END_IF
+					9:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.inf2');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_InfCount >1) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Inf); 
+						END_IF
+					10:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.inf3');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_InfCount >2) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Inf); 
+						END_IF
+					11:
+						i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'.inf4');
+						IF (l_a_stc_ItemArr[l_i_Index].ptr_fb_Item^.P_InfCount >3) THEN
+							i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(e_FxCompMsgType.e_Inf); 
+						END_IF
+				END_CASE
+				M_GetUIConfig:=TRUE;
+			ELSE
+				i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'');
+				M_GetUIConfig:=TRUE;
+			END_IF
+		ELSE
+			//Index zeigt auf die manuellen Meldungen
+			l_i_Index:=i_i_ItemIndex-l_i_ItemCount;
+			IF l_i_Index<l_i_MsgCount THEN
+				i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,l_a_stc_MsgArr[l_i_Index].str_Path);
+				i_ref_stc_FxUiItem.str_SubType:=INT_TO_STRING(l_a_stc_MsgArr[l_i_Index].ptr_fb_Msg^.P_Type);
+				M_GetUIConfig:=TRUE;
+			ELSE
+				i_ref_stc_FxUiItem.str_OPCInfo:=CONCAT(i_ref_stc_FxUiItem.str_OPCInfo,'??');
+				M_GetUIConfig:=TRUE;
+			END_IF
+		END_IF
+
+		i_ref_stc_FxUiItem.i_ItemNo:=i_i_ItemIndex+1;
+
+	e_FxUiItemType.e_Info:
+		;//COMMENT_HG 210410: dummy-Eintrag wegen angezeigter Compiler-Warnung
+
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetUIItemCount" Id="{b5b0f46f-a27c-495e-becd-80ac9f070c36}">
+      <Declaration><![CDATA[METHOD M_GetUIItemCount : INT
+VAR_INPUT
+	  i_stc_Type            :e_FxUiItemType;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_GetUIItemCount:=0;
+CASE i_stc_Type OF
+	e_FxUiItemType.e_Hand:
+		M_GetUIItemCount:=l_i_ItemCount; //eine Handfunktion je Aktor
+	
+	e_FxUiItemType.e_Param:
+		M_GetUIItemCount:=l_i_ParamCount; 
+	
+	e_FxUiItemType.e_Message:
+		M_GetUIItemCount:=l_i_ItemCount*12; //4 Errors, Warnings, Infos je Aktor
+		M_GetUIItemCount:=M_GetUIItemCount+l_i_MsgCount; //manuelle Meldungen
+
+	//COMMENT_HG 190203: Vorbereitet für spätere Einbindung Infos, Param etc.
+END_CASE]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{d8e9dcfa-d1f5-4c85-a2c5-2cf008762e20}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+VAR_INPUT
+END_VAR
+VAR
+	  l_i_I                 :INT;
+	  l_i_CompItemCount     :INT;
+	  l_i_CompMsgCount      :INT;
+	  l_i_CompParamCount    :INT;
+	  l_ptr_stc_FxCompItemDesc:POINTER TO stc_FxCompItemDesc;
+	  l_ptr_stc_FxCompMsgDesc:POINTER TO stc_FxCompMsgDesc;
+	  l_ptr_stc_FxCompParamDesc:POINTER TO stc_FxCompParamDesc;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_i_ItemCount:=0;
+l_i_MsgCount:=0;
+l_i_ParamCount:=0;
+
+l_b_InitDone:=FALSE;
+l_b_InitErr:=FALSE;
+l_str_InitErrDetail:='';
+
+//----------------------------------------------------------
+//Dynamisches Erzeugen aller FxComp-Elemente dieser Baugruppe. 
+//Basis hierfür ist die globale Liste des Instance-Managers.
+l_i_CompItemCount:=FxGetInstanceManager().P_CompItemRegistered;
+FOR l_i_I:=0 TO (l_i_CompItemCount-1) DO
+	l_ptr_stc_FxCompItemDesc:=FxGetInstanceManager().M_GetCompItemDesc(l_i_I);
+	IF l_ptr_stc_FxCompItemDesc>0 THEN
+		IF NOT l_ptr_stc_FxCompItemDesc^.b_InitDone THEN
+			//Prüfen, ob das Item zu dieser Komponente gehört
+			IF  FxGetInstanceManager().M_IsValidParent(i_str_Parent:=l_str_Path, i_str_Child:=l_ptr_stc_FxCompItemDesc^.str_Path) THEN
+				l_ptr_stc_FxCompItemDesc^.b_InitDone := TRUE;
+				M_InitAddItem(i_ptr_fb_FxCompItem:=l_ptr_stc_FxCompItemDesc^.ptr_fb_Item, i_str_FullPath:=l_ptr_stc_FxCompItemDesc^.str_Path);
+			END_IF
+		END_IF
+	ELSE
+		l_b_InitErr:=TRUE;
+		l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, INT_TO_STRING(l_i_I));
+		l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, ':CompItem=NULL|');
+	END_IF
+END_FOR
+
+l_i_CompMsgCount:=FxGetInstanceManager().P_CompMsgRegistered;
+FOR l_i_I:=0 TO (l_i_CompMsgCount-1) DO
+	l_ptr_stc_FxCompMsgDesc:=FxGetInstanceManager().M_GetCompMsgDesc(l_i_I);
+	IF l_ptr_stc_FxCompMsgDesc>0 THEN
+		IF NOT l_ptr_stc_FxCompMsgDesc^.b_InitDone THEN
+			//Prüfen, ob das Item zu dieser Komponente gehört
+			IF  FxGetInstanceManager().M_IsValidParent(i_str_Parent:=l_str_Path, i_str_Child:=l_ptr_stc_FxCompMsgDesc^.str_Path) THEN
+				l_ptr_stc_FxCompMsgDesc^.b_InitDone := TRUE;
+				M_InitAddMsg(i_ptr_fb_FxCompMsg:=l_ptr_stc_FxCompMsgDesc^.ptr_fb_Msg, i_str_FullPath:=l_ptr_stc_FxCompMsgDesc^.str_Path);
+			END_IF
+		END_IF
+	ELSE
+		l_b_InitErr:=TRUE;
+		l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, INT_TO_STRING(l_i_I));
+		l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, ':CompMsg=NULL|');
+	END_IF
+END_FOR
+
+l_i_CompParamCount:=FxGetInstanceManager().P_CompParamRegistered;
+FOR l_i_I:=0 TO (l_i_CompParamCount-1) DO
+	l_ptr_stc_FxCompParamDesc:=FxGetInstanceManager().M_GetCompParamDesc(l_i_I);
+	IF l_ptr_stc_FxCompParamDesc>0 THEN
+		IF NOT l_ptr_stc_FxCompParamDesc^.b_InitDone THEN
+			//Prüfen, ob das Item zu dieser Komponente gehört
+			IF  FxGetInstanceManager().M_IsValidParent(i_str_Parent:=l_str_Path, i_str_Child:=l_ptr_stc_FxCompParamDesc^.str_Path) THEN
+				l_ptr_stc_FxCompParamDesc^.b_InitDone := TRUE;
+				M_InitAddParam(i_ptr_fb_FxCompParam:=l_ptr_stc_FxCompParamDesc^.ptr_fb_CompParam, i_str_FullPath:=l_ptr_stc_FxCompParamDesc^.str_Path);
+			END_IF
+		END_IF
+	ELSE
+		l_b_InitErr:=TRUE;
+		l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, INT_TO_STRING(l_i_I));
+		l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, ':CompParam=NULL|');
+	END_IF
+END_FOR
+
+
+l_b_InitDone:=NOT l_b_InitErr;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InitAddItem" Id="{557cf9da-1abb-4466-bbae-2c14fd94ee95}">
+      <Declaration><![CDATA[METHOD PRIVATE M_InitAddItem : BOOL
+VAR_INPUT
+	    i_ptr_fb_FxCompItem:POINTER TO FxCompItem_V2;
+	      i_str_FullPath:STRING;
+END_VAR
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (l_i_ItemCount < gvFxStdLib.gc_i_MaxItemNo) THEN
+	l_a_stc_ItemArr[l_i_ItemCount].ptr_fb_Item := i_ptr_fb_FxCompItem;
+	l_a_stc_ItemArr[l_i_ItemCount].str_Path := FxTrimInstancePath(i_str_FullPath);
+	i_ptr_fb_FxCompItem^.M_Init();
+	l_i_ItemCount:=l_i_ItemCount + 1;
+	M_InitAddItem:=TRUE;
+ELSE
+	M_InitAddItem:=FALSE;
+	l_b_InitErr:=TRUE;
+	l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, 'ItemMaxCountExceeded|');
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InitAddMsg" Id="{8b96d0da-ee10-468d-b57e-14489165d036}">
+      <Declaration><![CDATA[METHOD PRIVATE M_InitAddMsg : BOOL
+VAR_INPUT
+	    i_ptr_fb_FxCompMsg:POINTER TO FxCompMsg_V2;
+	      i_str_FullPath:STRING;
+END_VAR
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (l_i_MsgCount < gvFxStdLib.gc_i_MaxMsgNo) THEN
+	l_a_stc_MsgArr[l_i_MsgCount].ptr_fb_Msg  := i_ptr_fb_FxCompMsg;
+	l_a_stc_MsgArr[l_i_MsgCount].str_Path := FxTrimInstancePath(i_str_FullPath);
+	i_ptr_fb_FxCompMsg^.M_Init();
+	l_i_MsgCount:=l_i_MsgCount + 1;
+	M_InitAddMsg:=TRUE;
+ELSE
+	M_InitAddMsg:=FALSE;
+	l_b_InitErr:=TRUE;
+	l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, 'MsgMaxCountExceeded|');
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InitAddParam" Id="{28305b98-3804-49a1-97be-602b764c62a8}">
+      <Declaration><![CDATA[METHOD PRIVATE M_InitAddParam : BOOL
+VAR_INPUT
+	    i_ptr_fb_FxCompParam:POINTER TO FxCompParam_V3;
+	      i_str_FullPath:STRING;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (l_i_ParamCount < gvFxStdLib.gc_i_MaxParamNo) THEN
+	l_a_stc_ParamArr[l_i_ParamCount].ptr_fb_CompParam  := i_ptr_fb_FxCompParam;
+	l_a_stc_ParamArr[l_i_ParamCount].str_Path  := FxTrimInstancePath(i_str_FullPath);
+	i_ptr_fb_FxCompParam^.M_Init();
+	l_i_ParamCount:=l_i_ParamCount + 1;
+	M_InitAddParam:=TRUE;
+ELSE
+	M_InitAddParam:=FALSE;
+	l_b_InitErr:=TRUE;
+	l_str_InitErrDetail:=CONCAT(l_str_InitErrDetail, 'ParamMaxCountExceeded|');
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_CompNo" Id="{8c5453bb-8739-421e-9d09-7dbd53144d2c}">
+      <Declaration><![CDATA[PROPERTY P_CompNo : INT]]></Declaration>
+      <Get Name="Get" Id="{ebd692db-635a-4a58-ba2a-c1b83df0ef42}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_CompNo:=l_i_CompNo;
+]]></ST>
+        </Implementation>
+      </Get>
+      <Set Name="Set" Id="{06abafea-15f9-4a52-bd86-bc0738862a33}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[l_i_CompNo:=P_CompNo;
+]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Property Name="P_ControlPar" Id="{cbfa8460-8dcb-46a7-9f03-3c886f19a46a}">
+      <Declaration><![CDATA[PROPERTY P_ControlPar : stc_FxControlPar]]></Declaration>
+      <Set Name="Set" Id="{b80305a9-155a-4c78-b074-4910f106ac08}">
+        <Declaration><![CDATA[VAR 
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[l_stc_ControlPar:=P_ControlPar;
+]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Property Name="P_InitOK" Id="{978a2635-39cb-4f4d-8fe4-ea4810378d8a}">
+      <Declaration><![CDATA[PROPERTY P_InitOK : BOOL]]></Declaration>
+      <Get Name="Get" Id="{560ac72c-72a3-4c62-b7f9-ab1fe106df0b}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_InitOK:=l_b_InitDone AND (NOT l_b_InitErr);]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_InstancePath" Id="{19ae7598-0787-4036-80ce-219dfa266b74}">
+      <Declaration><![CDATA[PROPERTY P_InstancePath : STRING]]></Declaration>
+      <Get Name="Get" Id="{68ff5d13-7c23-4c70-9c04-82672b345534}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_InstancePath:=l_str_Path;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxComponent_V2">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.M_Execute">
+      <LineId Id="3" Count="202" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.M_GetUIConfig">
+      <LineId Id="3" Count="134" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.M_GetUIItemCount">
+      <LineId Id="3" Count="12" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.M_Init">
+      <LineId Id="3" Count="66" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.M_InitAddItem">
+      <LineId Id="3" Count="9" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.M_InitAddMsg">
+      <LineId Id="3" Count="10" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.M_InitAddParam">
+      <LineId Id="3" Count="10" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.P_CompNo.Get">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.P_CompNo.Set">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.P_ControlPar.Set">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.P_InitOK.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxComponent_V2.P_InstancePath.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

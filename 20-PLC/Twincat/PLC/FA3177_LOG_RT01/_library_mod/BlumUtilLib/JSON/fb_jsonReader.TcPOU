@@ -1,0 +1,369 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_jsonReader" Id="{8981876b-b702-4d14-a393-c9aae6dace7a}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_jsonReader
+(*
+short description	:	JSON reader
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein bietet Funktionen zum deserialisieren von JSON Daten innerhalb eines Strings/Arrays und schreibt diese in eine Zieldatenstruktur.
+	Die Zieldatenstruktur benötigt eine Datentyp Reflektions Tabelle damit eine Zurodnung der Elemente der Struktur zu den Symbolen im JSON hergestellt werden kann.
+
+Anwendung:
+----------
+	Zuerst einen Eingangsstring anhängen und die Aktion a_analyze aufrufen. Nun wird der JSON String analysiert und für die Weiterverarbeitung vorbereitet.
+	Dann muss eine Subrange aus dem JSON ausgewählt werden. Das Subrange kann das ganze JSON sein, ein Objekt mit Namen (ContainerName angeben) oder alle Elemente auf dem ROOT Knoten.
+	Zum Schluss muss die Datentyp Reflektions Tabelle und das Zieldaten Struct angegeben und die Aktion a_interpretSubrangeWithReflection aufgerufen werden. Hierbei werden die JSON Daten in
+	der ausgewählten Subrange in den Zieldatentyp geschrieben.
+	Wenn im Anschluss eine andere Subrange interpretiert werden soll, kann dies ohne ein erneuten Aufruf von a_analyze erfolgen.
+
+*)
+VAR_INPUT
+
+	i_ptstr_jsonInputData							:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* JSON Eingangsstring *)
+	i_ui_sizeOfJsonInputData						:UINT;	(* Größe des JSON Eingangsstringes in bytes *)
+
+	i_str_containerName								:STRING(JSON_Configuration.c_ui_jsonSubrangeMaxLenghtOfContainerName);		(* Name des JSON Containers (Object oder Array) *)
+	
+	i_pt_jsonTypeRefTable							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol {flag nowatch};	(* JSON Datentyp Reflektions Tabelle *)
+	i_ui_nbOfElementsTypeRefTable					:UINT;	(* Anzahl der Elemente Datentyp Reflektions Tabelle *)
+	
+	i_pvo_destinationData							:PVOID;		(* Zeiger auf Zieldaten (Muss gleich sein wie in der Reflektions Tabelle beschrieben ist) *)
+	i_udi_sizeOfDestinationData					:UDINT;		(* Größe der Zieldaten *)
+	
+END_VAR
+
+VAR_OUTPUT
+	
+	o_b_commandSuccessful		:BOOL;		(* Kommando erfolgreich bearbeitet *) 
+	o_b_error						:BOOL;		(* Fehler bei der Ausführung des letzten Kommandos *)
+	
+	o_error							:tJsonError;(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+
+	o_ui_offsetBeginOfJsonInInputData	:UINT;	(* Offset wo der Begin der JSON Daten in den Eingangsstring gefunden wurde *) 
+	o_ui_offsetEndOfJsonInInputData		:UINT;	(* Offset wo das Ende JSON Daten in den Eingangsstring gefunden wurde *) 
+		
+END_VAR
+
+VAR
+	
+	l_ui_idxLastElementLexTokenList			:UINT;	(* Index des Letzten geschriebenen Elementes in der Lexikalischen Token Liste *)
+	l_ui_idxLastElementAbstractSyntaxTree	:UINT;	(* Index des Letzten geschriebenen Elementes in dem AST *)
+	l_ui_idxLastElementSubrangeBuffer		:UINT;	(* Index des Letzten geschriebenen Elementes in dem Subrange Puffer *)
+	
+	l_b_retVal	:BOOL;	(* Rückgabewert Funktion *)
+	
+	l_lexicalTokenList			:ARRAY[1..JSON_Configuration.c_ui_jsonReaderNbOfElementsLexicalTokenList] OF tJsonLexToken;	(* Lexikalische Token Liste *)
+	l_abstractSyntaxTree			:ARRAY[1..JSON_Configuration.c_ui_jsonReaderNbOfElementsAbstractSyntaxTree] OF tJsonAstNode;	(* AST *) 
+	l_astSubrangeBuffer			:ARRAY[1..JSON_Configuration.c_ui_jsonReaderNbOfElementsSubrangeBuffer] OF tJsonAstSubrange;	(* Subrange Puffer *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+]]></ST>
+    </Implementation>
+    <Action Name="a_analyze" Id="{794f3fb6-9b0a-4117-b7da-65dd7e55feda}">
+      <Implementation>
+        <ST><![CDATA[(* a_analyze *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* Lexikalische Analyse *)
+l_b_retVal := 
+	f_jsonLexer(
+		i_ptstr_jsonInputData					:= i_ptstr_jsonInputData, 
+		i_ui_sizeOfJsonInputData				:= i_ui_sizeOfJsonInputData, 
+		i_pt_lexTokenList							:= ADR(l_lexicalTokenList), 
+		i_ui_nbOfElementsLexTokenList			:= JSON_Configuration.c_ui_jsonReaderNbOfElementsLexicalTokenList, 
+		io_error										:= o_error,
+		io_ui_offsetBeginOfJsonInInputData	:= o_ui_offsetBeginOfJsonInInputData, 
+		io_ui_offsetEndOfJsonInInputData		:= o_ui_offsetEndOfJsonInInputData, 
+		io_ui_indexLastElementLexTokenList	:= l_ui_idxLastElementLexTokenList
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+(* Lexikalische Token Liste Parsen *)
+l_b_retVal := 
+	f_jsonParser(
+		i_pt_lexTokenList									:= ADR(l_lexicalTokenList), 
+		i_ui_nbOfElementsLexTokenList					:= l_ui_idxLastElementLexTokenList, 
+		i_pt_abstractSyntaxTree							:= ADR(l_abstractSyntaxTree), 
+		i_ui_nbOfElementsAbstractSyntaxTree			:= JSON_Configuration.c_ui_jsonReaderNbOfElementsAbstractSyntaxTree, 
+		io_error												:= o_error, 
+		io_ui_indexLastElementAbstractSyntaxTree	:= l_ui_idxLastElementAbstractSyntaxTree
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_clearAllBuffers" Id="{35b8e9b0-9420-4095-be54-b46083980e87}">
+      <Implementation>
+        <ST><![CDATA[(* a_clearAllBuffers *)
+(* Diese Aktion muss durch den Anwender im normalfall nicht aufgerufen werden. Hier werden alle Internen Puffer gelöscht (Für Versuchs / IB Zwecke) *)
+
+i_ptstr_jsonInputData 			:= 0;
+i_ui_sizeOfJsonInputData 		:= UINT#0;
+i_pt_jsonTypeRefTable 			:= 0;
+i_ui_nbOfElementsTypeRefTable := UINT#0;
+i_pvo_destinationData			:= 0;
+i_udi_sizeOfDestinationData 	:= UDINT#0;
+
+MEMSET(destAddr := ADR(i_str_containerName),		fillByte := 16#00, n:= SIZEOF(i_str_containerName));
+
+MEMSET(destAddr := ADR(l_lexicalTokenList), 		fillByte := 16#00, n:= SIZEOF(l_lexicalTokenList));
+MEMSET(destAddr := ADR(l_abstractSyntaxTree), 	fillByte := 16#00, n:= SIZEOF(l_abstractSyntaxTree));
+MEMSET(destAddr := ADR(l_astSubrangeBuffer), 	fillByte := 16#00, n:= SIZEOF(l_astSubrangeBuffer));
+
+l_ui_idxLastElementLexTokenList 			:= UINT#0;
+l_ui_idxLastElementAbstractSyntaxTree 	:= UINT#0;
+l_ui_idxLastElementSubrangeBuffer 		:= UINT#0;
+l_b_retVal :=  FALSE;
+
+o_ui_offsetBeginOfJsonInInputData 	:= UINT#0;
+o_ui_offsetEndOfJsonInInputData 		:= UINT#0;
+o_b_commandSuccessful 					:= FALSE;
+o_b_error 									:= FALSE;
+
+MEMSET(destAddr := ADR(o_error), fillByte := 16#00, n:= SIZEOF(o_error));
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_getNextSubrangeForContainer" Id="{9005d854-29bb-461d-803f-3d84de0ddfa1}">
+      <Implementation>
+        <ST><![CDATA[(* a_getNextSubrangeForContainer *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+l_ui_idxLastElementSubrangeBuffer := UINT#1;
+
+l_b_retVal := 
+	f_jsonGetNextSubrangeForContainerInAST(
+		i_str_containerName						:= i_str_containerName, 
+		i_pt_jsonAstSubrange						:= ADR(l_astSubrangeBuffer[1]), 
+		i_ptstr_jsonInputData					:= i_ptstr_jsonInputData, 
+		i_ui_sizeOfJsonInputData				:= MIN(o_ui_offsetEndOfJsonInInputData, i_ui_sizeOfJsonInputData), 
+		i_pt_lexTokenList							:= ADR(l_lexicalTokenList), 
+		i_ui_nbOfElementsLexTokenList			:= l_ui_idxLastElementLexTokenList, 
+		i_pt_abstractSyntaxTree					:= ADR(l_abstractSyntaxTree), 
+		i_ui_nbOfElementsAbstractSyntaxTree	:= l_ui_idxLastElementAbstractSyntaxTree, 
+		io_error										:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_getSubrangeForContainer" Id="{2656eea8-42ea-4398-83b5-ac88819b7714}">
+      <Implementation>
+        <ST><![CDATA[(* a_getSubrangeForContainer *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+l_ui_idxLastElementSubrangeBuffer := UINT#1;
+
+l_b_retVal := 
+	f_jsonGetSubrangeForContainerInAST(
+		i_str_containerName						:= i_str_containerName, 
+		i_pt_jsonAstSubrange						:= ADR(l_astSubrangeBuffer[1]), 
+		i_ptstr_jsonInputData					:= i_ptstr_jsonInputData, 
+		i_ui_sizeOfJsonInputData				:= MIN(o_ui_offsetEndOfJsonInInputData, i_ui_sizeOfJsonInputData), 
+		i_pt_lexTokenList							:= ADR(l_lexicalTokenList), 
+		i_ui_nbOfElementsLexTokenList			:= l_ui_idxLastElementLexTokenList, 
+		i_pt_abstractSyntaxTree					:= ADR(l_abstractSyntaxTree), 
+		i_ui_nbOfElementsAbstractSyntaxTree	:= l_ui_idxLastElementAbstractSyntaxTree, 
+		io_error										:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_getSubrangeForEachKvpInRoot" Id="{68d50211-a5cf-472b-bfaf-4d4c21ab0f5a}">
+      <Implementation>
+        <ST><![CDATA[(* a_getSubrangeForEachKvpInRoot *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+l_b_retVal := 
+	f_jsonGetSubrangeBufferForKvpInRootObject(
+		i_pt_jsonAstSubrangeBuffer						:= ADR(l_astSubrangeBuffer),
+		i_ui_nbOfElementsSubrangeBuffer				:= JSON_Configuration.c_ui_jsonReaderNbOfElementsSubrangeBuffer,
+		i_ptstr_jsonInputData							:= i_ptstr_jsonInputData, 
+		i_ui_sizeOfJsonInputData						:= MIN(o_ui_offsetEndOfJsonInInputData, i_ui_sizeOfJsonInputData), 
+		i_pt_lexTokenList									:= ADR(l_lexicalTokenList), 
+		i_ui_nbOfElementsLexTokenList					:= l_ui_idxLastElementLexTokenList, 
+		i_pt_abstractSyntaxTree							:= ADR(l_abstractSyntaxTree), 
+		i_ui_nbOfElementsAbstractSyntaxTree			:= l_ui_idxLastElementAbstractSyntaxTree, 
+		io_error												:= o_error,
+		io_ui_indexLastElementSubrangeBuffer		:= l_ui_idxLastElementSubrangeBuffer
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_getSubrangeForFirstKvpBlockInRoot" Id="{600b3c96-5357-4b3b-97e8-5c3ab1cacd8d}">
+      <Implementation>
+        <ST><![CDATA[(* a_getSubrangeForFirstKvpBlockInRoot *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+l_ui_idxLastElementSubrangeBuffer := UINT#1;
+
+l_b_retVal := 
+	f_jsonGetSubrangeForFirstKvpBlockInRootObject(
+		i_pt_jsonAstSubrange								:= ADR(l_astSubrangeBuffer[1]), 
+		i_ptstr_jsonInputData							:= i_ptstr_jsonInputData, 
+		i_ui_sizeOfJsonInputData						:= MIN(o_ui_offsetEndOfJsonInInputData, i_ui_sizeOfJsonInputData), 
+		i_pt_lexTokenList									:= ADR(l_lexicalTokenList), 
+		i_ui_nbOfElementsLexTokenList					:= l_ui_idxLastElementLexTokenList, 
+		i_pt_abstractSyntaxTree							:= ADR(l_abstractSyntaxTree), 
+		i_ui_nbOfElementsAbstractSyntaxTree			:= l_ui_idxLastElementAbstractSyntaxTree, 
+		io_error												:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_getSubrangeForWholeJson" Id="{19696f65-020d-44d9-987c-69986ada6f99}">
+      <Implementation>
+        <ST><![CDATA[(* a_getSubrangeForWholeJson *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+l_ui_idxLastElementSubrangeBuffer := UINT#1;
+
+l_b_retVal := 
+	f_jsonGetSubrangeForWholeJson(
+		i_pt_jsonAstSubrange						:= ADR(l_astSubrangeBuffer[1]), 
+		i_ptstr_jsonInputData					:= i_ptstr_jsonInputData, 
+		i_ui_sizeOfJsonInputData				:= MIN(o_ui_offsetEndOfJsonInInputData, i_ui_sizeOfJsonInputData), 
+		i_pt_lexTokenList							:= ADR(l_lexicalTokenList), 
+		i_ui_nbOfElementsLexTokenList			:= l_ui_idxLastElementLexTokenList, 
+		i_pt_abstractSyntaxTree					:= ADR(l_abstractSyntaxTree), 
+		i_ui_nbOfElementsAbstractSyntaxTree	:= l_ui_idxLastElementAbstractSyntaxTree, 
+		io_error										:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_interpretSubrangeWithReflection" Id="{b72e281d-fa0e-488d-a0b1-7747db79549e}">
+      <Implementation>
+        <ST><![CDATA[(* a_interpretSubrangeWithReflection *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+l_b_retVal := 
+	f_jsonInterpreterForSubrangeBuffer(
+		i_pt_jsonAstSubrangeBuffer					:= ADR(l_astSubrangeBuffer), 
+		i_ui_nbOfElementsSubrangeBuffer			:= l_ui_idxLastElementSubrangeBuffer, 
+		i_ptstr_jsonInputData						:= i_ptstr_jsonInputData, 
+		i_ui_sizeOfJsonInputData					:= MIN(o_ui_offsetEndOfJsonInInputData, i_ui_sizeOfJsonInputData), 
+		i_pt_lexTokenList								:= ADR(l_lexicalTokenList), 
+		i_ui_nbOfElementsLexTokenList				:= l_ui_idxLastElementLexTokenList, 
+		i_pt_abstractSyntaxTree						:= ADR(l_abstractSyntaxTree), 
+		i_ui_nbOfElementsAbstractSyntaxTree		:= l_ui_idxLastElementAbstractSyntaxTree, 
+		i_pt_jsonTypeRefTable						:= i_pt_jsonTypeRefTable, 
+		i_ui_nbOfElementsTypeReflectionTable	:= i_ui_nbOfElementsTypeRefTable, 
+		i_pvo_destinationData						:= i_pvo_destinationData, 
+		i_udi_sizeOfDestinationData				:= i_udi_sizeOfDestinationData, 
+		io_error											:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

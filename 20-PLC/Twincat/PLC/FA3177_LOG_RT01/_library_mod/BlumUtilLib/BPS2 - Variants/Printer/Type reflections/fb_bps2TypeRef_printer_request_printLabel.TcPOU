@@ -1,0 +1,93 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_bps2TypeRef_printer_request_printLabel" Id="{85aab94f-9389-4fb6-9177-8929e1136953}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_bps2TypeRef_printer_request_printLabel
+(*
+short description	:	BPS2 (BypassProcessingService JSON) - Variant printer reflection table request print label
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, JSON, BPS JSON
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion generiert eine Datentyp Reflexions Tabelle für den unten angegebenen Datentyp (l_pt_refSymbolPtr). Die Tabelle
+	wird dann unter "o_typeReflectionTable" ausgegeben.
+	
+Anwendung:
+----------
+	Baustein aufrufen (Task oder konkurrierender Aufruf aus mehreren Tasks ist egeal). Bei erfolgreicher ausführung ist "o_b_done" TRUE.	
+
+*)
+VAR_OUTPUT CONSTANT
+
+	oc_ui_nbOfElementsTypeRefTable	:UINT := 6;
+	
+END_VAR
+
+VAR_OUTPUT
+	
+	o_b_done							:BOOL;
+	o_uxi_myOnlineChangeCount	:UDINT := 65535;
+	o_typeReflectionTable		:ARRAY[1..oc_ui_nbOfElementsTypeRefTable] OF tJsonReflectionSymbol;
+	
+END_VAR
+
+VAR
+	
+	l_pt_refSymbolPtr				:POINTER TO tBps2_printer_request_printLabel;
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF o_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+	
+	o_typeReflectionTable[1].str_symbol	:= 'AN';
+	o_typeReflectionTable[1].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[1].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.machine));
+	o_typeReflectionTable[1].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.machine);
+	
+	o_typeReflectionTable[2].str_symbol	:= 'EV';
+	o_typeReflectionTable[2].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[2].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.str_labelVariant));
+	o_typeReflectionTable[2].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.str_labelVariant);
+	
+	o_typeReflectionTable[3].str_symbol	:= 'AK';
+	o_typeReflectionTable[3].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[3].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.blumOrder));
+	o_typeReflectionTable[3].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.blumOrder);
+	
+	o_typeReflectionTable[4].str_symbol	:= 'DQ';
+	o_typeReflectionTable[4].valueType	:= enJsonReflectionValueType.jsonRVT_real;
+	o_typeReflectionTable[4].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.r_printOffset_latheral));
+	o_typeReflectionTable[4].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.r_printOffset_latheral);
+	
+	o_typeReflectionTable[5].str_symbol	:= 'DL';
+	o_typeReflectionTable[5].valueType	:= enJsonReflectionValueType.jsonRVT_real;
+	o_typeReflectionTable[5].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.r_printOffset_longitudinal));
+	o_typeReflectionTable[5].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.r_printOffset_longitudinal);
+	
+	o_typeReflectionTable[6].str_symbol	:= 'AZ';
+	o_typeReflectionTable[6].valueType	:= enJsonReflectionValueType.jsonRVT_integer;
+	o_typeReflectionTable[6].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.di_labelCount));
+	o_typeReflectionTable[6].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.di_labelCount);
+		
+	o_uxi_myOnlineChangeCount := _AppInfo.OnlineChangeCnt;
+	
+	o_b_done := TRUE;
+	
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

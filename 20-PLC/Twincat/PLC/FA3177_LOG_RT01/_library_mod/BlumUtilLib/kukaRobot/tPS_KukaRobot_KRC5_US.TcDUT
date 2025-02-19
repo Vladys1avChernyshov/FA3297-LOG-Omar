@@ -1,0 +1,557 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="tPS_KukaRobot_KRC5_US" Id="{e8734e16-865d-4a8f-88ee-637a9924b0cf}">
+    <Declaration><![CDATA[TYPE tPS_KukaRobot_KRC5_US :
+(*
+short description	:	tPS_KukaRobot_KRC5_US
+versionNo.			:	1.21
+adaptationNo. 		:	1.00 
+date					:	2022-10-13
+programmer			:	Alge Thomas
+
+(* Stand basiert auf der "tPS_KukaRobot_KRC4_US"  V2.40 *)
+
+(c) BLUM 2022
+changes TO version      :  1.00     on <2023-01-05> BY <alt>:	 	- "fiscGmlStepDone" hinzugefügt
+																						- "V_WorkspaceJumpMode" hinzugefügt
+changes TO version      :  1.01     on <2023-03-27> BY <alt>:	 	- "A_test workspace with optional error" in "A_workspace inquiry with optional error" umbenannt
+																					 	- "V_test workspace" in "V_workspace inquiry" umbenannt
+changes TO version      :  1.10     on <2024-05-01> BY <davs>:	 	- Added orientation, approach, isPalletisingMovement
+changes TO version      :  1.20     on <2024-09-06> BY <davs>:	 	- A_sendAdditionalVelocityAccelParameters hinzugefügt
+changes TO version      :  ?.??     on <yyyy-mm-dd> BY <name>:	 	- ....
+------------------------------------------------------------------------------------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: 	- ....
+
+
+*)
+STRUCT
+
+
+	command									:INT;
+															(*ENUM(	10= A_selection,
+																		11= A_change step,
+																		30= V_robot at position or branch condition,
+																		60 = A_abort current job [Reset robot program],
+																		70 = A_workspace inquiry with optional error,
+																		71 = V_workspace inquiry)*)
+															(*PARAMHELP LANG DE (
+																						[selection]: Typ- Job- Step- Auswahl\n
+																						[change step]: Stepnummer im aktuell aktiven Job erhöhen.\n
+																						Voraussetzung ist das der letzte "selection" Schritt mit der Variante\n
+																						"leave shape immediatly" verlassen wurde.\n		
+																						[robot at position or branch condition]: Prüfen ob der Roboter die Position erreicht hat,\n
+																						 oder eine Fehlerbedingung ausgelöst hat \n					
+																						[abort current job]: aktuellen Job abbrechen\n
+																						[test workspace with optional error]:Arbeitsbereichszustand prüfen und ggf Fehler ausgeben\n
+																						[test workspace]:Arbeitsbereich prüfen und im Fehlerfall verzweigen. )*)
+															(*PARAMHELP LANG EN (
+																						[selection]: typ- job- step- selection\n
+																						[change step]: change step in current job\n
+																						To use this, a GML shape with "selection" and "leave shape immediatly" option has to be called first.\n		
+																						[robot at position or branch condition]: test if robot is at position,\n
+																						 or a error condition is set\n					
+																						[abort current job]: cancel current job\n
+																						[test workspace with optional error]:test workspace condition, show error if option is set.\n
+																						[test workspace]:test workspace condition, jump on error )*)
+															(*VARTYPE (C) *)
+
+	variant								:INT;		(*ENUM(	1= leave shape immediatly(ENUMDISPLAY(command=10:11)),
+																	2= leave shape when step is reached(ENUMDISPLAY(command=10:11)),
+																	3= branch on collision (ENUMDISPLAY(command=30)),
+																	4= branch on collision or extra condition (ENUMDISPLAY(command=30)),
+																	5= branch on condition (ENUMDISPLAY(command=30)))*)
+															(*PARAMHELP LANG DE (Schrittvariante\n
+																						[leave shape immediatly]:Der GML-Schritt wird sofort verlassen nachdem der Roboter das Kommando akzeptiert hat.\n
+																						[leave shape when step is reached]:Der GML-Schritt wird erst verlassen wenn der vorgewählte Step erreicht ist.\n
+																						[branch on collision]:Verzweige bei Kollision\n
+																						[branch on collision or extra condition]:Verzweige bei Kollision oder zusätzlicher Bedingung\n
+																						[branch on condition]:Verzweige wenn Bedingung erfüllt ist.)*)
+															(*PARAMHELP LANG EN (GML Variant)*)
+															(*DISPLAY2 (command=10:11:30)*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (2)*)
+
+
+	variable									:BOOL;
+															(*DISPLAY2 ((command = 30) & (variant=4:5))*)
+															(*VARTYPE (I)*)
+															
+	branch_condition						:BOOL;		
+															(*DISPLAY2 ((command = 30) & (variant=4:5))*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (TRUE)*)												
+
+
+	Workspaces								:INT(1..2);	(*DISPLAY2 (command = 71)*)
+																(*ENUM (1 = 1 Workspace,
+																		  2 = 2 Workspaces)
+																*)
+
+
+	Workspace_Number						:INT(0..32);
+															(*ENUM (0 = HOME,
+																	  1 = Workspace 1 (Robot Workspace),
+																	  2 = Workspace 2 (fast),
+																	  3 = Workspace 3 (fast),
+																	  4 = Workspace 4 (fast),
+																	  5 = Workspace 5 (fast),
+																	  6 = Workspace 6 (fast),
+																	  7 = Workspace 7 (fast),
+																	  8 = Workspace 8 (fast),
+																	  9 = Workspace 9 (slow),
+																	  10 = Workspace 10 (slow),
+																	  11 = Workspace 11 (slow),
+																	  12 = Workspace 12 (slow),
+																	  13 = Workspace 13 (slow),
+																	  14 = Workspace 14 (slow),
+																	  15 = Workspace 15 (slow),
+																	  16 = Workspace 16 (slow),
+																	  17 = Workspace 17 (slow),
+																	  18 = Workspace 18 (slow),
+																	  19 = Workspace 19 (slow),
+																	  20 = Workspace 20 (slow),
+																	  21 = Workspace 21 (slow),
+																	  22 = Workspace 22 (slow),
+																	  23 = Workspace 23 (slow),
+																	  24 = Workspace 24 (slow),
+																	  25 = Workspace 25 (slow),
+																	  26 = Workspace 26 (slow),
+																	  27 = Workspace 27 (slow),
+																	  28 = Workspace 28 (slow),
+																	  29 = Workspace 29 (slow),
+																	  30 = Workspace 30 (slow),
+																	  31 = Workspace 31 (slow),
+																	  32 = Workspace 32 (slow)) *)		
+															(*PARAMHELP LANG DE (Nummer des zu prüfenden Workspace. (1..32))*)
+															(*PARAMHELP LANG EN (Number of the workspace. (1..32))*)
+															(*DISPLAY2 (command = 70:71)*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (1)*)
+															
+	workspace_condition					:BOOL;
+															(*DISPLAY2 (command = 70)*)
+															(*PARAMHELP LANG DE (Der Arbeitsbereich ist aktiv, wenn der Arbeitsbereich wie folgt definiert ist:\n
+																						INSIDE = der TCP oder der Flansch in der Arbeitsbereich Box ist.\n
+																						TCP_INSIDE = der TCP in der Arbeitsbereich Box ist.\n
+																						OUTSIDE = der TCP oder das Nullframe außerhalb der Arbeitsbereich Box ist.\n
+																						TCP_OUTSIDE = der TCP außerhalb der Arbeitsbereich Box ist.\n
+)*)
+															(*PARAMHELP LANG EN ((The workspace is active when the workspace is set to:\n
+																						INSIDE = TCP or flange is inside the workspace box.\n
+																						TCP_INSIDE = TCP is inside the workspace box.\n
+																						OUTSIDE = TCP or flange is outside of the workspace box.\n
+																						TCP_OUTSIDE = TCP is outside of the workspace box.\n
+)*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (TRUE)*)
+															(* ENUM (FALSE = not activated,
+																		TRUE = activated)*)
+
+
+	Workspace_2_Number					:INT(0..32);
+															(*DISPLAY2 (command = 71 & Workspaces=2)*)
+															(*ENUM (0 = HOME,
+																	  1 = Workspace 1 (Robot Workspace),
+																	  2 = Workspace 2 (fast),
+																	  3 = Workspace 3 (fast),
+																	  4 = Workspace 4 (fast),
+																	  5 = Workspace 5 (fast),
+																	  6 = Workspace 6 (fast),
+																	  7 = Workspace 7 (fast),
+																	  8 = Workspace 8 (fast),
+																	  9 = Workspace 9 (slow),
+																	  10 = Workspace 10 (slow),
+																	  11 = Workspace 11 (slow),
+																	  12 = Workspace 12 (slow),
+																	  13 = Workspace 13 (slow),
+																	  14 = Workspace 14 (slow),
+																	  15 = Workspace 15 (slow),
+																	  16 = Workspace 16 (slow),
+																	  17 = Workspace 17 (slow),
+																	  18 = Workspace 18 (slow),
+																	  19 = Workspace 19 (slow),
+																	  20 = Workspace 20 (slow),
+																	  21 = Workspace 21 (slow),
+																	  22 = Workspace 22 (slow),
+																	  23 = Workspace 23 (slow),
+																	  24 = Workspace 24 (slow),
+																	  25 = Workspace 25 (slow),
+																	  26 = Workspace 26 (slow),
+																	  27 = Workspace 27 (slow),
+																	  28 = Workspace 28 (slow),
+																	  29 = Workspace 29 (slow),
+																	  30 = Workspace 30 (slow),
+																	  31 = Workspace 31 (slow),
+																	  32 = Workspace 32 (slow)) *)		
+															(*PARAMHELP LANG DE (Nummer des zu prüfenden Workspace. (1..32))*)
+															(*PARAMHELP LANG EN (Number of the workspace. (1..32))*)
+															(*DISPLAY2 (command = 70:71)*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (1)*)
+
+
+	V_WorkspaceJumpMode					:INT;
+															(* DISPLAY2 (command = 71)*)
+																(* ENUM( 1=Jump if workspace is activated (ENUMDISPLAY(Workspaces=1)),
+																			2=Jump if workspace is not activated(ENUMDISPLAY(Workspaces=1)),
+																			3=Jump if at least one workspace is activated(ENUMDISPLAY(Workspaces=2)),
+																			4=Jump if at least one workspace is not activated(ENUMDISPLAY(Workspaces=2)),
+																			5=Jump if all workspaces are activated(ENUMDISPLAY(Workspaces=2)),
+																			6=Jump if all workspaces are not activated(ENUMDISPLAY(Workspaces=2)))*)
+															(* VARTYPE (C) *)
+															(* PARAMHELP LANG EN(Select jump mode) *)
+															(* PARAMHELP LANG DE(Sprung Variante wählen) *)
+															(* DEFVAL(TRUE) *)
+
+	V_JumpMode								:BOOL;
+															(* DISPLAY2 (command = 30)*)
+															(* ENUM( FALSE=Ready if robot is at position,
+																		TRUE=Jump if robot is at position) *)
+															(* VARTYPE (C) *)
+															(* PARAMHELP LANG EN(Select jump mode) *)
+															(* PARAMHELP LANG DE(Sprung Variante wählen) *)
+															(* DEFVAL(TRUE) *)
+															
+	displayError							:BOOL;	(*ENUM      (True=TRUE, False=FALSE)*)
+															(*PARAMHELP LANG DE (TRUE = Fehlermeldung ausgeben\n FALSE = keine Fehlermeldung ausgeben)*)
+															(*PARAMHELP LANG EN (TRUE = display a error message\n FALSE = do not display an error message)*)
+															(*DISPLAY2 (command = 70)*)
+															(*VARTYPE (C,I)*)
+															(*DEFVAL (TRUE)*)
+	
+
+	errorMode								:INT;		(* PARAMHELP LANG DE([errorMode]: \n
+															Fehlerart: \n
+															\n
+															Auswahl: \n
+																- Fehler \n
+																- Meldung \n
+																- Programmstopp-Fehler) *)
+				
+														(* PARAMHELP LANG EN([errorMode]: \n
+															kind of error: \n
+															\n
+															selection: \n
+																- error \n
+																- report \n
+																- programstop-error) *)
+				
+														(* ENUM(0 =error,
+																  1 =report, 
+																  2 =pstError) *)
+	
+														(* DISPLAY2(displayError = True) *)
+														(*DEFVAL (pstError)*)
+														(* VARTYPE(C,I) *)
+
+
+	quitMode								:INT;					
+													(* ENUM(3 =withoutQuit,
+															  4 =quitFromModul,
+															  5 =quitFromZPoint,
+															  6 =quitFromZPointOrModul) *)
+
+													(* DISPLAY2(displayError = True) *)
+													(*DEFVAL (quitFromModul)*)
+													(* VARTYPE(C,I) *)
+
+	timeout									:TIME;			
+
+													(* DISPLAY2(displayError = True) *)
+													(*DEFVAL (t#0s)*)
+													(* VARTYPE(C,I) *)
+													
+	A_repeatableJob						:BOOL;	(*PARAMHELP LANG DE (Wiederholbarer Job\n
+																						[FALSE]:Der Job kann nur 1x  ausgeführt werden, bei mehrfachem Aufruf wird der Schritt sofort verlassen\n
+																						[TRUE]: Der Job kann merfach ausgeführt werden, der Job wird mit gleichen Parametern immer wieder gefahren - z.B. relativ)*)
+															(*PARAMHELP LANG EN (repeatable Job\n
+																						[FALSE]: if job is selected a second time in a row, the shape will leave without sending the job to the robot\n
+																						[TRUE]: job can be executed repeatedly, e.g. move relative x times)*)
+															(*DISPLAY2 (command = 10)*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (FALSE)*)
+
+	A_type									:enKR_Type;
+															(*PARAMHELP LANG DE (Typ auswählen\n
+																						Unter "Typ" werden mehrere verschieden "Jobs" in der Robotersteuerung gruppiert.\n
+																						Vordefiniert ist in der Robotersteuerung der Job 1 und Job 10. Job 1 beinhaltet die Grundstellungsfahrt, \n
+																						Job 10 die Wartungsposition.Weitere Jobs sind in der Regel nicht notwendig. \n    
+																						Die Typen 2 - 10 sind frei für projektbezogene Jobs.\n 
+																						Typ 50: In diesem Typ können Strecken für Greiferwechsel angelegt werden\n
+																						Typ 100: Kann für Wegfahrten zwischen verschiedenen Typen verwendet werden.)*)
+															(*PARAMHELP LANG EN (select typ)*)
+															(*DISPLAY2 (command = 10)*)
+															(*VARTYPE (C,I)*)
+
+	A_job										:INT;
+															(*PARAMHELP LANG DE (Job auswählen\n
+																						Ein "Job" bildet eine Roboterstrecke ab. Jeder Job besteht aus ein- oder mehreren Steps.\n
+																						Ein "Job" sollte immer genau bei der Position starten bzw. enden an der z.B. der Teil geholt oder abgelegt wird.\n
+																						Es sind maximal 253 Steps erlaubt.)*)
+															(*PARAMHELP LANG EN (select job)*)
+															(*DISPLAY2 (command = 10)*)
+															(*VARTYPE (C,I)*)
+
+	A_step									:INT;(*ENUM(	254= execute all steps)*)
+															(*PARAMHELP LANG DE (Stepauswahl\n
+																						"Steps" werden dazu verwendet um an bestimmten Punkten auf einer Strecke "Job" stehen bleiben zu können.\n
+																						Wird ein Job getippt, so fährt der Roboter immer bis zum nächsten Step im Job.\n
+																						Typischerweise werden die Steps meist wie folgt aufgeteilt.\n
+																						Beispiel: Bahn Teil abholen, Teil ablegen\n
+																						Step 1: Nachposition Teil abholen\n
+																						Step 2: Vorposition Teil ablegen\n
+																						Step 3: Position Teil ablegen)*)
+															(*PARAMHELP LANG EN (stepselection)*)
+															(*DISPLAY2 (command = 10:11)*)
+															(*VARTYPE (C,I)*)
+												
+	A_override								:USINT;
+															(*PARAMHELP LANG DE (Geschwindigkeitsoverride 1-100%\n
+																						Wirkt im Roboter übergeordnet über den POV "ProgramOverride". Kann immer nur für den gesamten Job eingestellt werden.)*)
+															(*PARAMHELP LANG EN (overrride 1-100%)*)
+															(*DISPLAY2 (command = 10)*)
+															(*VARTYPE (C,I)*)
+															(*DEFVAL (100)*)
+
+	A_offset									:INT;
+															(*ENUM(	1= not use,
+																		2= use)*)
+															(*PARAMHELP LANG DE (
+																						Positionierungsoffset verwenden\n
+																						(X-Y-Z-A-B-C)\n
+																						Verschiebt den Zielpunkt der Strecke "Job". Kann immer nur für den gesamten Job eingestellt werden.\n
+																						Beispiel: Versatz beim Palettieren von Kartons auf einer Palette.\n 
+																						Dadruch kann mit einem einzigen Job jeder Karton beliebig auf der Palette platziert werden.)*)
+															(*PARAMHELP LANG EN (
+																						use positionoffset\n
+																						(X-Y-Z-A-B-C))*)
+															(*DISPLAY2 (command = 10)*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (not use)*)
+
+	A_offset_X								:LREAL;
+															(*PARAMHELP LANG DE (Offset X-Achse)*)
+															(*PARAMHELP LANG EN (offset X-axis)*)
+															(*DISPLAY2 ((command = 10)&(offset = 2))*)
+															(*VARTYPE (C,I)*)
+
+	A_offset_Y								:LREAL;
+															(*PARAMHELP LANG DE (Offset Y-Achse)*)
+															(*PARAMHELP LANG EN (offset Y-axis)*)
+															(*DISPLAY2 ((command = 10)&(offset = 2))*)
+															(*VARTYPE (C,I)*)
+
+	A_offset_Z								:LREAL;
+															(*PARAMHELP LANG DE (Offset Z-Achse)*)
+															(*PARAMHELP LANG EN (offset Z-axis)*)
+															(*DISPLAY2 ((command = 10)&(offset = 2))*)
+															(*VARTYPE (C,I)*)
+
+	A_offset_A								:LREAL;
+															(*PARAMHELP LANG DE (Offset A-Achse)*)
+															(*PARAMHELP LANG EN (offset A-axis)*)
+															(*DISPLAY2 ((command = 10)&(offset = 2))*)
+															(*VARTYPE (C,I)*)
+
+	A_offset_B								:LREAL;
+															(*PARAMHELP LANG DE (Offset B-Achse)*)
+															(*PARAMHELP LANG EN (offset B-axis)*)
+															(*DISPLAY2 ((command = 10)&(offset = 2))*)
+															(*VARTYPE (C,I)*)
+
+	A_offset_C								:LREAL;
+															(*PARAMHELP LANG DE (Offset C-Achse)*)
+															(*PARAMHELP LANG EN (offset C-axis)*)
+															(*DISPLAY2 ((command = 10)&(offset = 2))*)
+															(*VARTYPE (C,I)*)
+															
+	A_useAdditionalAxis					:USINT;
+															(*ENUM(	0= not use,
+																		1= E1,
+																		2= E1 + E2,
+																		3= E1 + E2 + E3,
+																		4= E1 + E2 + E3 + E4,
+																		5= E1 + E2 + E3 + E4 + E5,
+																		6= E1 + E2 + E3 + E4 + E5 + E6,
+)*)
+															(*PARAMHELP LANG DE (
+																						Positionierungsoffset verwenden\n
+																						(E1,E2,E3,E4,E5,E6)\n
+																						Überträgt die Position von Zusatzachsen)*)
+															(*PARAMHELP LANG EN (
+																						use positionoffset\n
+																						(E1,E2,E3,E4,E5,E6)\n
+																						Transfers the position of additional axes )*)
+															(*DISPLAY2 (command = 10)*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (not use)*)
+															
+
+															
+	
+	A_offset_E1								:LREAL;
+															(*PARAMHELP LANG DE (offset E1-Achse)*)
+															(*PARAMHELP LANG EN (offset E1-axis)*)
+															(*DISPLAY2 ((command = 10)&((useAdditionalAxis = 1)|(useAdditionalAxis = 2)|(useAdditionalAxis = 3)|(useAdditionalAxis = 4)|(useAdditionalAxis = 5)|(useAdditionalAxis = 6)))*)
+															(*VARTYPE (C,I)*)														
+	A_offset_E2								:LREAL;
+															(*PARAMHELP LANG DE (offset E2-Achse)*)
+															(*PARAMHELP LANG EN (offset E2-axis)*)
+															(*DISPLAY2 ((command = 10)&((useAdditionalAxis = 2)|(useAdditionalAxis = 3)|(useAdditionalAxis = 4)|(useAdditionalAxis = 5)|(useAdditionalAxis = 6)))*)
+															(*VARTYPE (C,I)*)															
+	A_offset_E3								:LREAL;
+															(*PARAMHELP LANG DE (offset E3-Achse)*)
+															(*PARAMHELP LANG EN (offset E3-axis)*)
+															(*DISPLAY2 ((command = 10)&((useAdditionalAxis = 3)|(useAdditionalAxis = 4)|(useAdditionalAxis = 5)|(useAdditionalAxis = 6)))*)
+															(*VARTYPE (C,I)*)
+	A_offset_E4								:LREAL;
+															(*PARAMHELP LANG DE (offset E4-Achse)*)
+															(*PARAMHELP LANG EN (offset E4-axis)*)
+															(*DISPLAY2 ((command = 10)&((useAdditionalAxis = 4)|(useAdditionalAxis = 5)|(useAdditionalAxis = 6)))*)
+															(*VARTYPE (C,I)*)															
+	A_offset_E5								:LREAL;
+															(*PARAMHELP LANG DE (offset E5-Achse)*)
+															(*PARAMHELP LANG EN (offset E5-axis)*)
+															(*DISPLAY2 ((command = 10)&((useAdditionalAxis = 5)|(useAdditionalAxis = 6)))*)
+															(*VARTYPE (C,I)*)		
+	A_offset_E6								:LREAL;
+															(*PARAMHELP LANG DE (offset E6-Achse)*)
+															(*PARAMHELP LANG EN (offset E6-axis)*)
+															(*DISPLAY2 ((command = 10)&(useAdditionalAxis = 6))*)
+															(*VARTYPE (C,I)*)			
+
+	A_sendAdditionalVelocityAccelParameters	:USINT(0..5);
+															(*ENUM(	0= not use,
+																		1= 1,
+																		2= 2,
+																		3= 3,
+																		4= 4,
+																		5= 5
+)*)
+															(*PARAMHELP LANG DE (
+																						Kann dazu verwendet werden um verschiedene Geschwindigkeiten an den Roboter zu senden,\n
+																						um die Geschwindigkeit im Fahrbefehl zu verändern. \n
+																						 
+																						)*)
+															(*PARAMHELP LANG EN (
+																						Can be used to send different speeds to the robot,\n
+																						to change the speed in the drive command. )*)
+															(*DISPLAY2 (command = 10)*)
+															(*VARTYPE (C)*)
+															(*DEFVAL (not use)*)
+	A_Velocity_1							:USINT(1..100);
+															(*PARAMHELP LANG DE (Geschwindigkeitsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Velocity ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&((sendAdditionalVelocityAccelParameters = 1)|(sendAdditionalVelocityAccelParameters = 2)|(sendAdditionalVelocityAccelParameters = 3)|(sendAdditionalVelocityAccelParameters = 4)|(sendAdditionalVelocityAccelParameters = 5)))*)
+															(*VARTYPE (C,I)*)			
+															
+	A_Accel_1								:USINT(1..100);
+															(*PARAMHELP LANG DE (Beschleunigungsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Accel ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&((sendAdditionalVelocityAccelParameters = 1)|(sendAdditionalVelocityAccelParameters = 2)|(sendAdditionalVelocityAccelParameters = 3)|(sendAdditionalVelocityAccelParameters = 4)|(sendAdditionalVelocityAccelParameters = 5)))*)
+															(*VARTYPE (C,I)*)	
+															
+	A_Velocity_2							:USINT(1..100);
+															(*PARAMHELP LANG DE (Geschwindigkeitsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Velocity ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&((sendAdditionalVelocityAccelParameters = 2)|(sendAdditionalVelocityAccelParameters = 3)|(sendAdditionalVelocityAccelParameters = 4)|(sendAdditionalVelocityAccelParameters = 5)))*)
+															(*VARTYPE (C,I)*)			
+															
+	A_Accel_2								:USINT(1..100);
+															(*PARAMHELP LANG DE (Beschleunigungsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Accel ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&((sendAdditionalVelocityAccelParameters = 2)|(sendAdditionalVelocityAccelParameters = 3)|(sendAdditionalVelocityAccelParameters = 4)|(sendAdditionalVelocityAccelParameters = 5)))*)
+															(*VARTYPE (C,I)*)	
+															
+	A_Velocity_3							:USINT(1..100);
+															(*PARAMHELP LANG DE (Geschwindigkeitsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Velocity ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&((sendAdditionalVelocityAccelParameters = 3)|(sendAdditionalVelocityAccelParameters = 4)|(sendAdditionalVelocityAccelParameters = 5)))*)
+															(*VARTYPE (C,I)*)			
+															
+	A_Accel_3								:USINT(1..100);
+															(*PARAMHELP LANG DE (Beschleunigungsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Accel ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&((sendAdditionalVelocityAccelParameters = 3)|(sendAdditionalVelocityAccelParameters = 4)|(sendAdditionalVelocityAccelParameters = 5)))*)
+															(*VARTYPE (C,I)*)	
+
+	A_Velocity_4							:USINT(1..100);
+															(*PARAMHELP LANG DE (Geschwindigkeitsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Velocity ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&((sendAdditionalVelocityAccelParameters = 4)|(sendAdditionalVelocityAccelParameters = 5)))*)
+															(*VARTYPE (C,I)*)			
+															
+	A_Accel_4								:USINT(1..100);
+															(*PARAMHELP LANG DE (Beschleunigungsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Accel ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&((sendAdditionalVelocityAccelParameters = 4)|(sendAdditionalVelocityAccelParameters = 5)))*)
+															(*VARTYPE (C,I)*)	
+															
+	A_Velocity_5							:USINT(1..100);
+															(*PARAMHELP LANG DE (Geschwindigkeitsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Velocity ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&(sendAdditionalVelocityAccelParameters = 5))*)
+															(*VARTYPE (C,I)*)			
+															
+	A_Accel_5								:USINT(1..100);
+															(*PARAMHELP LANG DE (Beschleunigungsparameter für Roboter (min = 1%, max = 100%))*)
+															(*PARAMHELP LANG EN (Accel ​​parameters for robots (min = 1%, max = 100%))*)
+															(*DISPLAY2 ((command = 10)&(sendAdditionalVelocityAccelParameters = 5))*)
+															(*VARTYPE (C,I)*)	
+									
+
+	A_isPalletizingMovement				:BOOL;
+															(*ENUM(	FALSE = no,
+																		TRUE = yes)*)
+															(*VARTYPE (C) *)
+															(*PARAMHELP LANG DE (Gibt an, ob der Roboter eine Palettierbewegung ausführt)*)
+															(*PARAMHELP LANG EN (Indicates whether the robot is performing a palletising movement) *)
+															(*DISPLAY2 ((command = 10))*)
+															
+	A_orientation							:USINT;
+															(*ENUM(	1 = Orientation 1 (0°),
+																		2 = Orientation 2 (90°),
+																		3 = Orientation 3 (180°),
+																		4 = Orientation 4 (270°))*)
+															(*PARAMHELP LANG DE (Definiert die Ausrichtung des Greifers auf der Palette in Bezug auf das Base-Koordinatensystem des Palettenplatz)*)
+															(*PARAMHELP LANG EN (Defines the orientation of the gripper on the pallet with respect to the base coordinate system of the pallet location)*)
+															(*DISPLAY2 ((command = 10)&(isPalletizingMovement = TRUE))*)
+															(*VARTYPE (C,I)*)
+														
+	A_approach								:USINT;
+															(*ENUM(	2 = Approach 2 (X-,Y-),
+																		4 = Approach 4 (X+,Y-),
+																		6 = Approach 6 (X+,Y+),
+																		8 = Approach 8 (X-,Y+),
+																		9 = Approach 9 (without))*)
+															(*PARAMHELP LANG DE (Anfahrtsrichtung zur Palette)*)
+															(*PARAMHELP LANG EN (Direction of approach to the pallet)*)
+															(*DISPLAY2 ((command = 10)&(isPalletizingMovement = TRUE))*)
+															(*VARTYPE (C,I)*)
+
+	A_maxpostime							:TIME;
+															(*PARAMHELP LANG DE (
+																						maximale Zeit Positionierung\n
+																						Systemdefault t#1m\n
+																						deaktivierbar mit t#0s)*)
+															(*PARAMHELP LANG EN (
+																						maximum time positioning\n
+																						systemdefault t#1m\n
+																						deactivated with t#0s)*)
+															(*DISPLAY2 (command = 10:11)*)
+															(*VARTYPE (C,I)*)
+															(*DEFVAL (t#1m)*)
+
+	A_addInfo								:BYTE;
+															(*PARAMHELP LANG DE (Zusatzinformation\n
+																						Bietet die Möglichkeit bei einem Job zusätzliche Informationen an den Roboter zu übertragen auf die dann reagiert werden kann.)*)
+															(*PARAMHELP LANG EN (additional information)*)
+															(*DISPLAY2 (command = 10:11)*)
+															(*VARTYPE (C,I)*)
+
+	fiscGmlStepDone							:BOOL;	(*DISPLAY2 ( command = 255 ) *)
+															(*Dummy Variable zum speichern von GML Instanz bezogener Information *)
+END_STRUCT
+END_TYPE]]></Declaration>
+  </DUT>
+</TcPlcObject>

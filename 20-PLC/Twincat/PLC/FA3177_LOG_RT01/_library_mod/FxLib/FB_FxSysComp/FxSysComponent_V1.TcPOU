@@ -1,0 +1,346 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxSysComponent_V1" Id="{9d561109-ca2d-460e-88e8-ac7f22781d4a}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'} 
+(*
+==========================================================
+Basisklasse "FxSysComponent"
+==========================================================
+Abstrakte Basisklasse für System Baugruppen.
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxSysComponent_V1
+
+VAR_INPUT
+	 i_stc_ControlPar    :stc_FxControlPar;	// Struktur über Kontroll- und Kommandoflags
+END_VAR
+
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	 o_stc_StatusPar     :stc_FxStatusPar;	// Status Struktur
+
+	 o_stc_MessageControl:stc_MsgControl;	// Struktur als Schnittstelle Message FB und Verwaltung der Messages
+	 o_str_MessageDiag   :STRING(255);		// Message-Diagnose String der Component
+END_VAR
+VAR 
+    {attribute 'instance-path'} 
+    {attribute 'noinit'} 
+     l_str_Path          :STRING[gvLib.gc_i_InstancepathMaxLen];	// Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+
+	 l_b_InitDone        :BOOL;		// Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
+	 l_b_InitErr         :BOOL;		// Fehler bei der Initialisierung aufgetreten
+	 l_str_InitErrDetail :STRING;	// Hinweistext auf Fehlerdetails
+
+	 l_b_MsgConfirm      :BOOL;	// Flag für Quittierung von Messages
+	 l_b_ModeAutoActive  :BOOL;	// Flag Automtikmodus aktiv
+	 l_b_ModeAuto        :BOOL;	// Flag Automatik
+	 l_b_OpModeValid     :BOOL;	// Flag Betriebsart gültig
+	 l_fb_TpAutoStart    :TP;	// Puls Automatik Start
+	 l_b_ReqAutoStart    :BOOL;	// Flag AutoStart angefordert
+	 l_b_ModeHandActive  :BOOL;	// Flag Handmodus aktiv
+	 l_b_ModeHand        :BOOL;	// Flag Handmodus
+	 l_fb_ControlParToVar:FxControlParToVar_V5_mod;	// Funktionsbaustein um ControlPar Struktur in einzelne Flags aufzulösen
+	 l_b_PeriEnable      :BOOL;	// Flag Steuerspannung eingeschaltet
+	 l_i_CompNo          :INT;	// Component Nummer
+	
+	 l_GetTime           :NT_GetTime();	// Funktionsbaustein um die Systemzeit abzugreifen
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{fd34f263-5e60-46c2-b2f8-acf5dabe3293}" />
+    <Folder Name="_Public" Id="{9e8915eb-6afe-4a5c-b0e4-4910516fb2ab}" />
+    <Method Name="M_Execute" Id="{6346aad6-523a-4d89-a179-70093ef190ec}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute
+
+VAR
+	 l_i_I:INT;
+	 l_ptr_fb_PfbItem:POINTER TO FxCompItem_V2;	
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+// Reset StatusPar und Diag Signale
+o_stc_StatusPar.b_Error		:= FALSE;
+o_stc_StatusPar.b_ResetReq	:= FALSE;
+o_stc_StatusPar.b_Wait		:= FALSE;
+o_stc_StatusPar.b_WaitUser	:= FALSE;
+o_stc_StatusPar.b_WaitParts	:= FALSE;
+
+//----------------------------------------------------------
+// Systemzeit abrufen
+// GetSystemTime starten
+IF 		NOT	l_GetTime.BUSY
+	AND NOT l_GetTime.START
+THEN
+	l_GetTime.START	:= TRUE;
+ELSE
+	l_GetTime.START	:= FALSE;
+END_IF
+
+// SystemTime in Message Control Struktur schreiben
+l_GetTime(TIMESTR => o_stc_MessageControl.Timestruct);
+
+// Quittieranforderung in Control Struktur kopieren
+o_stc_MessageControl.b_Ack	:= i_stc_ControlPar.stc_SysInfo.b_MsgConfirm;
+// Modus in Control Struktur kopieren
+o_stc_MessageControl.b_ModeAuto	:= i_stc_ControlPar.stc_SysInfo.b_ModeAuto;
+o_stc_MessageControl.b_ModeHand	:= i_stc_ControlPar.stc_SysInfo.b_ModeHand;
+
+// Error/Warning/InfoIsActive ausgeben
+o_stc_StatusPar.b_Error		:= o_stc_MessageControl.stc_MessageData.stc_MessageStatus.b_ErrorIsActive;
+o_stc_StatusPar.b_Warning	:= o_stc_MessageControl.stc_MessageData.stc_MessageStatus.b_WarningIsActive;
+o_stc_StatusPar.b_Info		:= o_stc_MessageControl.stc_MessageData.stc_MessageStatus.b_InfoIstActive;
+// ResetRequestIsActive ausgeben
+o_stc_StatusPar.b_ResetReq := o_stc_MessageControl.stc_MessageData.stc_MessageStatus.b_ResetRequestIsActive;
+// Diagnosestring ausgeben
+o_str_MessageDiag := o_stc_MessageControl.stc_MessageData.stc_MessageDiag.str_Diag;
+
+// Reset Message Control
+// Message Stati löschen
+MEMSET(ADR(o_stc_MessageControl.stc_MessageData.stc_MessageStatus), 0, SIZEOF(o_stc_MessageControl.stc_MessageData.stc_MessageStatus));
+// MessageDiagString löschen
+o_stc_MessageControl.stc_MessageData.stc_MessageDiag.str_Diag := '';
+
+//----------------------------------------------------------
+//Aufbereitung states für Baugruppenübersicht
+//Die zugrundeliegenden Variablen müssen im abgeleiteten
+//zugeordnet werden.
+o_stc_StatusPar.by_StateAuto := 0;
+IF o_stc_StatusPar.b_AutoCycleActive
+THEN
+	o_stc_StatusPar.by_StateAuto := 1;
+END_IF
+IF o_stc_StatusPar.b_Error
+THEN
+	o_stc_StatusPar.by_StateAuto := 2;
+END_IF
+
+o_stc_StatusPar.by_StateInit := 0;
+IF o_stc_StatusPar.b_InitialPosition
+THEN
+	o_stc_StatusPar.by_StateInit := 3;
+END_IF
+IF o_stc_StatusPar.b_ResetReq
+THEN
+	o_stc_StatusPar.by_StateInit := 1;
+END_IF
+IF o_stc_StatusPar.b_ResetActive
+THEN
+	o_stc_StatusPar.by_StateInit := 2;
+END_IF
+IF 		o_stc_StatusPar.b_ResetActive 
+	AND o_stc_StatusPar.b_InitialPosition
+THEN
+	o_stc_StatusPar.by_StateInit := 4;
+END_IF
+	
+//----------------------------------------------------------
+//Aufbereitung Automatik-Kommandos
+l_b_ReqAutoStart	:= 		i_stc_ControlPar.stc_CmdAuto.b_Start
+						AND l_b_InitDone;
+l_fb_TpAutoStart(
+	IN	:= l_b_ReqAutoStart,
+	PT	:= T#200MS);
+	
+i_stc_ControlPar.stc_CmdAuto.b_Start := l_fb_TpAutoStart.Q;
+//Auto-Stop wird übergeordnet (GroupManagement) verwaltet
+
+//----------------------------------------------------------
+//Überprüfung Fehlerstatus aller CompItems und der 
+//Baugruppe selbst
+
+IF l_b_InitDone
+THEN
+	
+	//----------------------------------------------------------
+	//Aufbereitung Hilfsvariablen
+	l_fb_ControlParToVar(i_stc_ControlPar := i_stc_ControlPar);
+	l_b_ModeHand		:= l_fb_ControlParToVar.o_b_ModeHand;
+	l_b_ModeAuto		:= l_fb_ControlParToVar.o_b_ModeAuto;
+	l_b_ModeHandActive	:= l_fb_ControlParToVar.o_b_ModeHandActive;
+	l_b_ModeAutoActive	:= l_fb_ControlParToVar.o_b_ModeAutoActive;
+	l_b_MsgConfirm		:= l_fb_ControlParToVar.o_b_MsgConfirm;
+	l_b_OpModeValid		:= l_fb_ControlParToVar.o_b_OpModeValid;
+	l_b_PeriEnable		:= l_fb_ControlParToVar.o_b_PeriEnable;
+//ELSE
+//	IF NOT boInitErr THEN
+//		strDiag:='!!NoInit!!'; //Komponente (noch) nicht initialisiert
+//	END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{2172157e-201a-49d5-96b2-fc90372829c3}" FolderPath="_Public\">
+      <Declaration><![CDATA[METHOD PUBLIC M_Init : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Init Variablen initialisieren
+l_b_InitDone		:= FALSE;
+l_b_InitErr			:= FALSE;
+l_str_InitErrDetail	:= '';
+
+// ComponentNo an MsgControl übergeben
+o_stc_MessageControl.i_Identifier := P_SysCompNo;
+
+// InitDone setzen
+l_b_InitDone := NOT l_b_InitErr;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_ControlPar" Id="{0d8e029a-8be8-420b-8240-ffaa6021252a}" FolderPath="_Public\">
+      <Declaration><![CDATA[PROPERTY P_ControlPar : stc_FxControlPar]]></Declaration>
+      <Set Name="Set" Id="{0af874b1-d5d2-46aa-93d1-38bf9e49ae4f}">
+        <Declaration><![CDATA[
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[i_stc_ControlPar := P_ControlPar;
+]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Property Name="P_InitOK" Id="{ea190ca6-8310-477f-8639-4ce8cd9a50a7}" FolderPath="_Public\">
+      <Declaration><![CDATA[PROPERTY P_InitOK : BOOL]]></Declaration>
+      <Get Name="Get" Id="{fa0ab15c-855b-4192-9a3f-224cfaaffc7e}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_InitOK	:= 			l_b_InitDone 
+				AND	NOT l_b_InitErr;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_InstancePath" Id="{389ce139-4bdf-4cb2-b06d-5ae909ee81e4}" FolderPath="_Public\">
+      <Declaration><![CDATA[PROPERTY P_InstancePath : STRING]]></Declaration>
+      <Get Name="Get" Id="{f2069875-c087-41d4-b10a-b164154e678c}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_InstancePath := l_str_Path;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_SysCompNo" Id="{8e575ae1-59c4-4616-baf9-eb6420062eba}" FolderPath="_Public\">
+      <Declaration><![CDATA[PROPERTY P_SysCompNo : INT]]></Declaration>
+      <Get Name="Get" Id="{62973e5f-0ab3-44a8-875e-3b0c12c87d20}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_SysCompNo := l_i_CompNo;
+]]></ST>
+        </Implementation>
+      </Get>
+      <Set Name="Set" Id="{af586e6f-f25f-4e9c-aa64-0e5da47187b6}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[l_i_CompNo := P_SysCompNo;
+]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <LineIds Name="FxSysComponent_V1">
+      <LineId Id="9" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSysComponent_V1.M_Execute">
+      <LineId Id="757" Count="0" />
+      <LineId Id="756" Count="0" />
+      <LineId Id="752" Count="3" />
+      <LineId Id="750" Count="1" />
+      <LineId Id="734" Count="0" />
+      <LineId Id="742" Count="7" />
+      <LineId Id="586" Count="0" />
+      <LineId Id="583" Count="0" />
+      <LineId Id="767" Count="0" />
+      <LineId Id="710" Count="0" />
+      <LineId Id="673" Count="0" />
+      <LineId Id="672" Count="0" />
+      <LineId Id="674" Count="0" />
+      <LineId Id="774" Count="1" />
+      <LineId Id="773" Count="0" />
+      <LineId Id="761" Count="0" />
+      <LineId Id="782" Count="2" />
+      <LineId Id="781" Count="0" />
+      <LineId Id="762" Count="0" />
+      <LineId Id="758" Count="0" />
+      <LineId Id="764" Count="0" />
+      <LineId Id="763" Count="0" />
+      <LineId Id="599" Count="0" />
+      <LineId Id="598" Count="0" />
+      <LineId Id="600" Count="1" />
+      <LineId Id="765" Count="0" />
+      <LineId Id="577" Count="0" />
+      <LineId Id="766" Count="0" />
+      <LineId Id="443" Count="0" />
+      <LineId Id="242" Count="0" />
+      <LineId Id="280" Count="0" />
+      <LineId Id="317" Count="0" />
+      <LineId Id="266" Count="1" />
+      <LineId Id="716" Count="0" />
+      <LineId Id="268" Count="2" />
+      <LineId Id="717" Count="0" />
+      <LineId Id="271" Count="1" />
+      <LineId Id="718" Count="0" />
+      <LineId Id="273" Count="0" />
+      <LineId Id="325" Count="0" />
+      <LineId Id="719" Count="0" />
+      <LineId Id="326" Count="1" />
+      <LineId Id="304" Count="0" />
+      <LineId Id="720" Count="0" />
+      <LineId Id="305" Count="2" />
+      <LineId Id="721" Count="0" />
+      <LineId Id="308" Count="1" />
+      <LineId Id="392" Count="0" />
+      <LineId Id="723" Count="0" />
+      <LineId Id="722" Count="0" />
+      <LineId Id="393" Count="1" />
+      <LineId Id="282" Count="0" />
+      <LineId Id="6" Count="1" />
+      <LineId Id="410" Count="0" />
+      <LineId Id="724" Count="0" />
+      <LineId Id="14" Count="0" />
+      <LineId Id="725" Count="2" />
+      <LineId Id="128" Count="0" />
+      <LineId Id="17" Count="0" />
+      <LineId Id="401" Count="0" />
+      <LineId Id="18" Count="2" />
+      <LineId Id="457" Count="0" />
+      <LineId Id="456" Count="0" />
+      <LineId Id="728" Count="0" />
+      <LineId Id="86" Count="0" />
+      <LineId Id="459" Count="9" />
+      <LineId Id="445" Count="0" />
+      <LineId Id="562" Count="2" />
+      <LineId Id="50" Count="0" />
+      <LineId Id="5" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSysComponent_V1.M_Init">
+      <LineId Id="184" Count="9" />
+      <LineId Id="26" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSysComponent_V1.P_ControlPar.Set">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSysComponent_V1.P_InitOK.Get">
+      <LineId Id="2" Count="0" />
+      <LineId Id="5" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSysComponent_V1.P_InstancePath.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSysComponent_V1.P_SysCompNo.Get">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSysComponent_V1.P_SysCompNo.Set">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

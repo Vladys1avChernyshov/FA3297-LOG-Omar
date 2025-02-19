@@ -1,0 +1,125 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_Mx_xxx_KukaRobot" Id="{915ff622-8fdb-437c-b45c-db87b14c5bb5}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_Mx_xxx_KukaRobot
+(*
+short description	:	Ansteuerung KUKA-Robot 
+versionNo.			:	4.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments
+date					:	2010-05-07
+programmer			:	Gappmaier Michael
+TwinCAT support	:  TC2 / TC3
+
+(c) BLUM, 2010
+changes to version			:	3.30 		on <2022-11-16> by <alt>: 	- Umbau auf "fb_KukaRobot_KRC5_US"
+changes to version			:	3.20 		on <yyyy-mm-dd> by <alt>: - "o_b_collDetect" hinzugefügt
+changes to version			:	3.11 		on <2019-01-08> by <alt>: 	- "o_di_ControllerSerialNr" und "o_di_RobotSerialNr" hinzugefügt
+changes to version			:	3.01 		on <2018-10-03> by <alt>: 	- "l_fb_robot.o_b_OnPath" bei "a_positionObserver" hinzugefügt
+changes to version			:	3.01 		on <2018-09-17> by <alt>: 	- "a_positionObserver" hinzugefügt
+																						- "a_ZPointInterface" hinzugefügt
+																						- "l_ui_occ" hinzugefügt
+
+changes to version			:	3.00 		on <2018-06-06> by <alt>: 	- "o_r_RoboterRuntime" ergänzt
+changes to version			:	2.15		on <2018-04-27> by <alt>: 		- E/A Beschaltung auf Baustein angepasst	
+																								Eingänge:"i_b_Control_0", "i_b_Control_1", "i_b_Control_2"
+																								Ausgänge: "o_b_Status_0", "o_b_Status_1", "o_b_Status_2", "o_b_Workspace"
+changes to version      	:  2.14     on <2017-06-21> by <alt>:	 	- Bausteinname von "tPS_KukaRobot_US" und "fb_KukaRobot_US" auf "tPS_KukaRobot_KRC4_US" und "fb_KukaRobot_KRC4_US" geändert um Namenskonflikte zu verhindern.
+changes to version      	:  2.13     on <2016-12-17> by <gap>: 		- "i_usi_Override" durch "i_usi_defaultOverride" ersetzt
+changes to version      	:  2.12     on <2016-06-28> by <gap>: 		- Interfaces ergänzt
+changes to version      	:  2.11     on <2015-11-03> by <grem>:	 	- El6692 state und TxPDO Error globale Variablen angepasst
+																							- Parametrierung für "Step Überschleifen" (Advance step) aktualisiert
+changes to version     		:  2.10     on <2015-10-06> by <grem>:	 	- Tool Control und Tool Status eingebaut
+changes to version      	:  2.00     on <2015-06-16> by <gap>:	 	- Schnittstellenüberarbeitung an KRC4
+changes to version			:	?.?? 		on <yyyy-mm-dd> by <name>: 	- ....
+------------------------------------------------------------------------------------------------------------------------------------------------------
+changes to adaptation		:	?.?? 		on <yyyy-mm-dd> by <name>: 	- ....
+
+
+*)
+
+VAR_IN_OUT
+	io_parameterStructure		:tPS_KukaRobot_KRC5_US;
+	io_Gml_DataSet					:tGmlStruct;
+END_VAR
+
+VAR
+	l_fb_robot						:fb_kukaRobotBlum_FPT_US := (
+											i_str_name												:= '+XX.XXX Name',			(* Robotername *)
+											i_usi_defaultOverride								:=	100							(* externer Override *)
+											);
+
+	l_ui_occ								:UINT;																						(* Onlinchangecounter *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_Roboter_bei_TSx			:BOOL;																							(* Roboter bei Kette *)
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	l_fb_robot(
+
+			(* IN - OUTPUT *)
+			io_parameterStructure					:= io_parameterStructure,
+			io_Gml_DataSet								:= io_Gml_DataSet,
+
+
+		(* INPUT *)
+			(* Kommunikation via EtherCAT und EL6692 Master-Master Bridge *)
+			i_ui_EL6692_state							:= _ui_KukaRobot_EL6692_state_Mx_yyy,			(* Status EtherCAT EL6692 *)
+			i_b_EL6692_TxPDO_Error					:= _b_KukaRobot_EL6692_TxPDO_Error_Mx_yyy,	(* EL6692 Other side isn´t in OP state *)
+			i_ptby_plcInterfaceFromRobot			:= ADR(_ix_KukaRobot_StatusToPlc_Mx_yyy),		(* Bytearray Schnittstelle vom Roboter zur SPS -> "o_status" *)
+			i_ptby_plcInterfaceToRobot				:= ADR(_ix_KukaRobot_ControlFromPlc_Mx_yyy),	(* Bytearray Schnittstelle von SPS zum Roboter <- "o_control" *)
+			
+			i_b_enableToMove							:= TRUE,					(* Verfahrfreigabe *)
+			
+			(* Zusatzinformationen die an den Roboter übertragen werden können *)
+			i_by_toolCode								:= ,						(* Werkzeuginformation *)
+			i_di_TypDataInfo							:= ,						(* _i_di_TypdataInfo - Typdaten (anwenderspezifisch) *)
+			i_b_control_0								:= ,                	(* _i_b_Control_0 - Kontrollbit 0 (anwendungsspezifisch) *)
+			i_b_control_1								:= ,                	(* _i_b_Control_1 - Kontrollbit 1 (anwendungsspezifisch) *)
+			i_b_control_2								:= ,                	(* _i_b_Control_2 - Kontrollbit 2 (anwendungsspezifisch) *)
+			i_b_control_3								:= ,               	(* _i_b_Control_3 - Kontrollbit 3 (anwendungsspezifisch) *)
+			i_b_control_4								:= ,               	(* _i_b_Control_4 - Kontrollbit 4 (anwendungsspezifisch) *)
+			i_b_control_5								:= ,                	(* _i_b_Control_5 - Kontrollbit 5 (anwendungsspezifisch) *)
+			i_b_control_6								:= ,                	(* _i_b_Control_6 - Kontrollbit 6 (anwendungsspezifisch) *)
+			i_b_control_7								:= ,                	(* _i_b_Control_7 - Kontrollbit 7 (anwendungsspezifisch) *)
+			i_by_control       						:= ,      			 	(* _i_by_Control_0 - Kontrollbyte 0 (anwendungsspezifisch) *)
+			i_di_control     							:= ,				     	(* _i_di_Control_0 - Dint Wert 0 (anwendungsspezifisch) *)
+			                                                        
+			(* OUTPUT *)
+			o_control 									=> ,						(* Kommunikationsinterface PLC zu Roboter. Wird via  "i_ptt_plcInterfaceToRobot" an den Roboter übertragen *)
+			o_status										=> ,						(* Kommunikationsinterface Roboter zu PLC. Wird via  "i_ptt_plcInterfaceFromRobot" vom Roboter empfangen *)
+			o_by_requested_Type						=>	,						(* angeforterter Typ *)
+			o_by_requested_Job						=>	,						(* angeforterter Job *)
+			o_by_requested_Step						=>	,						(* angeforterter Schritt *)
+			o_lr_positionX       					=> ,              	(* _o_di_PositionX - Achsposition in mm * 100 *)
+			o_lr_positionY       					=> ,              	(* _o_di_PositionY - Achsposition in mm * 100 *)
+			o_lr_positionZ       					=> ,              	(* _o_di_PositionZ - Achsposition in mm * 100 *)
+			o_lr_positionA       					=> ,              	(* _o_di_PositionA - Achswinkel in ° * 100 *)
+			o_lr_positionB       					=> ,              	(* _o_di_PositionB - Achswinkel in ° * 100 *)
+			o_lr_positionC       					=> ,              	(* _o_di_PositionC - Achswinkel in ° * 100 *)
+			o_lr_axis1           					=> ,              	(* _o_di_Axis1 - Achswinkel in ° * 100 *)
+			o_lr_axis2           					=> ,              	(* _o_di_Axis2 - Achswinkel in ° * 100 *)
+			o_lr_axis3           					=> ,              	(* _o_di_Axis3 - Achswinkel in ° * 100 *)
+			o_lr_axis4           					=> ,              	(* _o_di_Axis4 - Achswinkel in ° * 100 *)
+			o_lr_axis5           					=> ,              	(* _o_di_Axis5 - Achswinkel in ° * 100 *)
+			o_lr_axis6           					=> ,              	(* _o_di_Axis6 - Achswinkel in ° * 100 *)
+			o_toZPoint									=> ,(* p_machineparameter_ix.ToZpoint.Mxx_yyy_robot, Schnittstellen zum ZPoint mit Positionsdaten und Arbeitsbereichszuständen *)
+);
+
+
+
+(* Positionsüberwachung *)
+a_positionObserver();
+
+]]></ST>
+    </Implementation>
+    <Action Name="a_positionObserver" Id="{2261567e-20b3-4366-94be-e29450b5a967}">
+      <Implementation>
+        <ST><![CDATA[(*bei TSx *)
+o_b_Roboter_bei_TSx := l_fb_robot.o_status.b_Workspace_1  OR NOT l_fb_robot.o_status.b_OnPath;
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

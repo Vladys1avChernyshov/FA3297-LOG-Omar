@@ -1,0 +1,106 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_BpsPacking_Blum_FPT" Id="{e49dca6a-cc0c-4ef8-bcd6-00dca12197dd}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_BpsPacking_Blum_FPT //EXTENDS fxBlumComponent_V1
+(*
+short description	:	Datenanforderung via BPS für Verpackungsdaten
+versionNo.			:	2.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-10-01
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2011
+
+changes to version		:	1.05 		on <2021-09-14> by <fste>: - Konvertierung TC3
+changes to version		:	1.04		on <2016-03-17> by <gap>: - von S150 in S160 verschoben "l_str_orderProcessNumber:= i_str_orderProcessNumber"
+changes to version		:	1.03		on <2015-04-13> by <gap>: - Pointer zyklisch beim send und receive übergeben
+changes to version		:	1.02 		on <2014-12-13> by <alt>: - l_fb_bps Parametrierung für BPS V1.30 angepasst.
+changes to version		:	1.01 		on <2014-09-04> by <gap>: - c_udi_TcpIp_DataSize durch c_udi_BPS_DataSize ersetzt
+changes to version		:	1.00 		on <2013-03-25> by <alt>: - l_str_orderProcessNumber:= i_str_orderProcessNumber; in Schritt 150 verschoben.
+																					 l_str_orderProcessNumber löschen wenn ein Fehler beim Daten lesen auftritt.																					 
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+
+functional description:
+	Aufbereitung der via BPS empfangenen Daten der Verpackungsinformationen
+
+
+
+
+Benötigte Bausteine:
+	fb_BypassProcessingService 		(Version >= 1.00)
+
+BPS-BEFEHLE:
+
+Anfrage:
+GET_PACKING#AAAAAAAAAAAAA 
+
+A = Auftragskennung 
+
+Antwort:
+VPE1#VPE2#VPE3#BEHVW#BEHANZ#KLHG#THM#LHM#SPSLE
+
+
+VPE1 		= Verpackungsinformation1
+VPE2 		= Verpackungsinformation2
+VPE3 		= Verpackungsinformation3
+BEHVW		= Behältervorwahl
+BEHANZ	= Behälteranzahl
+KLHG		= Klassifizierungshauptgruppe
+THM		= Transporthilfmittel
+LHM		= Ladehilfsmittel
+SPSLE		= SPS Ladeeinheit
+
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+	i_b_start										:BOOL;												(* Abfragestart *)
+	i_i_errorOffset								:INT:= 941;											(* Offset zur internen Fehlernummer *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_data											:tBpsPacking;										(* Datenstruktur für Verpackungsinformationen *)
+END_VAR
+
+
+VAR
+	l_fb_BpsPacking								:fb_BpsPacking;
+END_VAR
+
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+//a_begin();	//rücksetzen der Meldungen lokal
+//SUPER^.M_Execute(); //Aufruf Basisklasse
+
+o_stc_StatusPar.b_InitialPosition := TRUE; //Inistialposition Zyklisch schreiben -> Im Baustein keine Reset relevanten aktionen
+
+
+l_fb_BpsPacking(
+	i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost, 
+	i_udi_PortRemoteHost:= i_udi_PortRemoteHost, 
+	i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer, 
+	i_str_orderProcessNumber:= i_str_orderProcessNumber, 
+	i_b_start:= i_b_start, 
+	i_i_errorOffset:= i_i_errorOffset, 
+	o_b_busy=> o_b_busy, 
+	o_data=> o_data);
+	
+a_end();]]></ST>
+    </Implementation>
+    <LineIds Name="fb_BpsPacking_Blum_FPT">
+      <LineId Id="3" Count="16" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

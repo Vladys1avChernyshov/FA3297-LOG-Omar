@@ -1,0 +1,315 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompMsg_V2" Id="{869a024e-53e9-4641-a6b9-862230653a73}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'} 
+(*
+FxStdLib
+==========================================================
+Basisklasse für Baugruppen-Meldungen
+==========================================================
+Nicht zur direkten Verwendung (->abgeleitete Variante verwenden). 
+
+:V2.4_HG_210413:
+	- Erweiterung Baustein um interne Zähler zum Diagnostizieren der Meldungshäufigkeit und -dauer.
+	- Der Zugriff erfolgt über Property-Aufrufe, um die Standard-Ansicht des Bausteins nicht zu überfrachten.
+
+:V2.3_HG_190504:
+	- Fehlerbehebung "Fehler beim Init, wenn Instanzname zu lang". ACHTUNG: die maximale Instanzpfadlänge ist auf 255 Zeichen 
+		begrenzt! Beim Überschreiten dieses Werts kommt es wieder zum Initialisierungsfehler. Allerdings sollte dies in der 
+		Praxis nicht vorkommen, da Variablennamen generell nicht unnötig lang sein sollen.
+
+:V2.2_HG_190228:
+	- Erweiterung um Instanzpfad-Eigenschaft (Wegfall strOPCPrefix beim Init, Eigenschaft "P_OPCName")
+	- Erweiterung Sichtbarkeit "Q" via OPC, dadurch kann Weiterleitungsvariable im Component-Baustein entfallen
+	- Erweiterung auf automatische Initialisierung (Wegfall M_InitAddMsg)
+
+:V2.1_HG_190223:
+	- Überwachung, ob die Meldung initialisiert wurde - ansonsten blinken lassen
+
+:V2_HG_190219:
+	- Überarbeitung Reset-Signalisierung beim Auftreten eines Fehlers, Eliminierung Zugriffsnotwendigkeit auf abgeleitete Klassen
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompMsg_V2
+VAR_INPUT
+	   i_b_Activate              :BOOL;				//Bedingung, die gültig sein muss, damit die Meldung aktiv wird	
+	   i_b_Disable               :BOOL:=FALSE;		//Wenn dieser Eingang aktiv ist, wird die Meldung unterdrückt
+	   i_t_DelOn                 :TIME:=T#0S;		//Verzögerung des Einschaltsvorgangs
+	   i_t_DelOff                :TIME:=T#0S;		//Nachlaufzeit (verzögerte Abschaltung)
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_Active                :BOOL; 					//Meldung aktiv
+END_VAR
+VAR 
+    {attribute 'instance-path'} 
+    {attribute 'noinit'} 
+       l_str_Path                :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+	
+	   l_stc_ControlPar          :stc_FxControlPar;
+	   l_stc_Type                :e_FxCompMsgType:=e_FxCompMsgType.e_Invalid;
+	   l_b_Active                :BOOL;
+	   l_str_OPCName             :STRING;
+	   l_fb_TonActive            :TON;
+	   l_fb_TofActive            :TOF;
+	   l_fb_TonNoInit            :TON;
+	   l_fb_PulseNoInit          :FxPulse_V2;
+	   l_b_QNoInit               :BOOL;
+	   l_b_InitDone              :BOOL;			//Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
+	   l_b_RegisterInstanceOk    :BOOL;			//Hilfsvariable zur Analyse, ob Instanz korrekt registriert wurde
+	   l_fb_RTrigSwOn            :R_TRIG;
+	   l_fb_CountSecOn           :FxCountSec_V4;
+END_VAR
+
+//Diagnose-Variablen
+VAR 
+	   l_di_MsgCountSinceReset   :DINT;		// Anzahl, wie oft die Meldung seit dem letzten Automatik-Reset aufgetreten ist
+	   l_di_MsgCountSinceRestart :DINT; 	// Anzahl, wie oft die Meldung seit dem letzten SPS-Neustart aufgetreten ist
+	   l_di_DurOnH               :DINT;					// Statistikinfo: Einschaltdauer [h]
+END_VAR
+VAR PERSISTENT
+	   lp_di_MsgCountTotal       :DINT;		// Anzahl, wie oft die Meldung insgesamt aufgetreten ist
+	   lp_di_DurOnSec            :DINT;		// Statistikinfo: Einschaltdauer [s]
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Method Name="M_Execute" Id="{292b1ec1-d9dd-464b-972d-20958e462e92}">
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Auslösen einer Meldung (mit ein-/ausschalt-Entprellung).
+// Meldung ist nur aktiv, wenn auch eine Betriebsart angewählt ist.
+l_fb_TonActive(In:=(NOT i_b_Disable) AND i_b_Activate AND (l_stc_ControlPar.stc_SysInfo.b_ModeAuto OR l_stc_ControlPar.stc_SysInfo.b_ModeHand),PT:=i_t_DelOn, Q=>, ET=>);
+l_fb_TofActive(In:=l_fb_TonActive.Q,PT:=i_t_DelOff, Q=>l_b_Active, ET=>);
+
+//Überwachung auf korrekte Initialisierung - falls nicht, Meldung blinken lassen
+l_fb_TonNoInit(In:=NOT l_b_InitDone,PT:=T#2S, Q=>, ET=>);
+l_fb_PulseNoInit(i_t_Time:=T#1S, o_b_Out=>);
+l_b_QNoInit := l_fb_TonNoInit.Q AND l_fb_PulseNoInit.o_b_Out;
+
+
+//Interne Diagnose-Zähler
+l_fb_RTrigSwOn(CLK:=l_b_Active, Q=> );
+IF l_fb_RTrigSwOn.Q THEN 
+	lp_di_MsgCountTotal := lp_di_MsgCountTotal +1;
+	l_di_MsgCountSinceRestart := l_di_MsgCountSinceRestart +1;
+	l_di_MsgCountSinceReset := l_di_MsgCountSinceReset +1;
+END_IF
+IF l_stc_ControlPar.stc_CmdAuto.b_Reset THEN
+	l_di_MsgCountSinceReset := 0;
+END_IF
+//Zähler Einschaltdauer
+l_fb_CountSecOn(io_di_Count:=lp_di_DurOnSec, i_b_Set:=l_b_Active AND (l_stc_ControlPar.stc_SysInfo.b_ModeAuto OR l_stc_ControlPar.stc_SysInfo.b_ModeHand),i_stc_TimeInfo:=l_stc_ControlPar.stc_TimeInfo);
+l_di_DurOnH:=lp_di_DurOnSec/DINT#3600;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{b65e22b7-e15e-429c-92fc-27f7c49b3c62}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_b_InitDone:=TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InitInstance" Id="{20095c46-bdd3-45c8-a48f-6521da085eff}">
+      <Declaration><![CDATA[{attribute 'call_after_global_init_slot' := '40100'}
+{attribute 'call_after_online_change_slot' := '40100'}
+METHOD PRIVATE M_InitInstance : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Hinzufügen einer Funktionsbausteinreferenz i_b_In das globale Instanzarray, damit diese nachträglich automatisch der FxComponent zugeordnet werden kann.
+l_b_RegisterInstanceOk:=FxGetInstanceManager().M_RegisterCompMsg(THIS, l_str_Path);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_ControlPar" Id="{8e975766-b8e2-4212-b035-b74990b87270}">
+      <Declaration><![CDATA[PROPERTY P_ControlPar : stc_FxControlPar]]></Declaration>
+      <Set Name="Set" Id="{9f3d1782-30c2-43df-b6a4-5aaf3fb74985}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[l_stc_ControlPar := P_ControlPar;]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Property Name="P_HasErr" Id="{e1edc3e2-5550-49bc-9a5d-e22e24191cf3}">
+      <Declaration><![CDATA[PROPERTY P_HasErr : BOOL]]></Declaration>
+      <Get Name="Get" Id="{d11a8c27-34d0-4c52-b476-db7f13ab3943}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: FALSE, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_HasErr:=FALSE;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_HasInf" Id="{9710c481-43ed-454b-b59b-671035781bd8}">
+      <Declaration><![CDATA[PROPERTY P_HasInf : BOOL]]></Declaration>
+      <Get Name="Get" Id="{492b316c-8fa9-40c7-8bbb-3e12288cdfc4}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: FALSE, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_HasInf:=FALSE;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_HasWrn" Id="{c6e98df0-1af8-49d9-8805-79b77d46f12c}">
+      <Declaration><![CDATA[PROPERTY P_HasWrn : BOOL]]></Declaration>
+      <Get Name="Get" Id="{1f086256-0637-4455-9abe-836ee5bdf72d}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: FALSE, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_HasWrn:=FALSE;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgCountSinceReset" Id="{183f5cba-ccdd-45fc-8a77-7b1046864f4c}">
+      <Declaration><![CDATA[PROPERTY P_MsgCountSinceReset : DINT]]></Declaration>
+      <Get Name="Get" Id="{8a4d61e7-0ae4-4d2c-9622-353b2f026fc3}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgCountSinceReset := l_di_MsgCountSinceReset;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgCountSinceRestart" Id="{121f7d12-ae15-4081-89e6-3a4a4ba8a5c5}">
+      <Declaration><![CDATA[PROPERTY P_MsgCountSinceRestart : DINT]]></Declaration>
+      <Get Name="Get" Id="{8224889f-2296-4fa0-97b7-9b2b8014f855}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgCountSinceRestart := l_di_MsgCountSinceRestart;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgCountTotal" Id="{588f359e-4a49-4140-bfd5-277ea66abddf}">
+      <Declaration><![CDATA[PROPERTY P_MsgCountTotal : DINT]]></Declaration>
+      <Get Name="Get" Id="{2a3881ef-2ab3-4ded-8c25-24216b827f1f}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgCountTotal := lp_di_MsgCountTotal;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgDurationTotal" Id="{1f18495a-9c2f-46dc-a599-e17687deed12}">
+      <Declaration><![CDATA[PROPERTY P_MsgDurationTotal : DINT]]></Declaration>
+      <Get Name="Get" Id="{0499f17f-e405-4107-9210-b965a8ddac60}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgDurationTotal := lp_di_DurOnSec;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_ResetReq" Id="{0df5103a-03a9-4f4a-b343-53e41a9ff724}">
+      <Declaration><![CDATA[PROPERTY P_ResetReq : BOOL]]></Declaration>
+      <Get Name="Get" Id="{e9954b31-3008-4714-a4f1-df8eed073fd5}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: FALSE, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_ResetReq:=FALSE;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_SignalState" Id="{cb8ae6f4-207e-44d0-b572-99ea0e8e7450}">
+      <Declaration><![CDATA[PROPERTY P_SignalState : e_FxCompMsgSignalMode]]></Declaration>
+      <Get Name="Get" Id="{10bc3325-bf45-4588-9f43-c0ae96c7dc34}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[//Default-Implementierung: none, da nicht verwendet
+//Falls benötigt, muss diese Eigenschaft i_b_In den abgeleiteten Klassen überschrieben werden.
+P_SignalState:=e_FxCompMsgSignalMode.e_None;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_Type" Id="{2badf479-5f6d-4618-9f17-38a6ef376c36}">
+      <Declaration><![CDATA[PROPERTY P_Type : e_FxCompMsgType]]></Declaration>
+      <Get Name="Get" Id="{dd320a7b-1948-436e-8b2d-730f9cdf8495}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Type := l_stc_Type;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxCompMsg_V2">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.M_Execute">
+      <LineId Id="3" Count="23" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.M_Init">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.M_InitInstance">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_ControlPar.Set">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_HasErr.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_HasInf.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_HasWrn.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_MsgCountSinceReset.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_MsgCountSinceRestart.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_MsgCountTotal.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_MsgDurationTotal.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_ResetReq.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_SignalState.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsg_V2.P_Type.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

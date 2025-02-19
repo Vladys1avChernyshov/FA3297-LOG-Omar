@@ -1,0 +1,765 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="BlumGroupManagement" Id="{a33b3609-b129-46a4-8d65-9d3944daaa38}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK BlumGroupManagement EXTENDS fxBlumComponent_V1
+VAR_INPUT
+	  i_WorkInfo                    	:ANY;
+	  i_InitInfo                    	:ANY;
+	  i_WorkResult                  	:ANY;
+END_VAR
+VAR_INPUT PERSISTENT
+	  ip_b_OrderManagement          	:BOOL;								//Auftrag in ZPoint einlasten?
+	  ip_b_NewOrder                 	:BOOL;								//Neuer Auftrag?
+	  ip_str_InitInfo_OrderNumber   	:STRING(25) := '123456';		//Auftragsnummer (123456)
+	  ip_str_InitInfo_ProcessNumber 	:STRING(25) := '/0010/050';	//Prozessnummer (/0010/050)
+	  ip_str_InitInfo_TypeNumber    	:STRING(25) := '1';				//Typnummer
+	  ip_str_OrderNumber            	:STRING(25) := '123456';		//Auftragsnummer (123456)
+	  ip_str_ProcessNumber 				:STRING(25) := '/0010/050';	//Prozessnummer (/0010/050)
+	  ip_str_TypeNumber             	:STRING(25) := '1';				//Typnummer
+	  ip_b_Active                   	:BOOL:=TRUE;						// Verbindung zum Blum/Stiwa-System aktiv
+	  ip_str_TrModuleId             	:STRING(100);
+	  ip_str_NetIdZp                	:STRING(23);
+	  ip_ref_fb_MacoAlarms          	:REFERENCE TO fb_ZP_Alarms;
+	  ip_ref_fb_MacoCommunication   	:REFERENCE TO fb_MACOCommunication;
+END_VAR
+VAR_OUTPUT
+	  o_b_Order_active              :BOOL;
+	  o_i_MsgCountActive            :INT;
+	  o_b_MsgConfirmedFromZPoint    :BOOL;
+	  o_str_InitErr                 :STRING;
+END_VAR
+VAR
+	  l_fb_MacoConnection           :fb_MACOConnection; 	//Baustein für allgemeine Kommunikation über die MACO-Schnittstelle 
+	  l_fb_ZPAlarm                  :fb_Alarm; 				//Schnittstelle zur Weiterletung der Meldungen an den Z-Point
+		
+	  l_ref_fb_Maco                 :REFERENCE TO fba_MACOConnection; //TODO_RHl: Test 
+	
+	//Fehlermeldung Ausgabe von MACO_Communication
+	  l_b_CommError                 :BOOL;
+	  l_b_CommPrgError              :BOOL;
+	  l_b_CommNWError               :BOOL;
+	  l_b_CommSysError              :BOOL;
+	  l_a_str_StrErrText            :ARRAY [1..3] OF STRING(255);
+	  l_b_MacoErr                   :BOOL;
+	
+	//Fehlermeldung Ausgabe von fb_Alarm
+	  l_b_CommAlarmError            :BOOL; 
+	  l_b_QuitModeErr               :BOOL; 
+	  l_b_CommPrgAlarmError         :BOOL;
+	  l_b_CommSysAlarmError         :BOOL;
+	  l_a_str_StrErrAlarmText       :ARRAY [1..3] OF STRING(255);
+	  l_b_AlarmErr                  :BOOL;
+	
+	
+	  l_fb_GetInitInfo              :fb_GetInitInfo;
+	  l_fb_GetWorkInfoDC            :fb_GetWorkInfoDC;
+	  l_fb_StartWorkDC              :fb_StartWorkDC;
+	  l_fb_SetWorkResultDC          :fb_SetWorkResultDC;
+	  l_fb_SetProductionEventDC     :fb_SetProductionEventDC;
+	  l_fb_SetModuleData            :fb_SetModuleData;
+
+	  l_i_Sc                        :INT;
+
+	//a_resetQutiSignalFromZPoint
+	  l_i_I                         :INT;																//Schleifenzähler
+	  l_fb_TonNoOrderActive         :TON:=(PT:=T#5S);
+	  l_i_KindOfComponent           :INT :=1;
+	  l_b_Start_Order_Active        :BOOL;
+END_VAR
+
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Reference zu _fb_DisplayErrRep bilden
+SUPER^.M_SetReference();
+
+// Aufruf Execute von BlumComponent
+SUPER^.M_Execute();
+o_stc_StatusPar.b_InitialPosition :=TRUE;
+
+IF ip_b_Active
+THEN 
+	A_MacoComm();
+	A_WorkInfo();
+END_IF]]></ST>
+    </Implementation>
+    <Action Name="A_MacoComm" Id="{761006a7-b62a-4eb2-99ef-df7b6c83ad13}">
+      <Implementation>
+        <ST><![CDATA[
+//-----------------------------------------------------------------------------------------------------
+// Schnittstelle zu ZPOINT -> Pro Modul kommunikation 
+ip_ref_fb_MacoCommunication(
+	i_str_ModuleIdentifier			:= ip_str_TrModuleId, 
+	i_str_AmsNetId_Server			:= ip_str_NetIdZp, 
+	i_ref_MACOConnection			:= l_fb_MacoConnection, 
+	i_ref_MACOAlarms				:= ip_ref_fb_MacoAlarms,
+	i_ui_AmsPort_Server				:= , 
+//	i_b_TryOutMode					:= , 
+	o_b_Error						=> l_b_CommError, 
+	o_b_ProgramError				=> l_b_CommPrgError, 
+	o_b_NetworkError				=> l_b_CommNWError, 
+	o_b_SystemError					=> l_b_CommSysError, 
+	o_str_ErrorTextForLocalVisu		=> l_a_str_StrErrText 
+);	
+//-----------------------------------------------------------------------------------------------------
+
+l_b_MacoErr := l_b_CommError OR l_b_CommPrgError OR l_b_CommNWError OR l_b_CommSysError OR l_b_QuitModeErr OR l_b_CommAlarmError;
+
+//todo_Hg test
+IF l_b_MacoErr THEN
+	o_str_InitErr:= 'Maco communication error';
+	RETURN;
+END_IF;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ResetQuitSignalFromZpoint" Id="{0ba6272d-1cf0-4c30-8b0c-5ce4412006b4}">
+      <Implementation>
+        <ST><![CDATA[//Quittiersignal in der Schnittstelle vom ZPoint zurücksetzen
+//Das QuitFromZPoint wird beim Drücken des Softbuttons neben der Meldung vom ZPoint in die Schnittstelle eingetragen und bleibt dort eingetragen bis die Meldung quittiert wird.
+//Solange die Aufrufbedingung für die Meldung aufrecht bleibt, bleibt auch die Meldung am ZPoint und kann nicht quittiert werden.
+//Wenn die Aufrufbedingung aber erlischt, und das Quittiersignal vom ZPoint noch anliegt, dann erlischt die Meldung was so nicht erwünscht ist.
+//Die Meldung muss bewusst quittiert werden. Deshalb, wird das Quittiersignal nach 200ms aus der ZPoint Schnittstelle wieder gelöscht.
+
+l_fb_TonResetQuitSignal.IN:=FALSE;
+
+ip_ref_fb_MacoAlarms.M_GetPointerToAlarmInterface(
+	o_pt_AlarmZPointToPlc => l_ptr_AlarmZPointToPlc, 
+	o_by_NoOfAlarms => l_by_NoOfAlarms);
+	
+FOR l_i_I := 1 TO l_by_NoOfAlarms DO
+	IF l_ptr_AlarmZPointToPlc^[l_i_I].i_SerialNumber > 0 THEN
+		//Quittiersignal liegt an
+		IF l_i_serialNumber = -1 THEN
+			//Aktuelle wird kein weiteres Quittiersignal überwacht. -> Seriennummer merken
+			l_i_serialNumber := l_ptr_AlarmZPointToPlc^[l_i_I].i_SerialNumber;
+		END_IF
+		IF l_fb_TonResetQuitSignal.Q AND l_i_serialNumber = l_ptr_AlarmZPointToPlc^[l_i_I].i_SerialNumber THEN
+			//Quittiersignal in der Schnittstell für die bestimmte Seriennummer löschen
+			l_ptr_AlarmZPointToPlc^[l_i_I].i_SerialNumber := 0;
+			l_i_serialNumber :=-1;
+		END_IF
+		IF l_i_serialNumber = l_ptr_AlarmZPointToPlc^[l_i_I].i_SerialNumber THEN
+			//Schleife abbrechen, wenn die Seriennummer mit der gespeicherten übereinstimmt.
+			//Es kann immer nur das erste in der Schleife gefundene Signal überwacht werden.
+			EXIT;
+		END_IF
+	END_IF
+END_FOR
+
+IF l_i_I > l_by_NoOfAlarms THEN
+	//Keine Quittiersignale in der Schnittstelle aktiv
+		l_i_serialNumber := -1;
+END_IF
+
+l_fb_TonResetQuitSignal(IN:= l_i_serialNumber = l_ptr_AlarmZPointToPlc^[l_i_I].i_SerialNumber);
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_WorkInfo" Id="{7c7991cc-f418-4ce3-a717-1d3a1023cd84}">
+      <Implementation>
+        <ST><![CDATA[// Auslesen Einstellwerte und Rezepturwerte 
+// -> Anhand der TypeNo die im GetInit Info Eingelesen wird werden die Rezepturwerte und Einstellwerte in Mxx_WorkInfo geschrieben
+IF l_fb_GetWorkInfoDC.i_b_Execute THEN
+	l_fb_GetWorkInfoDC(
+		i_any_WorkInfo				:= i_WorkInfo,
+	 	i_i_KindOfData				:= 2,
+		i_ref_MACOConnection		:= l_fb_MacoConnection
+		);
+ELSE
+	IF l_fb_GetWorkInfoDC.o_b_Done OR l_fb_GetWorkInfoDC.o_b_Error THEN
+		l_fb_GetWorkInfoDC(
+		i_any_WorkInfo				:= i_WorkInfo, 
+		i_ref_MACOConnection		:= l_fb_MacoConnection
+		);
+	END_IF
+END_IF
+
+IF NOT l_b_Start_Order_Active THEN
+	//Start Taktzeit
+	IF l_fb_StartWorkDC.i_b_ExecuteASYNC THEN
+		l_fb_StartWorkDC(
+		i_ref_MACOConnection 	:= l_fb_MacoConnection,	
+		i_b_SyncMode				:= TRUE
+		);	
+	ELSE
+		IF l_fb_StartWorkDC.o_b_DoneASYNC OR l_fb_StartWorkDC.o_b_Error THEN
+			l_fb_StartWorkDC( 
+			i_ref_MACOConnection		:= l_fb_MacoConnection
+			);
+		END_IF
+	END_IF	
+	//Start Hand-/Autobearbeitung
+	IF l_fb_SetProductionEventDC.i_b_Execute THEN
+		l_fb_SetProductionEventDC(
+		i_ref_MACOConnection 	:= l_fb_MacoConnection,	
+		i_b_EnsuredTransmission	:= TRUE
+		);	
+	ELSE
+		IF l_fb_SetProductionEventDC.o_b_Done OR l_fb_SetProductionEventDC.o_b_Error THEN
+			l_fb_SetProductionEventDC( 
+				i_b_Execute					:= FALSE,
+				i_ref_MACOConnection		:= l_fb_MacoConnection
+			);
+		END_IF
+	END_IF	
+	
+END_IF
+//Work Result Beendet einen Zyklus eines Teils und schreibt Zykluszeiten und Teilezähler
+IF l_fb_SetWorkResultDC.i_b_Execute THEN
+	l_fb_SetWorkResultDC(
+		i_any_WorkResult			:= i_WorkResult,
+		i_ref_MACOConnection 	:= l_fb_MacoConnection
+	);	
+ELSE
+	IF l_fb_SetWorkResultDC.o_b_Done OR l_fb_SetWorkResultDC.o_b_Error THEN
+	l_fb_SetWorkResultDC(
+		i_any_WorkResult			:= i_WorkResult,
+		i_ref_MACOConnection 	:= l_fb_MacoConnection
+	);	
+	END_IF
+END_IF	
+
+// Auftragsdaten auslesen
+IF l_fb_GetInitInfo.i_b_Execute THEN
+	l_fb_GetInitInfo(
+		i_any_InitInfo				:= i_InitInfo, 
+		i_ref_MACOConnection		:= l_fb_MacoConnection
+		); 
+	IF l_fb_GetInitInfo.o_b_NoOrder THEN
+		o_b_Order_active			:= FALSE;
+	END_IF
+	IF l_fb_GetInitInfo.o_b_Done THEN
+		o_b_Order_active			:= TRUE;
+	END_IF
+ELSE 
+	IF l_fb_GetInitInfo.o_b_NoOrder OR l_fb_GetInitInfo.o_b_Done THEN
+		l_fb_GetInitInfo(
+		i_any_InitInfo				:= i_InitInfo, 
+		i_ref_MACOConnection		:= l_fb_MacoConnection
+		); 
+	END_IF	
+END_IF
+	
+//AUFTRAGSSTEUERUNG
+// Auslesen Auftragsdaten -> Typ Nummer um Get Work Info gibt an was aktuell für ein Typ geladen ist
+IF ip_b_OrderManagement THEN
+	IF ip_b_NewOrder THEN
+		CASE l_i_Sc OF
+			0:	//Kein Auftrag aktiv
+				IF l_fb_GetInitInfo.o_b_NoOrder THEN
+					l_fb_TonNoOrderActive(IN:=TRUE);
+					IF l_fb_TonNoOrderActive.Q THEN
+						l_i_Sc := 1;
+					END_IF
+				ELSE
+					l_fb_SetProductionEventDC.i_b_Execute := TRUE;
+		
+					//Auftrag stoppen 
+					l_fb_SetProductionEventDC(
+						i_i_Event					:= 5,											//5..Auftragsstopp 
+						i_ref_MACOConnection		:= l_fb_MacoConnection, 
+						i_str_OrderNo				:= ip_str_InitInfo_OrderNumber, 		//Auftragsnummer
+						i_str_TypeNo				:= ip_str_InitInfo_TypeNumber, 		//Typnummer
+						i_str_ProcessNo			:= ip_str_InitInfo_ProcessNumber, 	//Prozessnummer
+						i_b_EnsuredTransmission	:= TRUE);
+						
+					IF l_fb_SetProductionEventDC.o_b_Done OR l_fb_SetProductionEventDC.o_b_Error THEN
+						M_GetInitInfo();
+						l_fb_SetProductionEventDC(
+							i_b_Execute					:= FALSE,
+							i_ref_MACOConnection 	:= l_fb_MacoConnection);
+					END_IF
+				END_IF 		
+
+			1:	
+				
+				l_fb_TonNoOrderActive(IN:=FALSE);
+				l_b_Start_Order_Active					:= TRUE;
+				l_fb_StartWorkDC.i_b_ExecuteASYNC	:= TRUE;
+		END_CASE
+	ELSE
+		l_i_Sc := 0;
+	END_IF
+	//Start Auftrag
+	IF l_b_Start_Order_Active THEN
+		IF l_fb_StartWorkDC.i_b_ExecuteASYNC AND NOT l_fb_StartWorkDC.o_b_Error THEN
+			l_fb_StartWorkDC(
+				i_str_OrderNo				:= ip_str_OrderNumber, 		//Auftragsnummer
+				i_str_TypeNo				:= ip_str_TypeNumber, 		//Typnummer
+				i_str_ProcessNo			:= ip_str_ProcessNumber, 	//Prozessnummer
+				i_ref_MACOConnection 	:= l_fb_MacoConnection,
+				i_b_SyncMode				:= TRUE
+				);		
+		END_IF
+		IF l_fb_StartWorkDC.o_b_DoneASYNC OR (l_fb_StartWorkDC.o_b_Error AND _fb_displayErrRepA.o_b_tryToQuit) THEN
+			l_b_Start_Order_Active		:= FALSE;
+			M_GetInitInfo();
+			l_fb_StartWorkDC(
+				i_b_ExecuteASYNC			:= FALSE,
+				i_ref_MACOConnection 	:= l_fb_MacoConnection,
+				i_b_SyncMode				:= TRUE);		
+		END_IF
+		IF l_fb_StartWorkDC.o_b_Error THEN
+			_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+			_fb_displayErrRepA.i_i_e_errRepType1	:= 7061;
+			_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
+			_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+			_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+			_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+			_fb_displayErrRepA.i_b_start				:= TRUE;
+			_fb_displayErrRepA();
+			IF _fb_displayErrRepA.o_b_tryToQuit THEN
+				l_fb_StartWorkDC.i_b_ExecuteASYNC := FALSE;
+			END_IF	
+		END_IF
+	END_IF
+END_IF
+
+//	//Start Taktzeit
+//	l_StartWorkDC(
+//		i_b_ExecuteASYNC			:= l_b_TestStartWorkDC,
+//		i_str_OrderNo				:= ip_str_OrderNumber, 
+//		i_str_ProcessNo			:= '/0010/050', 
+//		i_str_TypeNo				:= ip_str_TypeNumber, 
+//		i_ref_MACOConnection 	:= l_fbmacoConnection,
+//		i_b_SyncMode				:= TRUE
+//	);		
+	
+//	IF l_StartWorkDC.o_b_DoneASYNC THEN
+//		l_b_TestStartWorkDC	:= FALSE;
+//	END_IF
+
+	//Funktion ungekläert todo_RHl: Prüfung 
+//	l_SetProductionEventDC(
+//		i_b_Execute:= l_b_TestSetProductionEventDC, 
+//		i_di_TypeId:= 9, 
+//		i_i_Event:= 4, 
+//		i_ref_MACOConnection:= l_fbmacoConnection, 
+//		i_str_OrderNo:= ip_str_OrderNumber, 
+//		i_str_ProcessNo			:= '/0010/050', 
+//		i_b_EnsuredTransmission:= TRUE, 
+//		o_b_Error=> , 
+//		o_b_Done=> , 
+//		o_b_ProgramError=> , 
+//		o_b_SystemError=> , 
+//		o_b_DataDiscarded=> , 
+//		o_str_ErrorTextForLocalVisu=> 
+//	);
+//	IF l_SetProductionEventDC.o_b_Done THEN
+//		l_b_TestSetProductionEventDC	:= FALSE;
+//	END_IF
+	
+//	//Work Result Beendet einen Zyklus eines Teils und schreibt Zykluszeiten und Teilezähler
+//	M71_WorkResult.Part1.b_OK_Part := TRUE;
+//	M71_WorkResult.Part1.b_Unloaded := TRUE;
+//	l_SetWorkResultDC(
+//		i_b_Execute					:= l_b_TestSetWorkResult,
+//		i_str_TypeNo:= ip_str_TypeNumber, 
+//		i_str_OrderNo:= ip_str_OrderNumber, 
+//		i_str_ProcessNo			:= '/0010/050', 
+//		i_WorkResult			:= i_WorkResult,
+//		i_ref_MACOConnection 		:= l_fbmacoConnection
+//	);	
+//
+//	IF l_SetWorkResultDC.o_b_Done THEN
+//		l_b_TestSetWorkResult := FALSE;
+//	END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_CheckGroupMsg" Id="{fc32d51e-dd17-46a1-8cfc-a04c3a2aa446}">
+      <Declaration><![CDATA[METHOD M_CheckGroupMsg
+VAR_INPUT
+END_VAR
+VAR
+	 l_i_IdxComp:INT;
+	 l_i_IdxMsg:INT;
+	
+	 l_IfMsgInfo:ICompMsgV2;
+	
+	 l_by_QuitMode:BYTE;
+	 l_i_1:INT;
+END_VAR
+VAR
+	 l_ptr_fb_PfbComp:POINTER TO FxComponent_V2_mod;			
+	 l_ptr_fb_PfbCompMsg:POINTER TO FxCompMsg_V2_mod;			
+END_VAR
+
+VAR
+	   l_i_NumberOfLines:INT := 1;						(* Anzahl verwendeter Zeilen (1-4) *)
+	 l_i_ErrRepType1:INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	 l_str_Text1:STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	 l_i_ErrRepType2:INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	 l_str_Text2:STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	 l_i_ErrRepType3:INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	 l_str_Text3:STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	 l_i_ErrRepType4:INT;								(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	 l_str_Text4:STRING[255] := '#if inserttext is intended -> text is not handed over!#';
+
+																		(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	   l_str_KindOfAlarm:STRING := '';				(* Fehlerart (pstError, error, report) *)
+	   l_QuitMode:e_ErrorMode;
+	   l_i_QuitFromZpointMode:INT := noAutoQuit_noAutoStartInitHandling;
+																		(* Automatische Fehlerquittierung vom ZPoint:
+																			0: noAutoQuit_noAutoStartInitHandling
+																			1: AutoQuit_noAutoStartInitHandling
+																			2: noAutoQuit_AutoStartInitHandling
+																			3: AutoQuit_AutoStartInitHandling *)
+	   l_i_Priority:INT;								(* Priorität des Fehlers (0=niedrigste Priorität) *)
+	   l_b_Confirmed:BOOL;
+	 l_ref_AlarmZPointToPlc:REFERENCE TO t_ZP_Alarms_AlarmZPointToPlc;
+END_VAR
+
+VAR CONSTANT
+	 lc_str_WildcardSeparator:STRING[1] := 'ÿ';	(* 'ÿ' ... 16#FF *)
+	 lc_str_WildcardSeparator_old:STRING[1] := ':';
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+o_i_MsgCountActive := 0;
+
+o_b_MsgConfirmedFromZPoint:=FALSE;
+						
+IF NOT (__ISVALIDREF(i_ref_fbGroupManagement)) THEN
+	o_str_InitErr:= 'Missing reference to fbSysManagement';
+	RETURN;
+END_IF;
+
+//Suchen der Fehler aus allen Components
+FOR l_i_IdxComp:=0 TO (i_ref_fbGroupManagement.l_i_CompCount-1) DO
+	l_ptr_fb_PfbComp:=i_ref_fbGroupManagement.l_a_fbCompArr[l_i_IdxComp].ptr_Comp;
+	
+	IF l_ptr_fb_PfbComp > 0 THEN
+
+		FOR l_i_IdxMsg:=0 TO (l_ptr_fb_PfbComp^.l_i_MsgCount-1) DO
+			l_ptr_fb_PfbCompMsg:=l_ptr_fb_PfbComp^.l_a_fbMsgArr[l_i_IdxMsg].ptr_Msg;
+			IF l_ptr_fb_PfbCompMsg > 0 THEN
+				IF l_ptr_fb_PfbCompMsg^.o_b_Active > 0 THEN;
+					o_i_MsgCountActive := o_i_MsgCountActive + 1;
+					
+					//Init fb_Alarm bzw. new -> M_DispatchMultiple_PrioKind //todo_hg prüfen, ob dieser Aufruf erforderlich
+					l_i_NumberOfLines 	:= 1;
+					l_i_ErrRepType1		:= 0;
+					l_str_Text1			:= '';
+					l_i_ErrRepType2		:= 0;
+					l_str_Text2			:= '';
+					l_i_ErrRepType3		:= 0;
+					l_str_Text3			:= '';
+					l_i_ErrRepType4		:= 0;
+					l_str_Text4			:= '';
+					l_str_KindOfAlarm 	:= '';
+					l_QuitMode 				:= 0;
+					
+					//TODO_HG prüfen, ob noch weiteres vorbelegt werden kann
+					CASE (l_ptr_fb_PfbCompMsg^.P_Type) OF
+						e_FxCompMsgType.Err:
+							l_str_KindOfAlarm := 'C'; // Critical = Error <- Fpt
+						e_FxCompMsgType.Wrn:
+							l_str_KindOfAlarm := 'E'; // Error = Warnung <- Fpt
+						e_FxCompMsgType.Inf:
+							l_str_KindOfAlarm := 'R'; // Report = Info <- Fpt
+					END_CASE
+				
+					//Prüfen, ob es sich um eine Meldung mit erweiteten Infos handelt
+					IF (__QUERYINTERFACE(l_ptr_fb_PfbCompMsg^, l_IfMsgInfo)) THEN
+						IF l_ptr_fb_PfbCompMsg^.l_i_ErrRepType1 > 0 THEN
+							//Blum Meldungen vom DisplayErrorReport (siehe FxCompMsg.M_displayErrReport) oder FPT Meldung mit Meldungsnummer (siehe FxCompMsg.M_Execute)
+							
+							l_i_ErrRepType1 	:= l_ptr_fb_PfbCompMsg^.l_i_ErrRepType1;
+							l_str_Text1			:= l_ptr_fb_PfbCompMsg^.l_str_Text1;
+							FindAndReplace(ADR(l_str_Text1),ADR(lc_str_WildcardSeparator_old),	ADR(lc_str_WildcardSeparator),ADR(l_str_Text1),SIZEOF(l_str_Text1));	
+							//l_str_e_text1		:= l_ptr_fb_PfbCompMsg^.l_str_e_text1;
+							
+							IF l_ptr_fb_PfbCompMsg^.l_i_NumberOfLines >= 2 THEN 
+								l_i_ErrRepType2 	:= l_ptr_fb_PfbCompMsg^.l_i_ErrRepType2;
+								l_str_Text2			:= l_ptr_fb_PfbCompMsg^.l_str_Text2;							
+								FindAndReplace(ADR(l_str_Text2),ADR(lc_str_WildcardSeparator_old),	ADR(lc_str_WildcardSeparator),ADR(l_str_Text2),SIZEOF(l_str_Text2));	
+							END_IF
+							
+							IF l_ptr_fb_PfbCompMsg^.l_i_NumberOfLines >= 3 THEN 
+								l_i_ErrRepType3 	:= l_ptr_fb_PfbCompMsg^.l_i_ErrRepType3;				
+								l_str_Text3			:= l_ptr_fb_PfbCompMsg^.l_str_Text3;
+								FindAndReplace(ADR(l_str_Text3),ADR(lc_str_WildcardSeparator_old),	ADR(lc_str_WildcardSeparator),ADR(l_str_Text3),SIZEOF(l_str_Text3));
+							END_IF
+							
+							IF l_ptr_fb_PfbCompMsg^.l_i_NumberOfLines >= 4 THEN 
+								l_i_ErrRepType4 	:= l_ptr_fb_PfbCompMsg^.l_i_ErrRepType4;			
+								l_str_Text4			:= l_ptr_fb_PfbCompMsg^.l_str_Text4;
+								FindAndReplace(ADR(l_str_Text4),ADR(lc_str_WildcardSeparator_old),	ADR(lc_str_WildcardSeparator),ADR(l_str_Text4),SIZEOF(l_str_Text4));
+							END_IF
+				
+							l_i_NumberOfLines			:= l_ptr_fb_PfbCompMsg^.l_i_NumberOfLines;
+							l_QuitMode					:= l_ptr_fb_PfbCompMsg^.l_QuitMode;
+							l_i_Priority				:= l_ptr_fb_PfbCompMsg^.l_i_Priority;
+						ELSE
+							//FPT Meldungen ohne Meldungsnummer
+							CASE (l_ptr_fb_PfbCompMsg^.P_Type) OF
+								e_FxCompMsgType.Err:
+									l_i_ErrRepType1 := gvZP_GML.gc_i_ZpAlarmGeneralErr;
+								e_FxCompMsgType.Wrn:
+									l_i_ErrRepType1 := gvZP_GML.gc_i_ZpAlarmGeneralWrn;
+								e_FxCompMsgType.Inf:
+									l_i_ErrRepType1 := gvZP_GML.gc_i_ZpAlarmGeneralInf;
+							ELSE								
+								l_i_ErrRepType1 := gvZP_GML.gc_i_ZpAlarmGeneralUndef;	
+								l_str_Text1 := CONCAT('Undefined Message: ',lc_str_WildcardSeparator);
+							END_CASE
+							l_str_Text1 := CONCAT(l_str_Text1,INT_TO_STRING(l_ptr_fb_PfbComp^.P_CompNo));
+							l_str_Text1 := CONCAT(CONCAT(l_str_Text1,lc_str_WildcardSeparator),i_ref_fbGroupManagement.l_a_fbCompArr[l_i_IdxComp].str_Path);
+							l_str_Text1 := CONCAT(CONCAT(l_str_Text1,lc_str_WildcardSeparator),l_ptr_fb_PfbComp^.l_a_fbMsgArr[l_i_IdxMsg].str_Path);
+							l_str_Text1 := CONCAT(CONCAT(l_str_Text1,lc_str_WildcardSeparator),'no msg nr is set, check programcode');
+						END_IF
+					ELSE
+						//Keine Erweiterten Infos vorhanden, nur grundlegende Infos übermitteln
+						//todo_hg sinnvolle belegung
+						CASE (l_ptr_fb_PfbCompMsg^.P_Type) OF
+							e_FxCompMsgType.Err:
+								l_i_ErrRepType1 := gvZP_GML.gc_i_ZpAlarmGeneralErr;
+							e_FxCompMsgType.Wrn:
+								l_i_ErrRepType1 := gvZP_GML.gc_i_ZpAlarmGeneralWrn;
+							e_FxCompMsgType.Inf:
+								l_i_ErrRepType1 := gvZP_GML.gc_i_ZpAlarmGeneralInf;
+						ELSE								
+							l_i_ErrRepType1 := gvZP_GML.gc_i_ZpAlarmGeneralUndef;	
+							l_str_Text1 := CONCAT('Undefined Message: ',lc_str_WildcardSeparator);
+						END_CASE
+						l_str_Text1 := CONCAT(l_str_Text1,INT_TO_STRING(l_ptr_fb_PfbComp^.P_CompNo));
+						l_str_Text1 := CONCAT(CONCAT(l_str_Text1,lc_str_WildcardSeparator),i_ref_fbGroupManagement.l_a_fbCompArr[l_i_IdxComp].str_Path);
+						l_str_Text1 := CONCAT(CONCAT(l_str_Text1,lc_str_WildcardSeparator),l_ptr_fb_PfbComp^.l_a_fbMsgArr[l_i_IdxMsg].str_Path);
+						l_str_Text1 := CONCAT(CONCAT(l_str_Text1,lc_str_WildcardSeparator),'depreceated FxCompMsg used! Update FB in plc!');
+					END_IF
+					
+					//QuitMode anpassen da Unterschiedliche beschaltungen DisplaErrRep zu M_DispatchMultiple_PrioKind
+					//Faslcher QuitMode? --> TODO_RHl: Prüfen ob nötig 
+					l_b_QuitModeErr := FALSE; 
+					IF NOT (l_QuitMode = withoutQuit OR l_QuitMode = quitFromModul OR l_QuitMode = quitFromZPoint OR l_QuitMode = quitFromZPointOrModul) THEN  
+						l_b_QuitModeErr:= TRUE; 
+					END_IF
+				
+					//Select QuitMode um Passende Funktionalität zu gewährleisten
+					l_by_QuitMode := 0;
+					IF l_QuitMode = withoutQuit THEN 
+						l_by_QuitMode := 0;
+					ELSIF l_QuitMode = quitFromModul OR l_QuitMode = quitFromZPoint OR l_QuitMode = quitFromZPointOrModul THEN 
+						l_by_QuitMode := 5;
+					END_IF			
+					
+					//Aufruf Alarm und Diag Communication
+					ip_ref_fb_MacoAlarms.M_DispatchMultiple_PrioKind(
+						i_b_UseOffset:= FALSE, 
+						i_i_NumberOfLines:=l_i_NumberOfLines , 
+						i_di_AlarmNumber:= l_i_ErrRepType1, 
+						i_str_insertText:= l_str_Text1, 
+						i_di_AlarmNumber_2:= l_i_ErrRepType2, 
+						i_str_insertText_2:= l_str_Text2, 
+						i_di_AlarmNumber_3:= l_i_ErrRepType3, 
+						i_str_insertText_3:= l_str_Text3, 
+						i_di_AlarmNumber_4:= l_i_ErrRepType4, 
+						i_str_insertText_4:= l_str_Text4, 
+						i_str_KindOfAlarm:= l_str_KindOfAlarm, 
+						i_by_QuitMode:= l_by_QuitMode, 
+						i_ui_priority:= TO_UINT(l_i_Priority), 
+						o_b_Confirmed=> l_b_Confirmed, 
+						o_b_Error=> l_b_CommAlarmError, 
+						o_str_ErrorTextForLocalVisu=> l_a_str_StrErrAlarmText, 
+						o_b_KeyLock=> );
+	                                                        
+					IF l_b_Confirmed THEN
+						//Meldungsquittierung weiterleiten
+						o_b_MsgConfirmedFromZPoint := TRUE;						
+					END_IF				
+				END_IF
+			END_IF			
+		END_FOR		
+	END_IF	
+END_FOR
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetInitInfo" Id="{5b69df8b-ab9b-4f6c-9ab8-9bb3b8fcb68c}">
+      <Declaration><![CDATA[METHOD M_GetInitInfo : BOOL
+VAR_INPUT
+	
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Auftragsdaten auslesen
+l_fb_GetInitInfo.i_b_Execute := TRUE;
+
+IF l_fb_GetInitInfo.o_b_Done OR l_fb_GetInitInfo.o_b_NoOrder THEN
+	l_fb_GetInitInfo.i_b_Execute	:= FALSE;
+	M_GetInitInfo := TRUE;
+ELSE
+ 	M_GetInitInfo:= FALSE;	
+END_IF
+
+IF l_fb_GetInitInfo.o_b_Error THEN
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= 7257;
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+	_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+	_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();
+
+	IF _fb_displayErrRepA.o_b_tryToQuit THEN
+		l_fb_GetInitInfo.i_b_Execute := FALSE;
+	END_IF	
+
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetWorkInfoDC" Id="{96504f51-ca8b-4b14-a2dc-2f4fbffb1e7d}">
+      <Declaration><![CDATA[METHOD M_GetWorkInfoDC : BOOL
+VAR_INPUT
+	  i_str_TypeNo                  :STRING;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Auslesen Einstellwerte und Rezepturwerte 
+// -> Anhand der TypeNo die im GetInit Info Eingelesen wird werden die Rezepturwerte und Einstellwerte in Mxx_WorkInfo geschrieben
+
+l_fb_GetWorkInfoDC.i_b_Execute := TRUE;
+l_fb_GetWorkInfoDC.i_str_TypeNo := i_str_TypeNo;
+
+IF  l_fb_GetWorkInfoDC.o_b_Done THEN
+	l_fb_GetWorkInfoDC.i_b_Execute	:= FALSE;
+	M_GetWorkInfoDC := TRUE;
+ELSE
+ 	M_GetWorkInfoDC:= FALSE;	
+END_IF
+
+IF l_fb_GetWorkInfoDC.o_b_Error THEN
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= 200;
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+	_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+	_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();
+	IF _fb_displayErrRepA.o_b_tryToQuit THEN
+		l_fb_GetWorkInfoDC.i_b_Execute := FALSE;
+	END_IF	
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetProductionEventDC" Id="{378605a0-08ce-4c63-863a-74b5c1cef1f7}">
+      <Declaration><![CDATA[METHOD M_SetProductionEventDC : BOOL
+VAR_INPUT
+	  i_str_TypeNo                  :STRING;
+	  i_i_Event							  :INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Start Handbearbeitung
+l_fb_SetProductionEventDC.i_b_Execute	:= TRUE;
+l_fb_SetProductionEventDC.i_str_TypeNo := i_str_TypeNo;
+l_fb_SetProductionEventDC.i_i_Event 	:= i_i_Event;
+IF  l_fb_SetProductionEventDC.o_b_Done THEN
+	l_fb_SetProductionEventDC.i_b_Execute := FALSE;
+	M_SetProductionEventDC := TRUE;
+ELSE
+ 	M_SetProductionEventDC:= FALSE;	
+END_IF
+
+IF l_fb_SetProductionEventDC.o_b_Error THEN
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= 7061;
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+	_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+	_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();
+	IF _fb_displayErrRepA.o_b_tryToQuit THEN
+		l_fb_StartWorkDC.i_b_ExecuteASYNC := FALSE;
+	END_IF	
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetWorkResultDC" Id="{ee087121-7a95-4952-917c-5919da446848}">
+      <Declaration><![CDATA[METHOD M_SetWorkResultDC : BOOL
+VAR_INPUT
+	  i_str_TypeNo                  :STRING;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Work Result Beendet einen Zyklus eines Teils und schreibt Zykluszeiten und Teilezähler
+
+l_fb_SetWorkResultDC.i_b_Execute			:= TRUE;
+l_fb_SetWorkResultDC.i_str_TypeNo		:= i_str_TypeNo;
+l_fb_SetWorkResultDC.i_str_OrderNo		:= '';
+l_fb_SetWorkResultDC.i_str_ProcessNo	:= '';
+
+IF  l_fb_SetWorkResultDC.o_b_Done THEN
+	l_fb_SetWorkResultDC.i_b_Execute := FALSE;
+	M_SetWorkResultDC := TRUE;
+ELSE
+ 	M_SetWorkResultDC := FALSE;	
+END_IF
+
+IF l_fb_SetWorkResultDC.o_b_Error THEN
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= 200;
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+	_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+	_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();
+	IF _fb_displayErrRepA.o_b_tryToQuit THEN
+		l_fb_SetWorkResultDC.i_b_Execute := FALSE;
+	END_IF	
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_StartWorkDC" Id="{41df6cdd-00ef-4f34-938d-c7c42fec5930}">
+      <Declaration><![CDATA[METHOD M_StartWorkDC : BOOL
+VAR_INPUT
+	  i_str_TypeNo                  :STRING;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Start Taktzeit
+
+l_fb_StartWorkDC.i_b_ExecuteASYNC	:= TRUE;
+l_fb_StartWorkDC.i_str_TypeNo 		:= i_str_TypeNo;
+l_fb_StartWorkDC.i_str_OrderNo		:= '';
+l_fb_StartWorkDC.i_str_ProcessNo		:= '';
+
+IF  l_fb_StartWorkDC.o_b_DoneASYNC THEN
+	l_fb_StartWorkDC.i_b_ExecuteASYNC := FALSE;
+	M_StartWorkDC := TRUE;
+ELSE
+ 	M_StartWorkDC:= FALSE;	
+END_IF
+
+IF l_fb_StartWorkDC.o_b_Error THEN
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= 7061;
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+	_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+	_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();
+	IF _fb_displayErrRepA.o_b_tryToQuit THEN
+		l_fb_StartWorkDC.i_b_ExecuteASYNC := FALSE;
+	END_IF	
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

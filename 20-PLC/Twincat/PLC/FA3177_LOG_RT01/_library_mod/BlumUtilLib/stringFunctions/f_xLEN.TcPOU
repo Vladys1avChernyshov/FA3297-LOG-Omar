@@ -1,0 +1,53 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_xLEN" Id="{e1cd7888-5bea-4149-aac1-937b4abd3b13}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_xLEN : UINT
+(*
+short description : Stringlänge 
+versionNo. 			:  2.00
+adaptationNo. 		:  1.00 <= for version control of system-dependent adjustments 
+date					:  2011-10-01
+programmer 			:  Gappmaier Michael
+TwinCAT support	:  TC2 / TC3
+
+(c) Julius Blum GmbH, 2011
+
+changes to version 		:  1.00 		on <2018-08-20> by <gap>:	- TwinCAT3 / 64Bit
+																					- max. Stringlänge auf 10000 begrenzt
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+ermittelt die Länge eines langen Strings
+
+
+
+*)
+VAR_INPUT
+	i_pvo_adr_string								:PVOID;								(* Adresse STRING *)
+END_VAR
+
+VAR
+	l_ptby	 										:POINTER TO BYTE;					(* Zeiger *)
+END_VAR
+
+VAR CONSTANT
+	lc_ui_maxStringLength						:UINT:= 10000;						(* max. Stringlänge *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	IF i_pvo_adr_string <> 0 THEN
+		f_xLEN:= 0;
+		l_ptby:= i_pvo_adr_string;
+		WHILE l_ptby^ <> 16#0 DO
+			f_xLEN:= f_xLEN + 1;
+			l_ptby:= l_ptby + 1;
+			IF f_xLEN > lc_ui_maxStringLength THEN
+				EXIT;
+			END_IF
+		END_WHILE
+	END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,60 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_bps2CheckForAsciiCtrlCharacters" Id="{44fe230f-efcb-425c-804c-8c911c6d8d4f}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_bps2CheckForAsciiCtrlCharacters : BOOL
+(*
+short description	:	BPS2 (BypassProcessingService JSON) check for ASCII control characters
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion Prüft, ob sich nur ASCII Steuerzeichen (0x00-0x1F) innerhalb eines angegebenen Puffers befinden. Wenn ja, dann wird TRUE zurückgegeben.
+
+Anwendung:
+----------
+	Funktion aufrufen. Wenn nur ASCII Steuerzeichen gefunden wurden, wird TRUE zurückgegeben, sonst FALSE.
+
+*)
+VAR_INPUT
+
+	i_pvo_addressOfBuffer			:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* Adresse des Puffers *)
+	i_ui_sizeOfBuffer					:UINT;	(* Größe des Puffers *)
+
+END_VAR
+
+VAR
+
+	l_ui_i	:UINT;
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Durch jedes Zeichen im Puffer iterieren *)
+FOR l_ui_i := UINT#1 TO i_ui_sizeOfBuffer DO
+
+	CASE i_pvo_addressOfBuffer^[l_ui_i] OF
+	
+		16#00..16#1F:; (* ASCII CTRL Chars gefunden *)
+		
+	ELSE
+		(* Irgend ein anderes Zeichen gefunden *)
+		RETURN;
+	
+	END_CASE
+
+END_FOR
+
+f_bps2CheckForAsciiCtrlCharacters := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

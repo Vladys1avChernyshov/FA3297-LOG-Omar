@@ -1,0 +1,81 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_S_GenericIO" Id="{e0a3072d-2b91-4275-a7cb-af9c17160445}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Interface zur anonymen Weiterleitung eines EA-Bereichs.
+==========================================================
+Werte werden je nach Gerät spezifisch gebildet. Die Bereichsgröße wird durch die EA-Konfiguration des 
+zugrundeliegenden Geräts festgelegt. Dieser Interfacetyp benötigt keine weitere Interfacedefinition, da es sich um 
+einen reinen EA-Bereich handelt.
+
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.0_HG_180427:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FCIF_S_GenericIO EXTENDS FCIF_S
+VAR_INPUT
+	//GenericIO	
+	   i_i_LenPeriIn                 :INT;		//Länge der angeschlossenen EA-Bereiche
+	   i_i_LenPeriOut                :INT;		//Länge der angeschlossenen EA-Bereiche
+	   i_a_by_PeriByteIn             :ARRAY [1..gvParam.gc_i_FcInterfaceIosizePeriMax] OF BYTE;		//EA-Bereich
+END_VAR
+VAR_OUTPUT
+	   o_a_by_PeriByteOut            :ARRAY [1..gvParam.gc_i_FcInterfaceIosizePeriMax] OF BYTE;	//EA-Bereich
+END_VAR
+
+VAR
+	   l_i_LenOut                    :INT;
+	   l_i_LenIn                     :INT;
+	   l_i_IoStart                   :INT;
+	   l_i_IoEnd                     :INT;
+END_VAR
+
+VAR CONSTANT
+	   lc_by_FcInterfaceGenericIo    :BYTE:= 10;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_i_InterfaceType:=lc_by_FcInterfaceGenericIo;
+SUPER^.M_Execute(); //Aufruf Basisklasse
+]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{13d79195-26dc-4400-b6d3-9cac7de4bc1d}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* ClientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+
+// Server-Eingänge auf Peripherie-Ausgänge 
+l_i_LenIn:= 0;
+FOR l_i_I:=1 TO i_i_LenPeriOut DO
+	o_a_by_PeriByteOut[l_i_I] := i_ref_a_by_ServerInArr[l_i_IoOffsetC2S];
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	l_i_LenIn:=l_i_LenIn+1;
+END_FOR
+
+(*-------------------------------------------------------*)
+(* ServerOut -> ClientIn *)						
+(*-------------------------------------------------------*)
+
+// Peripherie-Eingänge auf Server-Ausgänge
+l_i_LenOut:= 0;
+FOR l_i_I:=1 TO i_i_LenPeriIn DO
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := i_a_by_PeriByteIn[l_i_I];
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	l_i_LenOut:=l_i_LenOut+1;
+END_FOR
+
+//Interne Hilfsvariablen zum Erkennen, wo im Gesamt-Speicherbereich der EA-Bereich liegt
+l_i_IoStart := i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_StartAdress;
+l_i_IoEnd := MAX(l_i_IoOffsetS2C, l_i_IoOffsetC2S); 
+
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

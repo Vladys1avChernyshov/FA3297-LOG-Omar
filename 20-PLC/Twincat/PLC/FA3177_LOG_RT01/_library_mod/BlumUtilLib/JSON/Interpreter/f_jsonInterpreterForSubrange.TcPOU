@@ -1,0 +1,386 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonInterpreterForSubrange" Id="{5479c633-9a22-4f13-adc4-01cab0d29539}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonInterpreterForSubrange : BOOL
+(*
+short description	:	JSON interpreter for AST subrange
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion interpretiert die vorverarbeiteten Daten aus dem Subrange im AST (bzw. der Lexikalische Token liste) und Schreibt die gefundenen Daten nach der
+	Datentyp Reflexions Tabelle in die Zieldaten.
+	Es werden nur KVPs beachtet und nur wenn der KEY exakt gleich ist wird das Value in den Zieldatentyp geschrieben. Ebenso werden Nummerische Werte im JSON, die ja
+	als String voliegen, in die passende Binäre Representation des Zieldatentypes umgewandelt. Bei Integern werden nach JSON Standard nur Vorzeichenbehaftete Variablen unterstützt.
+	Bei Gleitkomma werden 32 oder 64 Bit Datenlänge (REAL und LREAL) unterstützt und bei INF oder NaN wird ein Fehler ausgegeben.
+	Wennn im AST (bzw. der Lexikalische Token liste) ein KEY gefunden wurde, der nicht in der Datentyp Reflexions Tabelle vorhanden ist, dann wird KEIN Fehler ausgegeben.
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_pt_jsonAstSubrange								:POINTER TO tJsonAstSubrange;	(* JSON subrange im AST *)
+	
+	i_ptstr_jsonInputData							:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* JSON Eingangsstring *)
+	i_ui_sizeOfJsonInputData						:UINT;	(* Größe des JSON Eingangsstringes in bytes *)
+	
+	i_pt_lexTokenList									:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonLexToken {flag nowatch};	(* Lexikalische Token liste *)
+	i_ui_nbOfElementsLexTokenList					:UINT;	(* Anzal der Elemente in der Lexikalische Token liste *)
+	
+	i_pt_abstractSyntaxTree							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstNode {flag nowatch};	(* AST *)
+	i_ui_nbOfElementsAbstractSyntaxTree			:UINT;	(* Anzahl der Elemente im AST *)
+	
+	i_pt_jsonTypeReflectionTable					:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol {flag nowatch};	(* JSON Datentyp Reflexions Tabelle *)
+	i_ui_nbOfElementsTypeRefTable					:UINT;	(* Anzahl der Elemente in der JSON Datentyp Reflexions Tabelle *)
+	
+	i_pvo_destinationData							:PVOID;		(* Zeiger auf Zieldaten (Muss gleich sein wie in der Reflektions Tabelle beschrieben ist) *)
+	i_udi_sizeOfDestinationData					:UDINT;		(* Größe der Zieldaten *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_error		:tJsonError;		(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+
+END_VAR
+
+VAR
+	
+	l_ui_astIdx						:UINT;	(* Index in den AST *)
+	l_ui_typeRefIdx				:UINT;	(* Index in die Datentyp Reflexions Tabelle *)
+	l_ui_lowerBoundSymbolUsed	:UINT := 1;	(* Untere Grenze der Datentyp Reflexions Tabellen Schleife, die durchsucht werden soll (Alle niedrigeren Elemente wurden bereits durchsucht) *)
+	
+	l_b_conversionError			:BOOL;	(* Fehler bei der Numerischen Umwandlung *)
+
+	(* Pointer für Typumwandlungen *)
+	l_ptb_boolPtr				:POINTER TO BOOL;
+	l_ptsi_shortIntPtr		:POINTER TO SINT;
+	l_pti_intPtr				:POINTER TO INT;
+	l_ptdi_dIntPtr				:POINTER TO DINT;
+	l_ptr_realPtr				:POINTER TO REAL;
+	l_ptlr_lrealPtr			:POINTER TO LREAL;
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Prüfen ob die Subrange gültig ist *)
+IF i_pt_jsonAstSubrange^.ui_startIdx = UINT#0 OR i_pt_jsonAstSubrange^.ui_endIdx = UINT#0 OR i_pt_jsonAstSubrange^.ui_startIdx > i_ui_nbOfElementsAbstractSyntaxTree OR i_pt_jsonAstSubrange^.ui_endIdx > i_ui_nbOfElementsAbstractSyntaxTree THEN
+	io_error.error := enJsonError.jsonErrInterpreter_invalidAstSubrange;
+	RETURN;
+END_IF
+
+(* Über den AST innerhalb der Subrange iterieren *)
+FOR l_ui_astIdx := i_pt_jsonAstSubrange^.ui_startIdx TO i_pt_jsonAstSubrange^.ui_endIdx DO
+	
+	(* Für den Interpreter sind nur KeyValuePairs interessant *)
+	IF i_pt_abstractSyntaxTree^[l_ui_astIdx].nodeType = enJsonAstNodeType.jsonANT_keyValuePair THEN
+		
+		(* Prüfen ob die Indexe in die Lexikalische Token liste gültig sind *)
+		IF i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx = UINT#0 OR i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx > i_ui_nbOfElementsLexTokenList THEN
+			io_error.error := enJsonError.jsonErrInterpreter_invalidIndexIntoLexTokenList;
+			io_error.ui_additionalErrorInfo := l_ui_astIdx;
+			RETURN;
+		END_IF
+		IF i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx = UINT#0 OR i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx > i_ui_nbOfElementsLexTokenList THEN
+			io_error.error := enJsonError.jsonErrInterpreter_invalidIndexIntoLexTokenList;
+			io_error.ui_additionalErrorInfo := l_ui_astIdx;
+			RETURN;
+		END_IF
+		
+		(* Durch die Datentyp Reflexions Tabelle iterieren *)
+		FOR l_ui_typeRefIdx := l_ui_lowerBoundSymbolUsed TO i_ui_nbOfElementsTypeRefTable DO
+							
+			(* Schleife verlassen wenn kein Eintrag in der Datentyp Reflexions Tabelle gefunden wurde (=Ende der Tabelle) *)
+			IF i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].valueType = enJsonReflectionValueType.jsonRVT_none THEN
+				EXIT;
+			END_IF
+			
+			(* Prüfen ob der Array Index gleich ist *)
+			IF i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_arrayIdx = i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayIdx THEN
+			
+				(* Prüfen ob der Namen des Symboles (KEY) in der Lexikalische Token liste (bzw. im JSON) gleich ist wie der in der Datentyp Reflexions Tabelle *)
+				(* @Developer: Achtung -> Der String in der Datentyp Reflexions Tabelle hat ein NULL Byte Abschlusszeichen, der im JSON nicht! *)
+				IF f_jsonStrCmpInterpreter(
+						i_ptstr_stringTypRefTable	:= ADR(i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].str_symbol),
+						i_ptstr_stringJson			:= i_ptstr_jsonInputData + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx].ui_offset,
+						i_ui_lenghtOfStringJson		:= i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx].ui_length
+					) THEN
+						
+						(* Untere Grenze zum durchsuchen der Datentyp Reflexions Tabelle Speichern (Nur wenn sichergestellt werden kann, dass die vorherigen Elemente auch bereits durchsucht wurden (Max. 1ner Schritte ins +)) *)
+						IF l_ui_typeRefIdx = l_ui_lowerBoundSymbolUsed THEN
+							l_ui_lowerBoundSymbolUsed := l_ui_typeRefIdx + UINT#1;
+						END_IF
+												
+						(* Der KEY in der Lexikalische Token liste (bzw. im JSON) ist gleich wie der in der Datentyp Reflexions Tabelle. Nun den Dazugehörigen Wert aus dem JSON
+							Laden, wenn nötig in den richtigen Datentyp gemäß der Datentyp Reflexions Tabelle umwandeln und in das Datenziel schreiben. *)
+						CASE i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].valueType OF
+							
+							enJsonReflectionValueType.jsonRVT_bool:
+							
+								IF (i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset + SIZEOF(l_ptb_boolPtr^)) > i_udi_sizeOfDestinationData THEN
+									io_error.error := enJsonError.jsonErrInterpreter_addressFromReflectionOutOfBoundsOfDestinationData;
+									io_error.ui_additionalErrorInfo := l_ui_typeRefIdx;
+									RETURN;									
+								END_IF
+								
+								l_ptb_boolPtr := i_pvo_destinationData;
+								l_ptb_boolPtr := l_ptb_boolPtr + UINT_TO_DWORD(i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset);
+							
+								IF i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].tokenType = enJsonLexTokenType.jsonLTT_true THEN
+									l_ptb_boolPtr^	:= TRUE;
+								ELSIF i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].tokenType = enJsonLexTokenType.jsonLTT_false THEN
+									l_ptb_boolPtr^	:= FALSE;
+								ELSE
+									io_error.error := enJsonError.jsonErrInterpreter_typeMismatch;
+									io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+									RETURN;
+								END_IF
+								
+								
+							enJsonReflectionValueType.jsonRVT_null:
+							
+								IF (i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset + i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size) > i_udi_sizeOfDestinationData THEN
+									io_error.error := enJsonError.jsonErrInterpreter_addressFromReflectionOutOfBoundsOfDestinationData;
+									io_error.ui_additionalErrorInfo := l_ui_typeRefIdx;
+									RETURN;									
+								END_IF
+															
+								(* @Developer: Aktuell wird wenn ein NULL in der Datentyp Reflexions Tabelle steht die dazugehörige Variable in den Zieldaten mit 0 überschrieben.
+									Bei Problemen evtl. ändern. *)
+								MEMSET(
+									destAddr := i_pvo_destinationData + i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset,
+									fillByte := 16#00,
+									n 			:= i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size
+								);
+								
+								
+							enJsonReflectionValueType.jsonRVT_real:
+							
+								IF (i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset + i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size) > i_udi_sizeOfDestinationData THEN
+									io_error.error := enJsonError.jsonErrInterpreter_addressFromReflectionOutOfBoundsOfDestinationData;
+									io_error.ui_additionalErrorInfo := l_ui_typeRefIdx;
+									RETURN;									
+								END_IF
+							
+								(* Prüfen ob die Anzahl der Zeichen für die Umwandlung nicht zu hoch ist *)
+								IF i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length > JSON_Configuration.c_ui_jsonMaxNbOfCharsNumericConversion THEN
+									io_error.error := enJsonError.jsonErrInterpreter_tooManyCharactersForNumericConversion;
+									io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+									RETURN;
+								END_IF
+								
+								(* Prüfen ob ind er Lexikalische Token liste (bzw. im JSON) auch eine Nummer bzw. ein String gefunden wurde *)
+								(* @Developer: Aktuell wird auch ein String zugelassen. Bei Problemen evtl. ändern. *)
+								CASE i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].tokenType OF
+									
+									enJsonLexTokenType.jsonLTT_number,
+									enJsonLexTokenType.jsonLTT_string:
+
+										(* Die Daten im Umwandlungspuffer je nach Zieldatenlänge umwandeln und ins Datenziel schreiben *)
+										IF i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_ptlr_lrealPtr^) THEN
+											
+											l_ptlr_lrealPtr := i_pvo_destinationData;
+											l_ptlr_lrealPtr := l_ptlr_lrealPtr + UINT_TO_DWORD(i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset);
+											
+											l_ptlr_lrealPtr^ := 
+												f_jsonStringToLreal(
+													i_ptstr_inputString	:= i_ptstr_jsonInputData + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset,
+													i_ui_lenghtOfString	:= i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length,
+													io_b_error				:= l_b_conversionError
+												);
+											
+										ELSIF i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_ptr_realPtr^) THEN
+											
+											l_ptr_realPtr := i_pvo_destinationData;
+											l_ptr_realPtr := l_ptr_realPtr + UINT_TO_DWORD(i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset);
+											
+											l_ptr_realPtr^ := 
+												LREAL_TO_REAL(f_jsonStringToLreal(
+													i_ptstr_inputString	:= i_ptstr_jsonInputData + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset,
+													i_ui_lenghtOfString	:= i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length,
+													io_b_error				:= l_b_conversionError
+												));
+											
+										ELSE
+											
+											io_error.error := enJsonError.jsonErrInterpreter_typeFloatButIncorrectSize;
+											io_error.ui_additionalErrorInfo := l_ui_typeRefIdx;
+											RETURN;
+									
+										END_IF
+										
+										(* Pfüfen ob während der Umwandlung ein Fehler aufgetreten ist *)
+										IF l_b_conversionError THEN
+											io_error.error := enJsonError.jsonErrInterpreter_errorDuringNumericConversionFromString;
+											io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+											RETURN;
+										END_IF
+									
+								ELSE
+									
+									io_error.error := enJsonError.jsonErrInterpreter_typeMismatch;
+									io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+									RETURN;			
+									
+								END_CASE
+						
+						
+							enJsonReflectionValueType.jsonRVT_integer:
+							
+								IF (i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset + i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size) > i_udi_sizeOfDestinationData THEN
+									io_error.error := enJsonError.jsonErrInterpreter_addressFromReflectionOutOfBoundsOfDestinationData;
+									io_error.ui_additionalErrorInfo := l_ui_typeRefIdx;
+									RETURN;									
+								END_IF
+							
+								(* Prüfen ob die Anzahl der Zeichen für die Umwandlung nicht zu hoch ist *)
+								IF i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length > JSON_Configuration.c_ui_jsonMaxNbOfCharsNumericConversion THEN
+									io_error.error := enJsonError.jsonErrInterpreter_tooManyCharactersForNumericConversion;
+									io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+									RETURN;
+								END_IF
+								
+								(* Prüfen ob ind er Lexikalische Token liste (bzw. im JSON) auch eine Nummer bzw. ein String gefunden wurde *)
+								(* @Developer: Aktuell wird auch ein String zugelassen. Bei Problemen evtl. ändern. *)
+								CASE i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].tokenType OF
+									
+									enJsonLexTokenType.jsonLTT_number,
+									enJsonLexTokenType.jsonLTT_string:
+																			
+										(* Die Daten im Umwandlungspuffer je nach Zieldatenlänge umwandeln und ins Datenziel schreiben *)
+										IF i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_ptsi_shortIntPtr^) THEN
+											
+											l_ptsi_shortIntPtr := i_pvo_destinationData;
+											l_ptsi_shortIntPtr := l_ptsi_shortIntPtr + UINT_TO_DWORD(i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset);
+											
+											l_ptsi_shortIntPtr^ := 
+												DINT_TO_SINT(f_jsonStringToDint(
+													i_ptstr_inputString	:= i_ptstr_jsonInputData + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset,
+													i_ui_lenghtOfString	:= i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length,
+													io_b_error				:= l_b_conversionError
+												));
+											
+										ELSIF i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_pti_intPtr^) THEN
+											
+											l_pti_intPtr := i_pvo_destinationData;
+											l_pti_intPtr := l_pti_intPtr + UINT_TO_DWORD(i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset);
+											
+											l_pti_intPtr^ := 
+												DINT_TO_INT(f_jsonStringToDint(
+													i_ptstr_inputString	:= i_ptstr_jsonInputData + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset,
+													i_ui_lenghtOfString	:= i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length,
+													io_b_error				:= l_b_conversionError
+												));
+											
+										ELSIF i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_ptdi_dIntPtr^) THEN
+											
+											l_ptdi_dIntPtr := i_pvo_destinationData;
+											l_ptdi_dIntPtr := l_ptdi_dIntPtr + UINT_TO_DWORD(i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset);
+											
+											l_ptdi_dIntPtr^ := 
+												f_jsonStringToDint(
+													i_ptstr_inputString	:= i_ptstr_jsonInputData + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset,
+													i_ui_lenghtOfString	:= i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length,
+													io_b_error				:= l_b_conversionError
+												);
+											
+										ELSE
+											
+											io_error.error := enJsonError.jsonErrInterpreter_typeIntegerButIncorrectSize;
+											io_error.ui_additionalErrorInfo := l_ui_typeRefIdx;
+											RETURN;	
+									
+										END_IF
+										
+										(* Prüfen ob während der Umwandlung ein Fehler aufgetreten ist *)
+										IF l_b_conversionError THEN
+											io_error.error := enJsonError.jsonErrInterpreter_errorDuringNumericConversionFromString;
+											io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+											RETURN;
+										END_IF
+										
+								ELSE
+									
+									io_error.error := enJsonError.jsonErrInterpreter_typeMismatch;
+									io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+									RETURN;			
+							
+								END_CASE
+
+
+							enJsonReflectionValueType.jsonRVT_string:
+												
+								IF i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].tokenType = enJsonLexTokenType.jsonLTT_string THEN
+									
+									(* Prüfen ob der String von den JSON Daten länger ist als der in der Reflektions Tabelle angegeben *)
+									(* @Developer: Abschlussbyte berücksichtigen! *)
+									IF i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length >= i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size THEN
+										io_error.error := enJsonError.jsonErrInterpreter_stringTooLong;
+										io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+										RETURN;
+									END_IF
+										
+									IF (i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset + i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_size) > i_udi_sizeOfDestinationData THEN
+										io_error.error := enJsonError.jsonErrInterpreter_addressFromReflectionOutOfBoundsOfDestinationData;
+										io_error.ui_additionalErrorInfo := l_ui_typeRefIdx;
+										RETURN;									
+									END_IF
+									
+									(* String in Zieldaten kopieren *)
+									MEMCPY(
+										destAddr := i_pvo_destinationData + i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset,
+										srcAddr 	:= i_ptstr_jsonInputData + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset,
+										n			:= i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length
+									);
+									(* Abschlussbyte (NULL) für String setzen *)
+									MEMSET(
+										destAddr := i_pvo_destinationData + i_pt_jsonTypeReflectionTable^[l_ui_typeRefIdx].ui_offset + i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_length,
+										fillByte := 16#00,
+										n 			:= 16#01
+									);
+									
+								ELSE
+									
+									io_error.error := enJsonError.jsonErrInterpreter_typeMismatch;
+									io_error.ui_additionalErrorInfo := i_pt_lexTokenList^[i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx].ui_offset;
+									RETURN;		
+								
+								END_IF
+				
+				
+						END_CASE
+						
+						EXIT;
+					
+				END_IF
+				
+			END_IF
+					
+		END_FOR
+	
+	END_IF
+
+END_FOR
+
+f_jsonInterpreterForSubrange := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

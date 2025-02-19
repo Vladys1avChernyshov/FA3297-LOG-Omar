@@ -1,0 +1,309 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FlexConnectDev_C_PLCS7" Id="{0747b84a-6002-42a9-a941-59472cda6522}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Schnittstelle zum FlexConnect-Device "Embedded PLC S7"
+==========================================================
+
+Dieses Interface stellt die Controller-(Client-)Seite dar, zur Kommunikation mit dem unterlagerten Device(Server).
+
+Basisinterface mit Status- und Kontrollschnittstelle, sowie grundlegenden Informationen, welche weiteren 
+Dienste/Interfaces unterstützt werden.
+Dieses Gerät dient dazu, eine TwinCAT-Steuerung mit den Funktionalitäten einer S7-Steuerung 
+zu erweitern. Peripheriebaugruppen können hiermit einfach auf diese Steuerung ausgelagert werden. Die S7 verwaltet
+ihre EA-Ebene eigenständig.
+Je nach Ausführung und Anwendungsfall können unterschiedliche Interfaces unterstützt werden.
+
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.0_HG_200314:
+	- Grundentwicklung.
+
+*(c) 2020 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FlexConnectDev_C_PLCS7 EXTENDS FxComponent_V2
+VAR_INPUT
+	   i_ref_a_by_ServerInArr            :REFERENCE TO ARRAY [0..gvParam.gc_i_FcInterfaceIosizeMax-1] OF BYTE;	//Schnittstelle zum untergeordneten System
+	   i_ref_a_by_ServerOutArr           :REFERENCE TO ARRAY [0..gvParam.gc_i_FcInterfaceIosizeMax-1] OF BYTE; //Schnittstelle zum untergeordneten System
+	   i_ref_a_stc_SupportedInterfaces   :REFERENCE TO ARRAY [1..gvParam.gc_by_FcInterfaceCountMax] OF stc_FxInterface; //Liste der aktiven Interfaces
+END_VAR
+VAR_INPUT PERSISTENT
+	{attribute 'OPC.UA.DA' := '1'}
+	   ip_b_Active                       :BOOL:=FALSE;
+END_VAR
+VAR_OUTPUT
+	   o_b_FcConnected                   :BOOL;
+	   o_b_FcDeviceActive                :BOOL;	
+	   o_i_InterfaceCount                :INT;
+	   o_b_StateChanged                  :BOOL;
+
+	   o_str_Name                        :STRING;
+	   o_str_Version                     :STRING;
+	   o_str_Serial                      :STRING;
+
+	   o_b_EplcError                     :BOOL;
+	   o_i_ErrCode                       :INT;
+	   o_i_ErrDetails1                   :INT;
+	   o_i_ErrDetails2                   :INT;
+	   o_b_WrnNoConn                     :BOOL;
+	   o_b_ErrConnLost                   :BOOL;
+	   o_b_ErrDevice                     :BOOL;	
+END_VAR
+
+VAR
+	   l_stc_BasicClientInfo             :stc_FxBasicClientInfo;
+	   l_stc_BasicDeviceState            :stc_FxBasicDeviceState;
+	   l_stc_BasicDeviceInfo             :stc_FxBasicDeviceInfo;
+	   l_stc_BasicAdditionalInfo         :stc_FxBasicAdditionalInfo;
+
+	   l_i_I                             :INT;
+	   l_i_IoOffset                      :INT;
+	   l_fb_FxMultiByteToWord01          :FxMultiByteToWord_V2;
+	   l_fb_Pulse_Lifebit                :FxPulse_V2;
+	   l_by_IfTypeByte                   :BYTE;
+	   l_b_Bit9StartAdress               :BOOL;
+	   l_i_SuppInterfacesStart           :INT;
+	   l_fb_TonInputNoToggle             :TON;
+	   l_b_InputToggleLast               :BOOL;
+	   l_fb_TpChanged                    :TP;
+	   l_b_ConnectedLast                 :BOOL;
+	   l_fb_TonActive                    :TON;
+	   l_fb_FTrigFcConnected             :F_TRIG;
+	   l_fb_SrFcConnected                :SR;
+	   l_fb_SrError                      :SR;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[SUPER^.M_Execute(); //Aufruf Basisklasse
+
+//----------------------------------------------------------
+// Aktionen 
+A_FlexConnectDevice();
+A_SupportedInterfaces();
+A_General();
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_FlexConnectDevice" Id="{c87edf90-0a6a-4255-a651-8b9cfe13b0be}">
+      <Implementation>
+        <ST><![CDATA[IF ip_b_Active THEN
+	(*-------------------------------------------------------*)
+	(* ClientInfo *)
+	
+	l_stc_BasicClientInfo.b_ClientRun:=TRUE;
+	l_stc_BasicClientInfo.b_ClientError:=FALSE;
+	l_stc_BasicClientInfo.b_LicenceCheckOK:=FALSE;	// not yet implemented
+	l_fb_Pulse_Lifebit(i_t_Time:=T#500MS,o_b_Out=>);
+	l_stc_BasicClientInfo.b_LifeBit 	:=l_fb_Pulse_Lifebit.o_b_Out;
+	
+	//Weiterleiten an IODevice
+	i_ref_a_by_ServerOutArr[0].0	:= l_stc_BasicClientInfo.b_LifeBit;
+	i_ref_a_by_ServerOutArr[0].1	:= l_stc_BasicClientInfo.b_ClientRun;
+	i_ref_a_by_ServerOutArr[0].2	:= l_stc_BasicClientInfo.b_ClientError;
+	i_ref_a_by_ServerOutArr[0].3	:= l_stc_BasicClientInfo.b_LicenceCheckOK;
+	
+	(*-------------------------------------------------------*)
+	(* DeviceState *)
+	l_stc_BasicDeviceState.b_LifeBit 		:=i_ref_a_by_ServerInArr[0].0;
+	l_stc_BasicDeviceState.b_PlcRun			:=i_ref_a_by_ServerInArr[0].1;
+	l_stc_BasicDeviceState.b_PlcError		:=i_ref_a_by_ServerInArr[0].2;
+	
+	
+	(*-------------------------------------------------------*)
+	(* DeviceInfo *)
+	l_fb_FxMultiByteToWord01(i_by_Byte0:=i_ref_a_by_ServerInArr[2], i_by_Byte1:=i_ref_a_by_ServerInArr[3] , o_w_Word=>l_stc_BasicDeviceInfo.w_FlexConnectID );
+	l_stc_BasicDeviceInfo.by_VersionMajor		:=i_ref_a_by_ServerInArr[4];
+	l_stc_BasicDeviceInfo.by_VersionMinor		:=i_ref_a_by_ServerInArr[5];
+	l_stc_BasicDeviceInfo.by_VersionPatch		:=i_ref_a_by_ServerInArr[6];
+	l_fb_FxMultiByteToWord01(i_by_Byte0:=i_ref_a_by_ServerInArr[7], i_by_Byte1:=i_ref_a_by_ServerInArr[8] , o_w_Word=>l_stc_BasicDeviceInfo.w_Serial1 );
+	l_stc_BasicDeviceInfo.by_Serial2			:=i_ref_a_by_ServerInArr[9];
+	
+	o_str_Name:='??';
+	o_str_Version:='??';
+	o_str_Serial:='??';
+	IF o_b_FcConnected THEN
+		CASE l_stc_BasicDeviceInfo.w_FlexConnectID OF
+										//|Name					|Gerätegruppe			|Gerätetyp 		|Geräteausführung
+			1000:
+				o_str_Name:='FD1010-00'; 	//|FlexConIODevice		|10: GenericIODevice	|10: IOBasic		|00: CX8010 Standard
+			2001:
+				o_str_Name:='FD2020-01'; 	//|FlexConIODev_EPLC	|20:ComponentPLC		|20:EmbeddedPLC		|01: Beckhoff TwinCAT3-Familie
+			2010:
+				o_str_Name:='FD2020-10';	//|FlexConIODev_EPLC_S7	|20:ComponentPLC		|20:EmbeddedPLC		|10: Siemens S7-Familie
+		END_CASE
+	
+		o_str_Version:='V';
+		o_str_Version:=CONCAT(o_str_Version,BYTE_TO_STRING(l_stc_BasicDeviceInfo.by_VersionMajor));
+		o_str_Version:=CONCAT(o_str_Version,'.');
+		o_str_Version:=CONCAT(o_str_Version,BYTE_TO_STRING(l_stc_BasicDeviceInfo.by_VersionMinor));
+		o_str_Version:=CONCAT(o_str_Version,'.');
+		o_str_Version:=CONCAT(o_str_Version,BYTE_TO_STRING(l_stc_BasicDeviceInfo.by_VersionPatch));
+	
+		o_str_Serial:='FA';
+		o_str_Serial:=CONCAT(o_str_Serial,WORD_TO_STRING(l_stc_BasicDeviceInfo.w_Serial1));
+		o_str_Serial:=CONCAT(o_str_Serial,'.');
+		o_str_Serial:=CONCAT(o_str_Serial,BYTE_TO_STRING(l_stc_BasicDeviceInfo.by_Serial2));
+	END_IF
+	
+	(*-------------------------------------------------------*)
+	(* AdditionalInfo *)
+	l_fb_FxMultiByteToWord01(i_by_Byte0:=i_ref_a_by_ServerInArr[10], i_by_Byte1:=i_ref_a_by_ServerInArr[11] , o_w_Word=>l_stc_BasicAdditionalInfo.w_DeviceOptions );
+	l_fb_FxMultiByteToWord01(i_by_Byte0:=i_ref_a_by_ServerInArr[12], i_by_Byte1:=i_ref_a_by_ServerInArr[13] , o_w_Word=>l_stc_BasicAdditionalInfo.w_LicenceId );
+	l_stc_BasicAdditionalInfo.by_ErrCode		:=i_ref_a_by_ServerInArr[14];
+	l_stc_BasicAdditionalInfo.by_ErrDetails1	:=i_ref_a_by_ServerInArr[15];
+	l_stc_BasicAdditionalInfo.by_ErrDetails2	:=i_ref_a_by_ServerInArr[16];
+	
+	l_i_SuppInterfacesStart := BOOL_TO_INT(i_ref_a_by_ServerInArr[18].7) * 256;
+	l_i_SuppInterfacesStart := l_i_SuppInterfacesStart + BYTE_TO_INT(i_ref_a_by_ServerInArr[19]);
+	l_i_SuppInterfacesStart := l_i_SuppInterfacesStart + gvParam.gc_by_FcIolenBasicinterface;
+	
+ELSE
+	(*-------------------------------------------------------*)
+	(* ClientInfo *)
+	l_stc_BasicClientInfo.b_ClientRun:=FALSE;
+	l_stc_BasicClientInfo.b_ClientError:=FALSE;
+	l_stc_BasicClientInfo.b_LicenceCheckOK:=FALSE;	
+	l_stc_BasicClientInfo.b_LifeBit 	:=FALSE;
+	i_ref_a_by_ServerOutArr[0]:=BYTE#0;
+
+	(*-------------------------------------------------------*)
+	(* DeviceState *)
+	l_stc_BasicDeviceState.b_LifeBit		:=FALSE;
+	l_stc_BasicDeviceState.b_PlcRun		:=FALSE;
+	l_stc_BasicDeviceState.b_PlcError	:=FALSE;
+
+	(*-------------------------------------------------------*)
+	(* DeviceInfo *)
+	l_stc_BasicDeviceInfo.w_FlexConnectID	:=UINT#0;
+	l_stc_BasicDeviceInfo.by_VersionMajor		:=0;
+	l_stc_BasicDeviceInfo.by_VersionMinor		:=0;
+	l_stc_BasicDeviceInfo.by_VersionPatch		:=0;
+	l_stc_BasicDeviceInfo.w_Serial1 			:=UINT#0;
+	l_stc_BasicDeviceInfo.by_Serial2			:=0;
+
+	o_str_Name:='??';
+	o_str_Version:='??';
+	o_str_Serial:='??';
+
+	(*-------------------------------------------------------*)
+	(* AdditionalInfo *)
+	l_stc_BasicAdditionalInfo.w_DeviceOptions:=UINT#0;
+	l_stc_BasicAdditionalInfo.w_LicenceId 	:=UINT#0;
+	l_stc_BasicAdditionalInfo.by_ErrCode		:=0;
+	l_stc_BasicAdditionalInfo.by_ErrDetails1	:=0;
+	l_stc_BasicAdditionalInfo.by_ErrDetails2	:=0;
+
+	l_i_SuppInterfacesStart := 0;
+	
+END_IF;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_General" Id="{b5cb6ceb-2f3e-4d7c-97a8-4f2c8c6b8f03}">
+      <Implementation>
+        <ST><![CDATA[l_fb_TonInputNoToggle(IN:=l_stc_BasicDeviceState.b_LifeBit=l_b_InputToggleLast, PT:=T#2S);
+l_b_InputToggleLast:=l_stc_BasicDeviceState.b_LifeBit;
+
+l_fb_TpChanged(IN:=(o_b_FcConnected<>l_b_ConnectedLast), PT:=T#200MS);
+l_fb_TonActive(IN:=o_b_FcConnected AND (o_i_InterfaceCount>0),PT:=T#200MS);
+
+l_fb_FTrigFcConnected(CLK:=o_b_FcConnected);
+l_fb_SrFcConnected(SET1:=l_fb_FTrigFcConnected.Q AND ip_b_Active,RESET:=l_stc_ControlPar.stc_SysInfo.b_MsgConfirm);
+
+l_fb_SrError(SET1:=(o_b_EplcError OR (o_i_ErrCode>0)) AND ip_b_Active,RESET:=l_stc_ControlPar.stc_SysInfo.b_MsgConfirm);
+
+IF ip_b_Active THEN
+	(*-------------------------------------------------------*)
+	(* Verbindungsüberprüfung: Server angesteckt? Wird über Lifebit erkannt *)
+	o_b_FcConnected:=(NOT l_fb_TonInputNoToggle.Q);	
+
+	(* Signalisierung Statusänderung -> z.B. zur Resetüberwachung *)
+	o_b_StateChanged:=l_fb_TpChanged.Q;
+	l_b_ConnectedLast:=o_b_FcConnected;
+
+	o_b_FcDeviceActive :=l_fb_TonActive.Q;
+
+	(*-------------------------------------------------------*)
+	(* Meldungen *)
+
+	(* Keine Verbindung zum Gerät aktiv *)
+	o_b_WrnNoConn := (NOT o_b_FcConnected) AND (NOT o_b_ErrConnLost);
+
+	(* Verbindungsabbruch *)
+	o_b_ErrConnLost:=l_fb_SrFcConnected.Q1;
+
+	(*Überwachung Fehler am FlexConnect-Device *)
+	o_b_EplcError:=l_stc_BasicDeviceState.b_PlcError;
+	o_i_ErrCode:=l_stc_BasicAdditionalInfo.by_ErrCode;
+	o_i_ErrDetails1:=l_stc_BasicAdditionalInfo.by_ErrDetails1;
+	o_i_ErrDetails2:=l_stc_BasicAdditionalInfo.by_ErrDetails2;
+
+	o_b_ErrDevice:=l_fb_SrError.Q1;
+
+	(*Sammelfehler*)
+	o_stc_StatusPar.b_Error := o_b_ErrConnLost;
+
+ELSE
+	(*-------------------------------------------------------*)
+	(* Verbindungsüberprüfung: Server angesteckt? Wird über Lifebit erkannt *)
+	o_b_FcConnected:=FALSE;	
+	o_b_FcDeviceActive :=FALSE;
+
+	(*-------------------------------------------------------*)
+	(* Meldungen *)
+	o_b_WrnNoConn:=FALSE;
+	o_b_ErrConnLost:=FALSE;
+	o_b_EplcError:=FALSE;
+	o_i_ErrCode:=-1;
+	o_i_ErrDetails1:=-1;
+	o_i_ErrDetails2:=-1;
+	o_b_ErrDevice:=FALSE;
+	(*Sammelfehler*)
+	o_stc_StatusPar.b_Error := FALSE;
+END_IF;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SupportedInterfaces" Id="{ecb93869-82bd-47b2-aeca-27e9c63c935e}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* Verfügbare Interfaces *)
+
+IF o_b_FcConnected AND ip_b_Active THEN
+	o_i_InterfaceCount:=BYTE_TO_INT(i_ref_a_by_ServerInArr[l_i_SuppInterfacesStart]);
+	IF o_i_InterfaceCount>0 THEN
+		l_i_IoOffset:=l_i_SuppInterfacesStart+1;
+		
+		FOR l_i_I:=1 TO o_i_InterfaceCount DO
+			(* oberstes Bit ausmaskieren *)
+			l_by_IfTypeByte:=i_ref_a_by_ServerInArr[l_i_IoOffset] AND BYTE#127;
+			l_b_Bit9StartAdress := BYTE_TO_BOOL((i_ref_a_by_ServerInArr[l_i_IoOffset] AND BYTE#128));
+			i_ref_a_stc_SupportedInterfaces[l_i_I].i_IfType		:= UINT_TO_INT(BYTE_TO_UINT(l_by_IfTypeByte));
+			l_i_IoOffset:=l_i_IoOffset+1;
+//todo_Hg			i_ref_refSupportedInterfaces[l_i_nI].nIFParam 		:= UINT_TO_INT(BYTE_TO_UINT(i_ref_refServerInArr[l_i_nIOOffset]));
+			i_ref_a_stc_SupportedInterfaces[l_i_I].by_IfParam 		:= i_ref_a_by_ServerInArr[l_i_IoOffset];
+			l_i_IoOffset:=l_i_IoOffset+1;
+			i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress 	:= UINT_TO_INT(BYTE_TO_UINT(i_ref_a_by_ServerInArr[l_i_IoOffset]));
+			IF l_b_Bit9StartAdress THEN
+				(*oberstes Bit ggf wieder hineinmaskieren *)
+				i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress:= i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress + 256;
+			END_IF;
+			l_i_IoOffset:=l_i_IoOffset+1;
+			i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenInC2S		:= UINT_TO_INT(BYTE_TO_UINT(i_ref_a_by_ServerInArr[l_i_IoOffset]));
+			l_i_IoOffset:=l_i_IoOffset+1;
+			i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenOutS2C	:= UINT_TO_INT(BYTE_TO_UINT(i_ref_a_by_ServerInArr[l_i_IoOffset]));
+			l_i_IoOffset:=l_i_IoOffset+1;
+
+			l_i_IoOffset:=l_i_IoOffset+1; (* Reserve *)
+		END_FOR;
+	END_IF;
+ELSE
+	o_i_InterfaceCount:=-1;
+END_IF;
+
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

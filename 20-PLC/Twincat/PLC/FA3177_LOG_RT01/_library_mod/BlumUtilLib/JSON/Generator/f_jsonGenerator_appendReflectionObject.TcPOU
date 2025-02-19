@@ -1,0 +1,109 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonGenerator_appendReflectionObject" Id="{638cb3db-f987-4afe-b18f-6a0dcb72fb59}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonGenerator_appendReflectionObject : BOOL
+(*
+short description	:	JSON generator: append reflection object
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion hängt an einen JSON Ausgangsstring ein Reflexions Objekt an.
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_str_containerName					:STRING(JSON_Configuration.c_ui_jsonSubrangeMaxLenghtOfContainerName);	(* Name des anzufügenden JSON Objekts (Wenn Leerstring wird kein Name angefügt) *)
+	
+	i_ptstr_jsonOutputData				:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch}; (* JSON Ausgangsstring *)
+	i_ui_sizeOfJsonOutputData			:UINT;	(* Größe des JSON Ausgangstrings Puffer in bytes *)
+	
+	i_pt_jsonTypeRefTable				:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol {flag nowatch};	(* JSON Datentyp Reflexions Tabelle *)
+	i_ui_nbOfElementsTypeRefTable		:UINT;	(* Anzahl der Elemente in der JSON Datentyp Reflexions Tabelle *)
+	
+	i_pvo_sourceData						:PVOID;	(* Zeiger auf Quelldaten (Muss gleich sein wie in der Reflektions Tabelle beschrieben ist) *)
+	i_udi_sizeOfSourceData				:UDINT;	(* Größe der Quelldaten *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_generatorContext		:tJsonGeneratorContext;	(* Generator Kontext *)
+	io_error						:tJsonError;				(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+END_VAR
+
+VAR
+	
+	l_b_returnValue	:BOOL;
+		
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Container Name + offenes Objekt (Geöffnete geschweifte Klammer) anfügen *)
+l_b_returnValue := 
+	f_jsonGenerator_appendOpenObject(
+		i_str_containerName			:= i_str_containerName, 
+		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData, 
+		i_ui_sizeOfJsonOutputData	:= i_ui_sizeOfJsonOutputData, 
+		io_generatorContext			:= io_generatorContext, 
+		io_error							:= io_error
+	);
+	
+IF NOT l_b_returnValue THEN
+	RETURN;
+END_IF
+
+(* Den Inhalt eines Reflexions Objekts anfügen *)
+l_b_returnValue := 
+	f_jsonGenerator_appendContentsOfObject(
+		i_ptstr_jsonOutputData			:= i_ptstr_jsonOutputData, 
+		i_ui_sizeOfJsonOutputData		:= i_ui_sizeOfJsonOutputData, 
+		i_pt_jsonTypeRefTable			:= i_pt_jsonTypeRefTable, 
+		i_ui_nbOfElementsTypeRefTable	:= i_ui_nbOfElementsTypeRefTable, 
+		i_pvo_sourceData					:= i_pvo_sourceData, 
+		i_udi_sizeOfSourceData			:= i_udi_sizeOfSourceData, 
+		io_generatorContext				:= io_generatorContext, 
+		io_error								:= io_error
+	);
+	
+IF NOT l_b_returnValue THEN
+	RETURN;
+END_IF
+
+(* Geschlossene geschweifte Klammer anfügen *)
+l_b_returnValue := 
+	f_jsonGenerator_closeObject(
+		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData,
+		i_ui_sizeOfJsonOutputData	:= i_ui_sizeOfJsonOutputData,
+		io_generatorContext			:= io_generatorContext,
+		io_error							:= io_error
+	);
+	
+IF NOT l_b_returnValue THEN
+	RETURN;
+END_IF
+
+f_jsonGenerator_appendReflectionObject := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

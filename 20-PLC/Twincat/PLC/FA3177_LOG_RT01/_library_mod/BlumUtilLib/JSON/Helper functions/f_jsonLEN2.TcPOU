@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonLEN2" Id="{9b834388-d949-4167-afb4-731b7993a344}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonLEN2: UINT
+(*
+short description	:	JSON Length of String (Beckhoff LEN2 equivalent)
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion gibt die Länge eines Null Terminierten Strings zurück
+	Funktion ist Syntaktisch und Semantisch äquivalent zu Beckhoff LEN2
+	Diese Funtkion ist nur für Kompatibilitätszwecke zu TwinCAT2 vorhanden
+
+*)
+VAR_INPUT
+	
+	pSTRING		:POINTER TO BYTE;	(* Pointer auf Quellstring (Der String in dem gesucht wird) *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Durch den String iterieren bis ein NULL Byte gefunden wurde *)
+WHILE pSTRING^ <> 16#00 DO
+
+	pSTRING		:= pSTRING + 1;
+	f_jsonLEN2 	:= f_jsonLEN2 + UINT#1;
+	
+	(* Sicherheitsabfrage zur vermeidung von Endlosschleifen
+		@Developer: Braucht es dass wirklich oder ist es nur der Versuch gefühlter Sicherheit? *)
+	IF f_jsonLEN2 >= BPS2.c_ui_bps2MaximumBufferSize THEN
+		EXIT;
+	END_IF
+
+END_WHILE
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

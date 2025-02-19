@@ -1,0 +1,119 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonGetSubrangeBufferForKvpInRootObject" Id="{954f7cc4-baa8-4cc2-952d-9aba7ef1fc40}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonGetSubrangeBufferForKvpInRootObject : BOOL
+(*
+short description	:	JSON Get subrange buffer for KVP in AST root object
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion durchsucht einenen Abstrakten Syntax Baum nach KVPs, die dem ROOT Knoten direkt unterstellt sind (Also keinem Objekt / Array angehören und selber auch kein Objekt / Array
+	sind). Alle gefundenen KVPs die Zusammenhängen werden als Subrange ausgegeben. Sollten es mehrere bereiche von KVPs geben, dann werden mehrere Subranges im Puffer ausgegeben.
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_pt_jsonAstSubrangeBuffer						:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstSubrange {flag nowatch};	(* JSON Subrange Puffer im AST *)
+	i_ui_nbOfElementsSubrangeBuffer				:UINT;	(* Anzahl der Elemente in Subrange Puffer *)
+	
+	i_ptstr_jsonInputData							:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};					(* JSON Eingangsstring *)
+	i_ui_sizeOfJsonInputData						:UINT;	(* Größe des JSON Eingangsstringes in bytes *)
+	
+	i_pt_lexTokenList									:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonLexToken {flag nowatch};		(* Lexikalische Token liste *)
+	i_ui_nbOfElementsLexTokenList					:UINT;	(* Anzal der Elemente in der Lexikalische Token liste *)
+	
+	i_pt_abstractSyntaxTree							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstNode {flag nowatch};		(* AST *)
+	i_ui_nbOfElementsAbstractSyntaxTree			:UINT;	(* Anzahl der Elemente im AST *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_error		:tJsonError;	(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+	io_ui_indexLastElementSubrangeBuffer	:UINT; 	(* index letztes Element in Subrange Puffer (Gilt nur, wenn das Array bei 1 anfängt (ARRAY[1..n] ) *)
+	
+END_VAR
+
+VAR
+	
+	l_ui_astIdx					:UINT;		(* Index in den AST *)
+	l_ui_subrangeBufferIdx	:UINT := 1;	(* Index in den Subrange Puffer *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Durch alle Einträge des AST iterieren *)
+FOR l_ui_astIdx := UINT#1 TO i_ui_nbOfElementsAbstractSyntaxTree DO
+	
+	CASE i_pt_abstractSyntaxTree^[l_ui_astIdx].nodeType OF
+		
+		(* Es ist ein Key Value Pair *)
+		enJsonAstNodeType.jsonANT_keyValuePair:
+			
+			(* Prüfen ob das KVP dem ROOT Knoten gehögt *)
+			IF i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_parentIdx = UINT#1 THEN
+				
+				(* Prüfen ob noch Platz in dem Subrange Puffer vorhanden ist *)
+				IF l_ui_subrangeBufferIdx > i_ui_nbOfElementsSubrangeBuffer THEN
+					io_error.error := enJsonError.jasonErrGetSubrange_subrangeBuffersOutOfMemory;
+					RETURN;
+				END_IF
+				
+				(* Start Index speichern *)
+				i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx].ui_startIdx := l_ui_astIdx;
+				
+				(* Ende Index suchen *)
+				FOR l_ui_astIdx := l_ui_astIdx + UINT#1 TO i_ui_nbOfElementsAbstractSyntaxTree DO
+					
+					(* Schleife verlassen wenn Liste zu Ende oder ein anderer Eltern Index gefunden wurde *)
+					IF i_pt_abstractSyntaxTree^[l_ui_astIdx].nodeType <> enJsonAstNodeType.jsonANT_keyValuePair OR
+						i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_parentIdx <> UINT#1 THEN
+							EXIT;
+					END_IF
+														
+				END_FOR
+				
+				(* Ende Index ausgeben *)
+				i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx].ui_endIdx := l_ui_astIdx - UINT#1;
+				
+				l_ui_subrangeBufferIdx := l_ui_subrangeBufferIdx + UINT#1;
+				
+			END_IF
+
+	END_CASE
+
+END_FOR
+
+io_ui_indexLastElementSubrangeBuffer := l_ui_subrangeBufferIdx - UINT#1;
+
+(* Prüfen ob ein KVP gefunden wurde *)
+IF l_ui_subrangeBufferIdx <= UINT#1 THEN
+	io_error.error := enJsonError.jasonErrGetSubrange_noKvpFound;
+	RETURN;
+END_IF
+
+f_jsonGetSubrangeBufferForKvpInRootObject := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

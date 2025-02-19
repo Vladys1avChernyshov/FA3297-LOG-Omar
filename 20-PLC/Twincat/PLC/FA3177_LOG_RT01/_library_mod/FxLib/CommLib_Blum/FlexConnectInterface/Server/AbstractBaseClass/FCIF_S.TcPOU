@@ -1,0 +1,99 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_S" Id="{f6afb7be-18a8-49ef-a016-b34eb796f0ac}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Abstrakte Basisklasse für FlexConnect-IO-Device-Interfaces
+==========================================================
+Diese Basisklasse enthält die grundlegenden Verwaltungsfunktionen für die FlexConnect-Interfaces.
+Eine FlexConnect-IO-Interface ist immer einem FlexConnect-Gerät (Device) zugeordnet und wird von diesem verwaltet.
+Die Kommunikationsrichtugnen sind wie folgt definiert:
+	-C2S ("Client to Server"): Vom übergeordneten Bus-Client zum FlexConnect-IO-Gerät 
+	-S2C ("Server to Client"): Vom FlexConnect-IO-Gerät zum übergeordneten Bus-Client  
+	
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.0_HG_180427:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FCIF_S
+VAR_INPUT
+	   i_ref_a_by_ServerInArr            :REFERENCE TO ARRAY [0..gvParam.gc_i_FcInterfaceIosizeMax-1] OF BYTE;	//Schnittstelle/Speicherbereich zum übergeordneten System
+	   i_ref_a_by_ServerOutArr           :REFERENCE TO ARRAY [0..gvParam.gc_i_FcInterfaceIosizeMax-1] OF BYTE; 	//Schnittstelle/Speicherbereich zum übergeordneten System
+	   i_ref_a_stc_SupportedInterfaces   :REFERENCE TO ARRAY [1..gvParam.gc_by_FcInterfaceCountMax] OF stc_FxInterface; //Liste der aktiven Interfaces
+	   i_i_StartAdress                   :INT; 		//Startadresse dieses Interfaces innerhalb des Gesamt-EA-Bereichs
+	   i_i_IdxInterface                  :INT; 	//Interface-Nr. des Devices (1..x)
+END_VAR
+VAR_OUTPUT
+	   o_i_IoOffsetEnd                   :INT;	//Offset des nächsten freien Bytes im  EA-Bereichs
+	   o_b_Active                        :BOOL; 		//Interface/Datenaustausch aktiv (nur aus Sicht des Devices, unabhängig vom Client) 
+	   o_i_ErrCode                       :INT; 		//<0: Interface im Fehlerzustand
+END_VAR
+
+VAR
+	   l_i_I                             :INT;
+	   l_i_IoOffsetC2S                   :INT;
+	   l_i_IoOffsetS2C                   :INT;
+	   l_i_InterfaceType                 :INT;
+END_VAR
+
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{522999a7-55a4-4470-b1fa-6018990ecf60}">
+      <Implementation>
+        <ST><![CDATA[//Aufruf der EA-Zusammenstellung: Zum Überschreiben durch die abgeleitete Klasse
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_Execute" Id="{a7472ef3-6ef7-4c86-9ef5-86f195a10844}">
+      <Declaration><![CDATA[METHOD M_Execute : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+IF (i_i_IdxInterface>0) AND (i_i_IdxInterface<gvParam.gc_by_FcInterfaceCountMax) THEN
+
+	i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_StartAdress := i_i_StartAdress; 
+	i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_IfType	:= l_i_InterfaceType;
+	i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].by_IfParam	:= 0; //Reserve für zukünftige Weiterentwicklungen
+
+	l_i_IoOffsetS2C:=i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_StartAdress;
+	l_i_IoOffsetC2S:=i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_StartAdress;
+	
+	//Aufruf der EA-Zusammenstellung: Zum Überschreiben durch die abgeleitete Klasse
+	A_Interface();
+
+	//Berechnung der Größe des belegten EA-Bereichs
+	i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_LenInC2S	:= l_i_IoOffsetC2S-i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_StartAdress;
+	i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_LenOutS2C	:= l_i_IoOffsetS2C-i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].i_StartAdress;
+	o_i_IoOffsetEnd := MAX(l_i_IoOffsetS2C, l_i_IoOffsetC2S); 
+
+	o_b_Active:=i_ref_a_stc_SupportedInterfaces[i_i_IdxInterface].b_Active;
+ELSE
+	o_i_ErrCode := gvParam.gc_i_FcInterfaceErrInvifindex; 
+END_IF;
+
+o_b_Active := o_b_Active AND (o_i_ErrCode=0); //wenn Fehler einmal gesetzt ist, nicht mehr zurücksetzen (PLC-Neustart erforderlich)
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FCIF_S">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FCIF_S.A_Interface">
+      <LineId Id="2" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FCIF_S.M_Execute">
+      <LineId Id="3" Count="23" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

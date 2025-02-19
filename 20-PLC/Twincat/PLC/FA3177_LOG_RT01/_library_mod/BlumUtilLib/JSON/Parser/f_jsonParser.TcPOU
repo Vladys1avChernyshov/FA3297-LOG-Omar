@@ -1,0 +1,254 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonParser" Id="{b362e018-51fb-4bc2-8331-40525374bbb0}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonParser : BOOL
+(*
+short description	:	JSON parser
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion parst eine durch einen Lexer vorverarbeitete Lexikalische Token Liste eines JSON Strings und generiert aus den Token einen
+	Abstrakten Syntax Baum (Baumartige representation des JSON). In dem AST werden die logischen Zusammenhängt innerhalb des JSON hergestellt.
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_pt_lexTokenList									:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonLexToken {flag nowatch};	(* Lexikalische Token liste *)
+	i_ui_nbOfElementsLexTokenList					:UINT;	(* Anzal der Elemente in der Lexikalische Token liste *)
+	
+	i_pt_abstractSyntaxTree							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstNode {flag nowatch};		(* Abstrakter Syntax Baum *)
+	i_ui_nbOfElementsAbstractSyntaxTree			:UINT;	(* Anzahl der Elemente im AST *)
+
+END_VAR
+
+VAR_IN_OUT
+	
+	io_error		:tJsonError;		(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+	io_ui_indexLastElementAbstractSyntaxTree	:UINT;	(* Index des Letzten geschriebenen Elementes in dem AST (Gilt nur, wenn das Array bei 1 anfängt (ARRAY[1..n] ) *)
+
+END_VAR
+
+VAR
+	
+	l_ui_lexListIdx			:UINT := 1;	(* Index in die Lexikalische Token liste *)
+	l_ui_astIdx					:UINT := 1;	(* Index in den AST*)
+	l_ui_currentParentIdx	:UINT;		(* Index auf den aktuellen Eltern Knoten *)
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Durch alle Einträge der Lexikalischen Token Liste iterieren *)
+FOR l_ui_lexListIdx := UINT#1 TO i_ui_nbOfElementsLexTokenList DO
+	
+	CASE i_pt_lexTokenList^[l_ui_lexListIdx].tokenType OF
+		
+		(* Geschweifte Klammer auf -> JSON Objekt *)
+		enJsonLexTokenType.jsonLTT_openCurlyBrace:
+		
+			IF l_ui_astIdx > i_ui_nbOfElementsAbstractSyntaxTree THEN
+				io_error.error							:= enJsonError.jsonErrParser_abstractSyntaxTreeOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+				RETURN;
+			END_IF
+		
+			(* Element in AST Eintragen *)
+			i_pt_abstractSyntaxTree^[l_ui_astIdx].nodeType 		:= enJsonAstNodeType.jsonANT_object;
+			i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_parentIdx	:= l_ui_currentParentIdx;
+			i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayCnt	:= UINT#0;
+			i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayIdx	:= UINT#0;
+			
+			(* Prüfen ob ein Bezeichner (KEY/Symbol) für dieses Objekt vorhanden ist *)
+			(* @Developer: Fehler ausgben wenn kein Symbol für ein Objekt gefunden wurde? Kann innerhalb eines Arrays vorkommen. *)
+			IF l_ui_lexListIdx >= UINT#3 THEN
+				IF i_pt_lexTokenList^[l_ui_lexListIdx - UINT#1].tokenType = enJsonLexTokenType.jsonLTT_colon AND
+					i_pt_lexTokenList^[l_ui_lexListIdx - UINT#2].tokenType = enJsonLexTokenType.jsonLTT_string THEN
+						i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx := l_ui_lexListIdx - UINT#2;
+				END_IF
+			END_IF
+			
+			(* Array Index eintragen wenn teil eines Arrays *)
+			IF l_ui_currentParentIdx > UINT#0 THEN
+				IF i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].nodeType = enJsonAstNodeType.jsonANT_array THEN
+					i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayIdx := i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].ui_arrayCnt;
+				END_IF
+			END_IF
+			
+			l_ui_currentParentIdx 	:= l_ui_astIdx;
+			l_ui_astIdx 				:= l_ui_astIdx + UINT#1;
+			
+			
+		(* Geschweifte Klammer zu -> JSON Objekt *)
+		enJsonLexTokenType.jsonLTT_closeCurlyBrace:
+		
+			(* Prüfen ob ein Eltern Knoten vorhanden ist -> Wenn nicht, dann wurde eine Klammer zu viel zu gemacht *)
+			IF l_ui_currentParentIdx = UINT#0 THEN
+				io_error.error							:= enJsonError.jsonErrParser_asymmetricObjectIndentation_tooManyCloseCurlyBraces;
+				io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+				RETURN;		
+			END_IF
+			
+			l_ui_currentParentIdx := i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].ui_parentIdx;
+	
+			
+		(* Rechteckklammer auf -> JSON Array *)
+		enJsonLexTokenType.jsonLTT_openSquareBracket:	
+	
+			IF l_ui_astIdx > i_ui_nbOfElementsAbstractSyntaxTree THEN
+				io_error.error							:= enJsonError.jsonErrParser_abstractSyntaxTreeOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+				RETURN;
+			END_IF
+		
+			(* Element in AST Eintragen *)
+			i_pt_abstractSyntaxTree^[l_ui_astIdx].nodeType 		:= enJsonAstNodeType.jsonANT_array;
+			i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_parentIdx	:= l_ui_currentParentIdx;
+			i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayCnt	:= UINT#0;
+			i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayIdx	:= UINT#0;
+			
+			(* Prüfen ob ein Bezeichner (KEY/Symbol) für dieses Objekt vorhanden ist *)
+			(* @Developer: Fehler ausgben wenn kein Symbol für ein Array gefunden wurde? *)
+			IF l_ui_lexListIdx >= UINT#3 THEN
+				IF i_pt_lexTokenList^[l_ui_lexListIdx - UINT#1].tokenType = enJsonLexTokenType.jsonLTT_colon AND
+					i_pt_lexTokenList^[l_ui_lexListIdx - UINT#2].tokenType = enJsonLexTokenType.jsonLTT_string THEN
+						i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx := l_ui_lexListIdx - UINT#2;
+				END_IF
+			END_IF
+			
+			(* Array Index eintragen wenn teil eines Arrays *)
+			IF l_ui_currentParentIdx > UINT#0 THEN
+				IF i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].nodeType = enJsonAstNodeType.jsonANT_array THEN
+					i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayIdx := i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].ui_arrayCnt;
+				END_IF
+			END_IF
+			
+			l_ui_currentParentIdx 	:= l_ui_astIdx;
+			l_ui_astIdx 				:= l_ui_astIdx + UINT#1;
+			
+			
+		(* Rechteckklammer zu -> JSON Array *)
+		enJsonLexTokenType.jsonLTT_closeSquareBracket:
+		
+			(* Prüfen ob ein Eltern Knoten vorhanden ist -> Wenn nicht, dann wurde eine Klammer zu viel zu gemacht *)
+			IF l_ui_currentParentIdx = UINT#0 THEN
+				io_error.error							:= enJsonError.jsonErrParser_asymmetricObjectIndentation_tooManyCloseCurlyBraces;
+				io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+				RETURN;		
+			END_IF
+			
+			l_ui_currentParentIdx := i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].ui_parentIdx;
+			
+			
+		(* Komma *)
+		enJsonLexTokenType.jsonLTT_comma:
+		
+			(* Prüfen ob ein Eltern Knoten vorhanden ist -> Wenn nicht, dann ist es ein Komma ohne dazugehörigen Knoten *)
+			IF l_ui_currentParentIdx = UINT#0 THEN
+				io_error.error							:= enJsonError.jsonErrParser_commaWithoutParent;
+				io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+				RETURN;		
+			END_IF
+
+			(* Prüfen ob Eltern knoten ein Objekt oder Array ist *)
+			IF i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].nodeType <> enJsonAstNodeType.jsonANT_object AND
+				i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].nodeType <> enJsonAstNodeType.jsonANT_array THEN
+					io_error.error							:= enJsonError.jsonErrParser_commaWithoutObjectOrArray;
+					io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+					RETURN;		
+			END_IF
+
+			i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].ui_arrayCnt := i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].ui_arrayCnt + UINT#1;		
+			
+			
+		(* Doppelpunkt -> Key Value Pair *)
+		enJsonLexTokenType.jsonLTT_colon:
+		
+			(* Prüfen ob vor und nach dem Doppelpunkt Knoten vorhanden sind *)
+			IF l_ui_lexListIdx < UINT#2 AND (l_ui_lexListIdx + UINT#1) > i_ui_nbOfElementsLexTokenList THEN
+				io_error.error							:= enJsonError.jsonErrParser_colonWithoutNeighbours;
+				io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+				RETURN;
+			END_IF
+			
+			(* Prüfen ob das KVP einen Eltern Knoten hat *)
+			IF l_ui_currentParentIdx = UINT#0 THEN
+				io_error.error							:= enJsonError.jsonErrParser_colonWithoutParent;
+				io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+				RETURN;				
+			END_IF
+			
+			(* Die Umliegenden Knoten prüfen ob es sich um ein gültiges KVP handelt *)
+			(* @Developer: Fehler anzeigen wenn ein Doppelpunkt ohne KVP gefunden wurde ? Achtung: Kann sich einem Objekt mit Symbol ähneln *)
+			IF  i_pt_lexTokenList^[l_ui_lexListIdx - UINT#1].tokenType = enJsonLexTokenType.jsonLTT_string AND		(* <- Token links vom Doppelpunkt ist ein String *)
+				(i_pt_lexTokenList^[l_ui_lexListIdx + UINT#1].tokenType = enJsonLexTokenType.jsonLTT_string OR		(* <- Token rechts vom Doppelpunkt ist ein bekannter Typ *)
+				 i_pt_lexTokenList^[l_ui_lexListIdx + UINT#1].tokenType = enJsonLexTokenType.jsonLTT_number OR
+			 	 i_pt_lexTokenList^[l_ui_lexListIdx + UINT#1].tokenType = enJsonLexTokenType.jsonLTT_null OR
+				 i_pt_lexTokenList^[l_ui_lexListIdx + UINT#1].tokenType = enJsonLexTokenType.jsonLTT_true OR
+				 i_pt_lexTokenList^[l_ui_lexListIdx + UINT#1].tokenType = enJsonLexTokenType.jsonLTT_false) THEN
+				 
+					IF l_ui_astIdx > i_ui_nbOfElementsAbstractSyntaxTree THEN
+						io_error.error							:= enJsonError.jsonErrParser_abstractSyntaxTreeOutOfMemory;
+						io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+						RETURN;
+					END_IF
+
+					(* Element in AST Eintragen *)
+					i_pt_abstractSyntaxTree^[l_ui_astIdx].nodeType 					:= enJsonAstNodeType.jsonANT_keyValuePair;
+					i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_parentIdx				:= l_ui_currentParentIdx;
+					i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayCnt				:= UINT#0;
+					i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_arrayIdx				:= i_pt_abstractSyntaxTree^[l_ui_currentParentIdx].ui_arrayIdx;
+					i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexListKeyIdx		:= l_ui_lexListIdx - UINT#1;
+					i_pt_abstractSyntaxTree^[l_ui_astIdx].ui_lexlListValueIdx	:= l_ui_lexListIdx + UINT#1;
+					
+					l_ui_astIdx := l_ui_astIdx + UINT#1;
+					
+			END_IF
+		
+			
+		(* Ende der Liste -> EXIT *)	
+		enJsonLexTokenType.jsonLTT_none:
+			EXIT;
+		
+		
+	END_CASE
+
+END_FOR
+
+(* Prüfen ob alle Klammern geschlossen wurden *)
+IF l_ui_currentParentIdx > UINT#0 THEN
+	io_error.error							:= enJsonError.jsonErrParser_asymmetricObjectIndentation_tooManyOpenCurlyBraces;
+	RETURN;	
+END_IF
+
+IF l_ui_astIdx = UINT#1 THEN
+	io_error.error							:= enJsonError.jsonErrParser_noSignificantTokensInLexListFound;
+	io_error.ui_additionalErrorInfo	:= l_ui_lexListIdx;
+	RETURN;	
+END_IF
+
+io_ui_indexLastElementAbstractSyntaxTree := l_ui_astIdx - UINT#1;
+
+f_jsonParser := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

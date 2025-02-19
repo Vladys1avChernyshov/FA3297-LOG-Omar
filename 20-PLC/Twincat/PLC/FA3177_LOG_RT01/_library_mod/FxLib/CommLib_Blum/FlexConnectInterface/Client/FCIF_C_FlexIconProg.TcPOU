@@ -1,0 +1,590 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_C_FlexIconProg" Id="{cc5cb7d3-65fc-498b-9115-5b595afe1516}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Kommunikationsvariablen für die Einbindung von auf der 
+TwinCAT-Steuerung ausgelagerten Extended-Baugruppen. 
+Es werden gemäß SRI-Standard max. 12 Baugruppen 
+unterstützt. 
+==========================================================
+
+Dieses Interface stellt die Controller-(Client-)Seite dar, zur Kommunikation mit dem unterlagerten Device(Server).
+
+Dieses Interface greift nicht direkt auf die Counter-Variablen des FIP zu, sondern stellt diese zur übergeordneten Verarbeitung
+bereit. Dies ist erforderlich, um das Interface von einer unterlagerten Steuerung an die Hauptsteuerung (Multiprog) weiterzuleiten.
+
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	- Benennung SRI/Selogica verallgemeinert in FlexIconProg (FIP), Baustein dementsprechend umbenannt
+	
+:V1.0.0_HG_200330:
+	- Grundentwicklung.
+
+*(c) 2020 FPT Systems GmbH*
+*)
+
+FUNCTION_BLOCK FCIF_C_FlexIconProg EXTENDS FCIF_C
+VAR_INPUT
+	   i_a_b_ExtdInput                 :ARRAY [1..64] OF BOOL; //BOOL-Variablen von der RC an die PLC
+	   i_ui_RcAuswahl1PartCount        :UINT;
+	   i_ui_RcAuswahl2PartCount        :UINT;
+	   i_ui_RcAuswahl3PartCount        :UINT;
+END_VAR
+VAR_OUTPUT
+	   o_b_ExtSignalsActive            :BOOL;
+	   o_b_PageActive1                 :BOOL;
+	   o_b_PageActive2                 :BOOL;
+	   o_b_PageActive3                 :BOOL;
+	   o_b_PageActive4                 :BOOL;
+	   o_b_PageActive5                 :BOOL;
+	   o_b_PageActive6                 :BOOL;
+	   o_b_PageActive7                 :BOOL;
+	   o_b_PageActive8                 :BOOL;
+	   o_b_PageActive9                 :BOOL;
+	   o_b_PageActive10                :BOOL;
+	   o_b_PageActive11                :BOOL;
+	   o_b_PageActive12                :BOOL;
+	   o_b_DisableMoveHand             :BOOL;
+	   o_a_b_ExtdOutput                :ARRAY [1..64] OF BOOL; 	//BOOL-Variablen von der PLC an die RC
+
+	   o_usi_SetCAuswahl1              :USINT; 				//5 Bit Auswahl welcher Counter geschrieben werden soll auf SRI (0..63)
+	   o_b_SetCAuswahl1AblageReset     :BOOL;		//Setzt den Ablagenzähler der gewählten Ablage auf 0
+	   o_b_SetCAuswahl1EnableSet       :BOOL; 		// Bei Auswahl Ablage/Aufnahme (1-12): Mit dieser Variable wird die Funktion freigeschaltet die Zähler von Teileaufnahmen und -ablagen über Extended direkt setzen zu können
+	   o_b_SetCAuswahl1SetEnabled      :BOOL; 		//Bei Auswahl Ablage/Aufnahme (1-12): Wenn die obere Variable der Ablage freigeschaltet wurde, wird der neue Zählerwet erst dann übernommen wenn diese Variable gesetzt wurde. Ist diese Variable noch nicht gesetzt, muss der Robotzer warten wenn ein Unterprogramm einer Teileablage aufgerufen wird. Somit kann sichergestellt werden, dass der neue Zähler auf dem korrekten Stand ist.
+	   o_ui_Auswahl1SetCounterValue    :UINT;		//Gibt die Position von Auswahl 1 an, welche angefahren werden soll
+	   o_usi_SetCAuswahl2              :USINT; 				//5 Bit Auswahl welcher Counter geschrieben werden soll auf SRI (0..63)
+	   o_b_SetCAuswahl2AblageReset     :BOOL;		//Setzt den Ablagenzähler der gewählten Ablage auf 0
+	   o_b_SetCAuswahl2EnableSet       :BOOL; 		// Bei Auswahl Ablage/Aufnahme (1-12): Mit dieser Variable wird die Funktion freigeschaltet die Zähler von Teileaufnahmen und -ablagen über Extended direkt setzen zu können
+	   o_b_SetCAuswahl2SetEnabled      :BOOL; 		//Bei Auswahl Ablage/Aufnahme (1-12): Wenn die obere Variable der Ablage freigeschaltet wurde, wird der neue Zählerwet erst dann übernommen wenn diese Variable gesetzt wurde. Ist diese Variable noch nicht gesetzt, muss der Robotzer warten wenn ein Unterprogramm einer Teileablage aufgerufen wird. Somit kann sichergestellt werden, dass der neue Zähler auf dem korrekten Stand ist.
+	   o_ui_Auswahl2SetCounterValue    :UINT;		//Gibt die Position von Auswahl 2 an, welche angefahren werden soll
+	   o_usi_SetCAuswahl3              :USINT; 				//5 Bit Auswahl welcher Counter geschrieben werden soll auf SRI (0..63)
+	   o_b_SetCAuswahl3AblageReset     :BOOL;		//Setzt den Ablagenzähler der gewählten Ablage auf 0
+	   o_b_SetCAuswahl3EnableSet       :BOOL; 		// Bei Auswahl Ablage/Aufnahme (1-12): Mit dieser Variable wird die Funktion freigeschaltet die Zähler von Teileaufnahmen und -ablagen über Extended direkt setzen zu können
+	   o_b_SetCAuswahl3SetEnabled      :BOOL; 		//Bei Auswahl Ablage/Aufnahme (1-12): Wenn die obere Variable der Ablage freigeschaltet wurde, wird der neue Zählerwet erst dann übernommen wenn diese Variable gesetzt wurde. Ist diese Variable noch nicht gesetzt, muss der Robotzer warten wenn ein Unterprogramm einer Teileablage aufgerufen wird. Somit kann sichergestellt werden, dass der neue Zähler auf dem korrekten Stand ist.
+	   o_ui_Auswahl3SetCounterValue    :UINT;		//Gibt die Position von Auswahl 3 an, welche angefahren werden soll
+
+END_VAR
+
+VAR
+	   l_fb_WordToMultiByte            :FxWordToMultiByte_V2;
+	   l_fb_FxMultiBoolToByte          :FxMultiBoolToByte_V2;
+	   l_fb_FxMultiByteToWord          :FxMultiByteToWord_V2;
+END_VAR
+
+VAR CONSTANT
+	   lc_by_FcInterface_FlexIconProg  :BYTE:= 13; 
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_i_InterfaceType:=lc_by_FcInterface_FlexIconProg;	
+SUPER^.M_Execute(); //Aufruf Basisklasse
+A_Interface();
+]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{39f4bab3-f06d-4205-9661-e626e1c6896a}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* Übermittlung von Statusinfos des übergeordneten 
+	Controllers zur Weiterverwendung für die Baugruppen. *)
+
+l_i_IoOffsetS2C:=l_stc_IfPar.i_StartAdress;
+l_i_IoOffsetC2S:=l_stc_IfPar.i_StartAdress;
+
+IF o_b_Active THEN
+
+	(*-------------------------------------------------------*)
+	(* ServerOut (Device) -> ClientIn (Controller) *)						
+	(*-------------------------------------------------------*)
+	(* 
+	BYTE 	Bit	Adresse	Typ			Beschreibung		Kommentar
+	0		0	0.0	BOOL			o_b_ExtSignalsActive
+	0		1	0.1	BOOL			Reserve
+	0		2	0.2	BOOL			o_b_PageActive1
+	0		3	0.3	BOOL			o_b_PageActive2
+	0		4	0.4	BOOL			o_b_PageActive3
+	0		5	0.5	BOOL			o_b_PageActive4
+	0		6	0.6	BOOL			o_b_PageActive5
+	0		7	0.7	BOOL			o_b_PageActive6
+	1		0	1.0	BOOL			o_b_PageActive7
+	1		1	1.1	BOOL			o_b_PageActive8
+	1		2	1.2	BOOL			o_b_PageActive9
+	1		3	1.3	BOOL			o_b_PageActive10
+	1		4	1.4	BOOL			o_b_PageActive11
+	1		5	1.5	BOOL			o_b_PageActive12
+	1		6	1.6	BOOL			Reserve
+	1		7	1.7	BOOL			Reserve
+	2		0	2.0	BOOL			Reserve
+	2		1	2.1	BOOL			Reserve
+	2		2	2.2	BOOL			Reserve
+	2		3	2.3	BOOL			Reserve
+	2		4	2.4	BOOL			Reserve
+	2		5	2.5	BOOL			Reserve
+	2		6	2.6	BOOL			Reserve
+	2		7	2.7	BOOL			Reserve
+	3		0	3.0	BOOL			Reserve
+	3		1	3.1	BOOL			Reserve
+	3		2	3.2	BOOL			Reserve
+	3		3	3.3	BOOL			Reserve
+	3		4	3.4	BOOL			Reserve
+	3		5	3.5	BOOL			Reserve
+	3		6	3.6	BOOL			Reserve
+	3		7	3.7	BOOL			Reserve
+	4		0	4.0	BOOL			Reserve
+	4		1	4.1	BOOL			Reserve
+	4		2	4.2	BOOL			Reserve
+	4		3	4.3	BOOL			Reserve
+	4		4	4.4	BOOL			Reserve
+	4		5	4.5	BOOL			Reserve
+	4		6	4.6	BOOL			o_b_DisableMoveHand
+	4		7	4.7	BOOL			
+ 	                    	
+	//64 Bits zur Einbindung ins Icon-Programm
+	5				BYTE			ExtRCCommInByte0
+	6				BYTE			ExtRCCommInByte1
+	7				BYTE			ExtRCCommInByte2
+	8				BYTE			ExtRCCommInByte3
+	9				BYTE			ExtRCCommInByte4
+	10				BYTE			ExtRCCommInByte5
+	11				BYTE			ExtRCCommInByte6
+	12				BYTE			ExtRCCommInByte7
+	//Set Extended Counter
+	13		0	13.0	BOOL		RC_SetC_Auswahl1_bit0
+	13		1	13.1	BOOL		RC_SetC_Auswahl1_bit1
+	13		2	13.2	BOOL		RC_SetC_Auswahl1_bit2
+	13		3	13.3	BOOL		RC_SetC_Auswahl1_bit3
+	13		4	13.4	BOOL		RC_SetC_Auswahl1_bit4
+	13		5	13.5	BOOL		RC_SetC_Auswahl1_AblageReset
+	13		6	13.6	BOOL		RC_SetC_Auswahl1_EnableSet
+	13		7	13.7	BOOL		RC_SetC_Auswahl1_SetEnabled
+	14					UINT		RC_Auswahl1_SetCounterValue
+	16		0	16.0	BOOL		RC_SetC_Auswahl2_bit0
+	16		1	16.1	BOOL		RC_SetC_Auswahl2_bit1
+	16		2	16.2	BOOL		RC_SetC_Auswahl2_bit2
+	16		3	16.3	BOOL		RC_SetC_Auswahl2_bit3
+	16		4	16.4	BOOL		RC_SetC_Auswahl2_bit4
+	16		5	16.5	BOOL		RC_SetC_Auswahl2_AblageReset
+	16		6	16.6	BOOL		RC_SetC_Auswahl2_EnableSet
+	16		7	16.7	BOOL		RC_SetC_Auswahl2_SetEnabled
+	17					UINT		RC_Auswahl2_SetCounterValue
+	19		0	19.0	BOOL		RC_SetC_Auswahl3_bit0
+	19		1	19.1	BOOL		RC_SetC_Auswahl3_bit1
+	19		2	19.2	BOOL		RC_SetC_Auswahl3_bit2
+	19		3	19.3	BOOL		RC_SetC_Auswahl3_bit3
+	19		4	19.4	BOOL		RC_SetC_Auswahl3_bit4
+	19		5	19.5	BOOL		RC_SetC_Auswahl3_AblageReset
+	19		6	19.6	BOOL		RC_SetC_Auswahl3_EnableSet
+	19		7	19.7	BOOL		RC_SetC_Auswahl3_SetEnabled
+	20					UINT		RC_Auswahl3_SetCounterValue
+
+	*)
+	
+	(* 0 Extended Pages *)
+	o_b_ExtSignalsActive:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].1;
+	o_b_PageActive1:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_b_PageActive2:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_b_PageActive3:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_b_PageActive4:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_b_PageActive5:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_b_PageActive6:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	(* 1 Extended Pages *)
+	o_b_PageActive7 :=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_b_PageActive8 :=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_b_PageActive9 :=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_b_PageActive10:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_b_PageActive11:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_b_PageActive12:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].6;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	(* 2 Reserve *)
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	
+	(* 3 Reserve *)
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	
+	(* 4 Allgemein *)
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].0;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].1;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].2;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].3;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].4;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].5;
+	o_b_DisableMoveHand:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	//:=i_ref_refServerInArr[l_i_nIOOffset_S2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	(* 64 Bits zur Einbindung ins Icon-Programm *)
+	o_a_b_ExtdOutput[1]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_a_b_ExtdOutput[2]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_a_b_ExtdOutput[3]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_a_b_ExtdOutput[4]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_a_b_ExtdOutput[5]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_a_b_ExtdOutput[6]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_a_b_ExtdOutput[7]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_a_b_ExtdOutput[8]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	o_a_b_ExtdOutput[9]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_a_b_ExtdOutput[10]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_a_b_ExtdOutput[11]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_a_b_ExtdOutput[12]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_a_b_ExtdOutput[13]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_a_b_ExtdOutput[14]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_a_b_ExtdOutput[15]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_a_b_ExtdOutput[16]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	o_a_b_ExtdOutput[17]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_a_b_ExtdOutput[18]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_a_b_ExtdOutput[19]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_a_b_ExtdOutput[20]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_a_b_ExtdOutput[21]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_a_b_ExtdOutput[22]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_a_b_ExtdOutput[23]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_a_b_ExtdOutput[24]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	o_a_b_ExtdOutput[25]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_a_b_ExtdOutput[26]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_a_b_ExtdOutput[27]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_a_b_ExtdOutput[28]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_a_b_ExtdOutput[29]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_a_b_ExtdOutput[30]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_a_b_ExtdOutput[31]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_a_b_ExtdOutput[32]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	o_a_b_ExtdOutput[33]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_a_b_ExtdOutput[34]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_a_b_ExtdOutput[35]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_a_b_ExtdOutput[36]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_a_b_ExtdOutput[37]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_a_b_ExtdOutput[38]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_a_b_ExtdOutput[39]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_a_b_ExtdOutput[40]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	o_a_b_ExtdOutput[41]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_a_b_ExtdOutput[42]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_a_b_ExtdOutput[43]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_a_b_ExtdOutput[44]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_a_b_ExtdOutput[45]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_a_b_ExtdOutput[46]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_a_b_ExtdOutput[47]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_a_b_ExtdOutput[48]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	o_a_b_ExtdOutput[49]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_a_b_ExtdOutput[50]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_a_b_ExtdOutput[51]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_a_b_ExtdOutput[52]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_a_b_ExtdOutput[53]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_a_b_ExtdOutput[54]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_a_b_ExtdOutput[55]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_a_b_ExtdOutput[56]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	o_a_b_ExtdOutput[57]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0;
+	o_a_b_ExtdOutput[58]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1;
+	o_a_b_ExtdOutput[59]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2;
+	o_a_b_ExtdOutput[60]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3;
+	o_a_b_ExtdOutput[61]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4;
+	o_a_b_ExtdOutput[62]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_a_b_ExtdOutput[63]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_a_b_ExtdOutput[64]	:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	
+	(* 13 Set Extended Counter Auswahl 1 *)
+	l_fb_FxMultiBoolToByte(
+		i_b_Bit0:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0, 
+		i_b_Bit1:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1, 
+		i_b_Bit2:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2, 
+		i_b_Bit3:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3, 
+		i_b_Bit4:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4, 
+		i_b_Bit5:= , 
+		i_b_Bit6:= , 
+		i_b_Bit7:= , 
+		o_by_Byte=> );
+	o_usi_SetCAuswahl1:=BYTE_TO_USINT(l_fb_FxMultiBoolToByte.o_by_Byte);	
+
+	o_b_SetCAuswahl1AblageReset := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_b_SetCAuswahl1EnableSet   := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_b_SetCAuswahl1SetEnabled  := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	l_fb_FxMultiByteToWord(i_by_Byte0:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C], i_by_Byte1:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C+1], o_w_Word=> );
+	o_ui_Auswahl1SetCounterValue := WORD_TO_UINT(l_fb_FxMultiByteToWord.o_w_Word);
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+2;
+	
+
+	(* 16 Set Extended Counter Auswahl 2 *)
+	l_fb_FxMultiBoolToByte(
+		i_b_Bit0:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0, 
+		i_b_Bit1:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1, 
+		i_b_Bit2:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2, 
+		i_b_Bit3:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3, 
+		i_b_Bit4:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4, 
+		i_b_Bit5:= , 
+		i_b_Bit6:= , 
+		i_b_Bit7:= , 
+		o_by_Byte=> );
+	o_usi_SetCAuswahl2:=BYTE_TO_USINT(l_fb_FxMultiBoolToByte.o_by_Byte);	
+
+	o_b_SetCAuswahl2AblageReset := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_b_SetCAuswahl2EnableSet   := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_b_SetCAuswahl2SetEnabled  := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	l_fb_FxMultiByteToWord(i_by_Byte0:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C], i_by_Byte1:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C+1], o_w_Word=> );
+	o_ui_Auswahl2SetCounterValue := WORD_TO_UINT(l_fb_FxMultiByteToWord.o_w_Word);
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+2;
+	
+	(* 19 Set Extended Counter Auswahl 3 *)
+	l_fb_FxMultiBoolToByte(
+		i_b_Bit0:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].0, 
+		i_b_Bit1:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].1, 
+		i_b_Bit2:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].2, 
+		i_b_Bit3:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].3, 
+		i_b_Bit4:= i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].4, 
+		i_b_Bit5:= , 
+		i_b_Bit6:= , 
+		i_b_Bit7:= , 
+		o_by_Byte=> );
+	o_usi_SetCAuswahl3:=BYTE_TO_USINT(l_fb_FxMultiBoolToByte.o_by_Byte);	
+
+	o_b_SetCAuswahl3AblageReset := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].5;
+	o_b_SetCAuswahl3EnableSet   := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].6;
+	o_b_SetCAuswahl3SetEnabled  := i_ref_a_by_ServerInArr[l_i_IoOffsetS2C].7;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	l_fb_FxMultiByteToWord(i_by_Byte0:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C], i_by_Byte1:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C+1], o_w_Word=> );
+	o_ui_Auswahl3SetCounterValue := WORD_TO_UINT(l_fb_FxMultiByteToWord.o_w_Word);
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+2;
+
+	(*-------------------------------------------------------*)
+	(* ClientOut (Controller) -> ServerIn (Device) *)						
+	(*-------------------------------------------------------*)
+	(* 
+	BYTE 	Bit	Adresse	Typ			Beschreibung		Kommentar
+	0		0	0.0		BOOL		Reserve	
+	0		1	0.1		BOOL		Reserve
+	0		2	0.2		BOOL		Reserve
+	0		3	0.3		BOOL		Reserve
+	0		4	0.4		BOOL		Reserve
+	0		5	0.5		BOOL		Reserve
+	0		6	0.6		BOOL		Reserve
+	0		7	0.7		BOOL		Reserve
+	1		0	1.0		BOOL		Reserve	
+	1		1	1.1		BOOL		Reserve
+	1		2	1.2		BOOL		Reserve
+	1		3	1.3		BOOL		Reserve
+	1		4	1.4		BOOL		Reserve
+	1		5	1.5		BOOL		Reserve
+	1		6	1.6		BOOL		Reserve
+	1		7	1.7		BOOL		Reserve
+	2					BYTE		Reserve
+	3					BYTE		Reserve
+	4					BYTE		Reserve
+	5					BYTE		ExtRCCommInByte0
+	6					BYTE		ExtRCCommInByte1
+	7					BYTE		ExtRCCommInByte2
+	8					BYTE		ExtRCCommInByte3
+	9					BYTE		ExtRCCommInByte4
+	10					BYTE		ExtRCCommInByte5
+	11					BYTE		ExtRCCommInByte6
+	12					BYTE		ExtRCCommInByte7
+	Extended Counter Auswahl 1
+	13					UINT		RC_Auswahl1_PartCount
+	15					BYTE		Reserve
+	Extended Counter Auswahl 2
+	16					UINT		RC_Auswahl2_PartCount
+	18					BYTE		Reserve
+	Extended Counter Auswahl 3
+	19					UINT		RC_Auswahl3_PartCount
+	21					BYTE		Reserve
+	*)
+
+	(* 0 Reserve *)
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	(* 1 Reserve *)
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	(* 2 Reserve *)
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	(* 3 Reserve *)
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	(* 4 Reserve *)
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+	(*5  64 Bits zur Einbindung ins Icon-Programm *)
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].0	:= i_a_b_ExtdInput[1];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].1	:= i_a_b_ExtdInput[2];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].2	:= i_a_b_ExtdInput[3];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].3	:= i_a_b_ExtdInput[4];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].4	:= i_a_b_ExtdInput[5];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].5	:= i_a_b_ExtdInput[6];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].6	:= i_a_b_ExtdInput[7];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].7	:= i_a_b_ExtdInput[8];
+
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].0	:= i_a_b_ExtdInput[9];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].1	:= i_a_b_ExtdInput[10];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].2	:= i_a_b_ExtdInput[11];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].3	:= i_a_b_ExtdInput[12];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].4	:= i_a_b_ExtdInput[13];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].5	:= i_a_b_ExtdInput[14];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].6	:= i_a_b_ExtdInput[15];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].7	:= i_a_b_ExtdInput[16];
+
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].0	:= i_a_b_ExtdInput[17];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].1	:= i_a_b_ExtdInput[18];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].2	:= i_a_b_ExtdInput[19];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].3	:= i_a_b_ExtdInput[20];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].4	:= i_a_b_ExtdInput[21];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].5	:= i_a_b_ExtdInput[22];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].6	:= i_a_b_ExtdInput[23];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].7	:= i_a_b_ExtdInput[24];
+
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].0	:= i_a_b_ExtdInput[25];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].1	:= i_a_b_ExtdInput[26];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].2	:= i_a_b_ExtdInput[27];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].3	:= i_a_b_ExtdInput[28];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].4	:= i_a_b_ExtdInput[29];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].5	:= i_a_b_ExtdInput[30];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].6	:= i_a_b_ExtdInput[31];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].7	:= i_a_b_ExtdInput[32];
+
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].0	:= i_a_b_ExtdInput[33];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].1	:= i_a_b_ExtdInput[34];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].2	:= i_a_b_ExtdInput[35];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].3	:= i_a_b_ExtdInput[36];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].4	:= i_a_b_ExtdInput[37];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].5	:= i_a_b_ExtdInput[38];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].6	:= i_a_b_ExtdInput[39];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].7	:= i_a_b_ExtdInput[40];
+
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].0	:= i_a_b_ExtdInput[41];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].1	:= i_a_b_ExtdInput[42];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].2	:= i_a_b_ExtdInput[43];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].3	:= i_a_b_ExtdInput[44];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].4	:= i_a_b_ExtdInput[45];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].5	:= i_a_b_ExtdInput[46];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].6	:= i_a_b_ExtdInput[47];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].7	:= i_a_b_ExtdInput[48];
+
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].0	:= i_a_b_ExtdInput[49];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].1	:= i_a_b_ExtdInput[50];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].2	:= i_a_b_ExtdInput[51];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].3	:= i_a_b_ExtdInput[52];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].4	:= i_a_b_ExtdInput[53];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].5	:= i_a_b_ExtdInput[54];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].6	:= i_a_b_ExtdInput[55];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].7	:= i_a_b_ExtdInput[56];
+
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].0	:= i_a_b_ExtdInput[57];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].1	:= i_a_b_ExtdInput[58];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].2	:= i_a_b_ExtdInput[59];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].3	:= i_a_b_ExtdInput[60];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].4	:= i_a_b_ExtdInput[61];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].5	:= i_a_b_ExtdInput[62];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].6	:= i_a_b_ExtdInput[63];
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S].7	:= i_a_b_ExtdInput[64];
+
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+	(*13 RC_Auswahl1_PartCount *)
+	l_fb_WordToMultiByte(i_w_Word:=i_ui_RcAuswahl1PartCount, o_by_Byte0=> , o_by_Byte1=> );
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S]:=l_fb_WordToMultiByte.o_by_Byte0;
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S]:=l_fb_WordToMultiByte.o_by_Byte1;
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	(*15 Reserve *)
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	
+	(*16 RC_Auswahl2_PartCount *)
+	l_fb_WordToMultiByte(i_w_Word:=i_ui_RcAuswahl2PartCount, o_by_Byte0=> , o_by_Byte1=> );
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S]:=l_fb_WordToMultiByte.o_by_Byte0;
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S]:=l_fb_WordToMultiByte.o_by_Byte1;
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	(*18 Reserve *)
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+	(*19 RC_Auswahl3_PartCount *)
+	l_fb_WordToMultiByte(i_w_Word:=i_ui_RcAuswahl3PartCount, o_by_Byte0=> , o_by_Byte1=> );
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S]:=l_fb_WordToMultiByte.o_by_Byte0;
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S]:=l_fb_WordToMultiByte.o_by_Byte1;
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+	(*21 Reserve *)
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+
+ELSE
+
+	(*-------------------------------------------------------*)
+	(* ServerOut -> ClientIn *)						
+	(*-------------------------------------------------------*)
+
+	(*Change this Variable to TRUE if you want to display 
+	the Extended RC-PLC Signals in the GUI *)
+	o_b_ExtSignalsActive:=FALSE;
+	
+	(*Change this Variables to TRUE if you want to display 
+	the Extended Parameter-Pages *)
+	o_b_PageActive1:=FALSE;
+	o_b_PageActive2:=FALSE;
+	o_b_PageActive3:=FALSE;
+	o_b_PageActive4:=FALSE;
+	o_b_PageActive5:=FALSE;
+	o_b_PageActive6:=FALSE;
+	o_b_PageActive7 :=FALSE;
+	o_b_PageActive8 :=FALSE;
+	o_b_PageActive9 :=FALSE;
+	o_b_PageActive10:=FALSE;
+	o_b_PageActive11:=FALSE;
+	o_b_PageActive12:=FALSE;
+
+	(* Set this Variable to disable Move Hand *)
+	o_b_DisableMoveHand:=FALSE;
+	
+	o_usi_SetCAuswahl1 := 0; 				
+	o_b_SetCAuswahl1AblageReset := FALSE;	
+	o_b_SetCAuswahl1EnableSet := FALSE; 	
+	o_b_SetCAuswahl1SetEnabled := FALSE; 	
+	o_ui_Auswahl1SetCounterValue := 0;	
+	o_usi_SetCAuswahl2 := 0; 				
+	o_b_SetCAuswahl2AblageReset := FALSE;	
+	o_b_SetCAuswahl2EnableSet := FALSE; 	
+	o_b_SetCAuswahl2SetEnabled := FALSE; 	
+	o_ui_Auswahl2SetCounterValue := 0;	
+	o_usi_SetCAuswahl3 := 0; 				
+	o_b_SetCAuswahl3AblageReset := FALSE;	
+	o_b_SetCAuswahl3EnableSet := FALSE; 	
+	o_b_SetCAuswahl3SetEnabled := FALSE; 	
+	o_ui_Auswahl3SetCounterValue := 0;	
+
+END_IF;]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="FCIF_C_FlexIconProg">
+      <LineId Id="3" Count="2" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FCIF_C_FlexIconProg.A_Interface">
+      <LineId Id="2" Count="489" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

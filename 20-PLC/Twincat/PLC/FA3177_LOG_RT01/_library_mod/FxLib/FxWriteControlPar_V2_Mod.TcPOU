@@ -1,0 +1,59 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxWriteControlPar_V2_Mod" Id="{e32198e7-0e5d-488d-b0d9-df29adc4bd8e}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FxWriteControlPar_V2_Mod
+VAR_INPUT
+	   i_b_RcAeT1                :BOOL;
+	   i_b_RcAeT2                :BOOL;
+	   i_b_RcAeAut               :BOOL;
+	   i_b_RcAeExtern            :BOOL;
+	///Roboter justiert
+	   i_b_RcAeRobCal            :BOOL;
+	   i_by_OvPro                :BYTE;
+	   i_b_ProgMove              :BOOL;
+	   i_b_InHome                :BOOL;
+	   i_b_InHome1               :BOOL;
+	   i_b_InHome2               :BOOL;
+	   i_b_InHome3               :BOOL;
+	   i_b_InHome4               :BOOL;
+	   i_b_InHome5               :BOOL;
+	   i_b_HasPart               :BOOL;
+	   i_b_PrgExecute            :BOOL;
+	   i_b_ResetActive           :BOOL;
+	   i_b_Simulation            :BOOL;
+	   i_b_GlobalDisActive       :BOOL;
+	   i_di_UserGroup            :DINT;
+	   i_b_IbnModeActive         :BOOL;
+END_VAR
+VAR_OUTPUT
+	   o_stc_ControlParExt       :stc_FxControlParExt;
+END_VAR
+VAR
+	   l_fb_TonAxInMove          :TON;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[o_stc_ControlParExt.b_T1:=i_b_RcAeT1;
+o_stc_ControlParExt.b_T2:=i_b_RcAeT2;
+o_stc_ControlParExt.b_Aut:=i_b_RcAeAut;
+o_stc_ControlParExt.b_Ext:=i_b_RcAeExtern;
+o_stc_ControlParExt.b_RobCal:=i_b_RcAeRobCal;
+o_stc_ControlParExt.b_HasPart:=i_b_HasPart;
+o_stc_ControlParExt.b_InHome:=(i_b_InHome OR i_b_InHome1 OR i_b_InHome2 OR i_b_InHome3 OR i_b_InHome4 OR i_b_InHome5);
+o_stc_ControlParExt.b_PrgExecute:=i_b_PrgExecute;
+o_stc_ControlParExt.b_ResetActive:=i_b_ResetActive;
+o_stc_ControlParExt.b_Simulation:=i_b_Simulation;
+o_stc_ControlParExt.b_IbnModeActive:=i_b_IbnModeActive;
+o_stc_ControlParExt.b_GlobalDisActive:=i_b_GlobalDisActive;
+o_stc_ControlParExt.b_UserGroupNoAuthority:=(i_di_UserGroup < DINT#1);
+o_stc_ControlParExt.b_UserGroupUser:=(i_di_UserGroup = DINT#1);
+o_stc_ControlParExt.b_UserGroupExpert:=(i_di_UserGroup = DINT#2);
+o_stc_ControlParExt.b_UserGroupService:=(i_di_UserGroup = DINT#5);
+o_stc_ControlParExt.b_UserGroupAdmin:=(i_di_UserGroup = DINT#10);
+
+l_fb_TonAxInMove(IN:=(i_by_OvPro > BYTE#10) AND (i_b_ProgMove),PT:=T#1s);
+o_stc_ControlParExt.b_AxInMove:=l_fb_TonAxInMove.Q;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,43 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_runningTimeMeasure" Id="{e58eaf21-05ea-4ecd-a2e5-50ddd4b76e1a}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_runningTimeMeasure
+(*
+short description	:	Programmlaufzeit - Mess-FB
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2022-07-03
+programmer			:	Blum
+
+(c) Blum , 2022
+
+changes to version 		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+*)
+VAR
+	 l_fb_CpuTime                                          :FW_GetCpuCounter;	(* Liefert Werte in 100ns Auflösung *)
+	 l_udi_CpuStartLoDw                                    :UDINT;
+END_VAR
+
+VAR_INPUT
+	 i_b_Start                                             :BOOL;		(* Start der Messung, Ausgang "Zeit" wird zurückgesetzt *)
+	 i_b_Stop                                              :BOOL;		(* Stop der Messung *)
+END_VAR
+
+VAR_OUTPUT
+	 o_udi_Time                                            :UDINT;		(* Ausgabe der Zeit in µs *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF i_b_Stop THEN
+	l_fb_CpuTime();
+	o_udi_Time	:= (l_fb_CpuTime.dwCpuCntLo - l_udi_CpuStartLoDw) / 10;
+END_IF
+IF i_b_Start THEN
+	o_udi_Time	:=0;
+	l_fb_CpuTime(dwCpuCntLo	=>l_udi_CpuStartLoDw);
+END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

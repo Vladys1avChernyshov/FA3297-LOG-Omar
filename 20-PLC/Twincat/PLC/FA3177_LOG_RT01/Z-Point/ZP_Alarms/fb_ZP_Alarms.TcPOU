@@ -1,0 +1,499 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_ZP_Alarms" Id="{38946e4c-ec2c-4f6a-a1ad-2d1715fc0a8b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_ZP_Alarms EXTENDS fba_MACOAlarm
+VAR PERSISTENT
+	ZP_Alarms									:t_ZP_Alarms;
+END_VAR
+VAR
+	l_udi_Occ_CyclicCallAlarm						:UDINT := 4294967295;
+	l_fb_MACO_CyclicCallAlarm						:fb_MACO_CyclicCallAlarm_2;
+	l_b_Programstop									:BOOL;
+END_VAR
+VAR
+	l_udi_Occ_DispatchAlarm							:UDINT := 4294967295;
+	l_fb_MACO_DispatchAlarm							:fb_MACO_DispatchAlarm;
+END_VAR
+VAR
+	l_udi_Occ_DispatchMultipleAlarms_PrioKind	:UDINT := 4294967295;
+	l_fb_MACO_DispatchMultipleAlarms_PrioKind	:fb_MACO_DispatchMultipleAlarms_PrioKind;
+END_VAR
+VAR
+	l_udi_Occ_AlarmUtilities						:UDINT := 4294967295;
+	l_fb_MACO_AlarmUtilities						:fb_MACO_AlarmUtilities;
+	l_b_KeyLock_AlarmUtilities						:BOOL;
+	l_i_cyclic:int;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Method Name="M_ChangeQuitModeOfAlarm" Id="{4e893149-3cf2-49df-ae6f-6cc4807f12f7}">
+      <Declaration><![CDATA[METHOD M_ChangeQuitModeOfAlarm : BOOL
+VAR_INPUT
+	i_b_UseOffset						:BOOL;										//Internal information if constant offset is added to alarm number
+END_VAR
+VAR_INPUT
+	i_i_NumberOfLines					:INT;											//Number of alarm lines to display
+	i_di_AlarmNumber					:DINT;										//1..2147483647
+	i_str_insertText					:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_1
+	i_di_AlarmNumber_2				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 1
+	i_str_insertText_2				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_2
+	i_di_AlarmNumber_3				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 2
+	i_str_insertText_3				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_3
+	i_di_AlarmNumber_4				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 3
+	i_str_insertText_4				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_4
+	i_str_KindOfAlarm					:STRING(1);									//OPTIONAL; 'C' = Critical, 'E' = Error, 'R' = Report
+	i_by_QuitMode						:BYTE;										(*OPTIONAL;	0	= WithoutQuit
+																											1	= QuitFromModule
+																											4	= QuitFromZPoint
+																											5	= QuitFromZPointOrModule
+																											6	= QuitFromZPointWithYesOrNo
+																											99	= Wildcard - every Quitmode is allowed  *)
+END_VAR
+VAR_INPUT
+	i_by_QuitMode_New					:BYTE;										(*OPTIONAL;	0	= WithoutQuit
+																											1	= QuitFromModule
+																											4	= QuitFromZPoint
+																											5	= QuitFromZPointOrModule
+																											6	= QuitFromZPointWithYesOrNo *)
+END_VAR
+VAR_OUTPUT
+	o_b_Error							:BOOL;										//Errorflag to trigger error output on an OP panel
+	o_str_ErrorTextForLocalVisu	:ARRAY [1..3] OF STRING(255);			//Errortext for local visualization (non AMS ZPoint-CI visualization) and also for visualization in TwinCAT-IDE in case of debugging
+END_VAR
+VAR_OUTPUT
+	o_b_KeyLock							:BOOL;										//Key lock for multitask usage
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF TestAndSet(l_b_KeyLock_AlarmUtilities) THEN
+	IF (TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt <> l_udi_Occ_AlarmUtilities) OR 
+		(l_fb_MACO_AlarmUtilities.o_b_Error) THEN
+		l_udi_Occ_AlarmUtilities	:= TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt;
+
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmGeneralPlcToZPoint				:= ADR(ZP_Alarms.AlarmGeneralPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmZPointToPlc						:= ADR(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmZPointToPlcOA			:= SIZEOF(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmInternal							:= ADR(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmInternalOA				:= SIZEOF(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_AlarmUtilities.i_pvo_AlarmPlcToZPoint						:= ADR(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_by_NoOfAlarms								:= 10;   		//automatically generated, don't modify manually!, lc_by_NoOfAlarms = 2..255
+		l_fb_MACO_AlarmUtilities.i_by_NoOfAlarmLines							:= 4;				//automatically generated, don't modify manually!, lc_by_NoOfAlarmLines = 1..4
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmPlcToZPoint1			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1]);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmLinePlcToZPoint1		:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1].Line[1]);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmPlcToZPointOA			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_by_LenAlarmText							:= 255;			//automatically generated, don't modify manually!, lc_by_LenAlarmText = 0..255
+		l_fb_MACO_AlarmUtilities.i_di_OffsetAlarmNumber						:= 9000;			//automatically generated, don't modify manually!, offset for internal errors
+	END_IF
+
+	l_fb_MACO_AlarmUtilities.i_b_UseOffset			:= i_b_UseOffset;
+	l_fb_MACO_AlarmUtilities.i_i_mode := 2;												(*	1 = Alarm existing? - result = o_b_AlarmExisting
+																											2 = Change quitmode of existing alarm to i_by_QuitModeNew  
+																											3 = Get pointer to alarm interface of module - use fb instead of native values for plausibility check
+																											4 = Replace existing error - search error with i_di_AlarmNumber, ... and replace it with i_di_AlarmNumberNew, ...
+																										*)
+	l_fb_MACO_AlarmUtilities.i_i_NumberOfLines	:= i_i_NumberOfLines;																										
+	l_fb_MACO_AlarmUtilities.i_di_AlarmNumber		:= i_di_AlarmNumber;
+	l_fb_MACO_AlarmUtilities.i_str_insertText		:= i_str_insertText;
+	l_fb_MACO_AlarmUtilities.i_di_AlarmNumber_2	:= i_di_AlarmNumber_2;
+	l_fb_MACO_AlarmUtilities.i_str_insertText_2	:= i_str_insertText_2;
+	l_fb_MACO_AlarmUtilities.i_di_AlarmNumber_3	:= i_di_AlarmNumber_3;
+	l_fb_MACO_AlarmUtilities.i_str_insertText_3	:= i_str_insertText_3;
+	l_fb_MACO_AlarmUtilities.i_di_AlarmNumber_4	:= i_di_AlarmNumber_4;
+	l_fb_MACO_AlarmUtilities.i_str_insertText_4	:= i_str_insertText_4;
+	l_fb_MACO_AlarmUtilities.i_str_KindOfAlarm	:= i_str_KindOfAlarm;
+	l_fb_MACO_AlarmUtilities.i_by_QuitMode			:= i_by_QuitMode;
+	l_fb_MACO_AlarmUtilities.i_by_QuitModeNew		:= i_by_QuitMode_New;
+	l_fb_MACO_AlarmUtilities();
+
+	o_b_Error								:= l_fb_MACO_AlarmUtilities.o_b_Error;
+	o_str_ErrorTextForLocalVisu[1]	:= o_str_ErrorTextForLocalVisu[2]	:= o_str_ErrorTextForLocalVisu[3]	:= l_fb_MACO_AlarmUtilities.o_str_ErrorTextForLocalVisu;
+
+	o_b_KeyLock						:= FALSE;
+	l_b_KeyLock_AlarmUtilities	:= FALSE;
+ELSE
+	o_b_KeyLock						:= TRUE;
+	o_b_Error						:= FALSE;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_CyclicCall" Id="{8dd69e65-6a48-4019-a89c-38e143c8f6e3}">
+      <Declaration><![CDATA[METHOD M_CyclicCall : BOOL
+VAR_INPUT
+	i_b_QuitCritical					:BOOL;		//Quit signal for quit with start for criticals only (external quit)
+	i_b_QuitError						:BOOL;		//Quit signal for quit with start for errors only (external quit)
+	i_b_QuitReport						:BOOL;		//Quit signal for quit with start for reports only (external quit)
+END_VAR
+VAR_OUTPUT
+	o_b_AlarmExisting					:BOOL;		//Alarm is existing
+	o_b_CriticalExisting				:BOOL;		//Critical error is existing
+	o_b_ErrorExisting					:BOOL;		//Error is existing
+	o_b_ReportExisting				:BOOL;		//Report is existing
+	o_b_QuitNeeded						:BOOL;		//Quit for alarm necessary		
+	o_b_QuitCriticalNeeded			:BOOL;		//Quit for critical error necessary
+	o_b_QuitErrorNeeded				:BOOL;		//Quit for error necessary
+	o_b_QuitReportNeeded				:BOOL;		//Quit for report necessary
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt <> l_udi_Occ_CyclicCallAlarm) OR 
+	(l_fb_MACO_CyclicCallAlarm.o_str_InternalError <> '')  THEN
+	l_udi_Occ_CyclicCallAlarm	:= TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt;
+
+	l_fb_MACO_CyclicCallAlarm.i_pt_AlarmGeneralPlcToZPoint			:= ADR(ZP_Alarms.AlarmGeneralPlcToZPoint);
+	l_fb_MACO_CyclicCallAlarm.i_pt_AlarmZPointToPlc						:= ADR(ZP_Alarms.AlarmZPointToPlc);
+	l_fb_MACO_CyclicCallAlarm.i_udi_SizeOfAlarmZPointToPlcOA			:= SIZEOF(ZP_Alarms.AlarmZPointToPlc);
+	l_fb_MACO_CyclicCallAlarm.i_pt_AlarmInternal							:= ADR(ZP_Alarms.AlarmInternal);
+	l_fb_MACO_CyclicCallAlarm.i_udi_SizeOfAlarmInternalOA				:= SIZEOF(ZP_Alarms.AlarmInternal);
+	l_fb_MACO_CyclicCallAlarm.i_pvo_AlarmPlcToZPoint					:= ADR(ZP_Alarms.AlarmPlcToZPoint);
+	l_fb_MACO_CyclicCallAlarm.i_by_NoOfAlarms								:= 10;   		//automatically generated, don't modify manually!, lc_by_NoOfAlarms = 2..255
+	l_fb_MACO_CyclicCallAlarm.i_by_NoOfAlarmLines						:= 4;				//automatically generated, don't modify manually!, lc_by_NoOfAlarmLines = 1..4
+	l_fb_MACO_CyclicCallAlarm.i_udi_SizeOfAlarmPlcToZPoint1			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1]);
+	l_fb_MACO_CyclicCallAlarm.i_udi_SizeOfAlarmLinePlcToZPoint1		:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1].Line[1]);
+	l_fb_MACO_CyclicCallAlarm.i_udi_SizeOfAlarmPlcToZPointOA			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint);
+	l_fb_MACO_CyclicCallAlarm.i_by_LenAlarmText							:= 255;			//automatically generated, don't modify manually!, lc_by_LenAlarmText = 0..255
+	l_fb_MACO_CyclicCallAlarm.i_di_OffsetAlarmNumber					:= 9000;			//automatically generated, don't modify manually!, offset for internal errors
+END_IF
+
+l_fb_MACO_CyclicCallAlarm(	i_b_QuitReport 			:= i_b_QuitReport,
+									i_b_QuitError				:= i_b_QuitError,
+									i_b_QuitCritical			:= i_b_QuitCritical,
+									io_b_Programstop			:= l_b_Programstop,
+									o_str_InternalError		=> o_str_InternalError,
+									o_b_AlarmExisting			=> o_b_AlarmExisting,		
+									o_b_CriticalExisting		=> o_b_CriticalExisting,				
+									o_b_ErrorExisting			=> o_b_ErrorExisting,				
+									o_b_ReportExisting		=> o_b_ReportExisting,				
+									o_b_QuitNeeded				=> o_b_QuitNeeded,				
+									o_b_QuitCriticalNeeded	=> o_b_QuitCriticalNeeded,				
+									o_b_QuitErrorNeeded		=> o_b_QuitErrorNeeded,				
+									o_b_QuitReportNeeded		=> o_b_QuitReportNeeded);
+									
+									
+									l_i_cyclic := l_i_cyclic +1;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Dispatch" Id="{a5fa1e06-38fe-405a-a6df-3236ad4338a4}">
+      <Declaration><![CDATA[METHOD M_Dispatch : BOOL
+VAR_INPUT
+	i_b_UseOffset						:BOOL;										//Internal information if constant offset is added to alarm number
+END_VAR
+VAR_INPUT
+	i_di_AlarmNumber					:DINT;										//1..2147483647
+	i_str_Wildcard_1					:STRING(255);								//OPTIONAL; Wildcard 1 for i_di_AlarmNumber
+	i_str_Wildcard_2					:STRING(255);								//OPTIONAL; Wildcard 2 for i_di_AlarmNumber
+	i_str_Wildcard_3					:STRING(255);								//OPTIONAL; Wildcard 3 for i_di_AlarmNumber
+	i_str_Wildcard_4					:STRING(255);								//OPTIONAL; Wildcard 4 for i_di_AlarmNumber
+	i_str_Wildcard_5					:STRING(255);								//OPTIONAL; Wildcard 5 for i_di_AlarmNumber
+	i_str_KindOfAlarm					:STRING(1) := 'E';						//OPTIONAL; 'C' = Critical, 'E' = Error, 'R' = Report, Default='E'
+	i_by_QuitMode						:BYTE;										//OPTIONAL; 0 = without, 4 = ZPoint, 6 = ZPoint Y/N, Default=0
+END_VAR
+VAR_OUTPUT
+	o_b_Confirmed						:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI
+	o_b_Confirmed_yes					:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI with button 'yes'
+	o_b_Confirmed_no					:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI with button 'no'
+	o_b_Error							:BOOL;										//Errorflag to trigger error output on an OP panel
+	o_str_ErrorTextForLocalVisu	:ARRAY [1..3] OF STRING(255);			//Errortext for local visualization (non AMS ZPoint-CI visualization) and also for visualization in TwinCAT-IDE in case of debugging
+END_VAR
+VAR_OUTPUT
+	o_b_KeyLock							:BOOL;										//Key lock for multitask usage
+END_VAR
+VAR_INST
+	li_b_KeyLock						:BOOL;										//Key lock for multitask usage
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF TestAndSet(li_b_KeyLock) THEN
+	IF (TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt <> l_udi_Occ_DispatchAlarm) OR 
+		(l_fb_MACO_DispatchAlarm.o_b_Error) THEN
+		l_udi_Occ_DispatchAlarm	:= TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt;
+
+		l_fb_MACO_DispatchAlarm.i_pt_AlarmGeneralPlcToZPoint				:= ADR(ZP_Alarms.AlarmGeneralPlcToZPoint);
+		l_fb_MACO_DispatchAlarm.i_pt_AlarmZPointToPlc						:= ADR(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_DispatchAlarm.i_udi_SizeOfAlarmZPointToPlcOA			:= SIZEOF(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_DispatchAlarm.i_pt_AlarmInternal							:= ADR(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_DispatchAlarm.i_udi_SizeOfAlarmInternalOA				:= SIZEOF(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_DispatchAlarm.i_pvo_AlarmPlcToZPoint						:= ADR(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_DispatchAlarm.i_by_NoOfAlarms								:= 10;   		//automatically generated, don't modify manually!, lc_by_NoOfAlarms = 2..255
+		l_fb_MACO_DispatchAlarm.i_by_NoOfAlarmLines							:= 4;				//automatically generated, don't modify manually!, lc_by_NoOfAlarmLines = 1..4
+		l_fb_MACO_DispatchAlarm.i_udi_SizeOfAlarmPlcToZPoint1				:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1]);
+		l_fb_MACO_DispatchAlarm.i_udi_SizeOfAlarmLinePlcToZPoint1		:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1].Line[1]);
+		l_fb_MACO_DispatchAlarm.i_udi_SizeOfAlarmPlcToZPointOA			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_DispatchAlarm.i_by_LenAlarmText								:= 255;			//automatically generated, don't modify manually!, lc_by_LenAlarmText = 0..255
+		l_fb_MACO_DispatchAlarm.i_di_OffsetAlarmNumber						:= 9000;			//automatically generated, don't modify manually!, offset for internal errors
+	END_IF
+
+	l_fb_MACO_DispatchAlarm (	i_b_UseOffset						:= i_b_UseOffset,
+										i_di_AlarmNumber					:=	i_di_AlarmNumber,
+										i_str_Wildcard_1					:= i_str_Wildcard_1,
+										i_str_Wildcard_2					:= i_str_Wildcard_2,
+										i_str_Wildcard_3					:= i_str_Wildcard_3,
+										i_str_Wildcard_4					:= i_str_Wildcard_4,
+										i_str_Wildcard_5					:= i_str_Wildcard_5,
+										i_str_KindOfAlarm					:= i_str_KindOfAlarm,
+										i_by_QuitMode						:= i_by_QuitMode,
+										o_b_Confirmed						=> o_b_Confirmed,
+										o_b_Confirmed_yes					=> o_b_Confirmed_yes,
+										o_b_Confirmed_no					=> o_b_Confirmed_no,
+										o_b_Error							=> o_b_Error );
+	o_str_ErrorTextForLocalVisu[1] := o_str_ErrorTextForLocalVisu[2] := o_str_ErrorTextForLocalVisu[3] := l_fb_MACO_DispatchAlarm.o_str_ErrorTextForLocalVisu;
+									
+	M_Dispatch	:= o_b_Confirmed OR o_b_Confirmed_yes OR o_b_Confirmed_no OR o_b_Error;
+	
+	o_b_KeyLock			:= FALSE;
+	li_b_KeyLock		:= FALSE;
+ELSE
+	o_b_KeyLock			:= TRUE;
+	o_b_Confirmed		:= FALSE;
+	o_b_Confirmed_yes	:= FALSE;
+	o_b_Confirmed_no	:= FALSE;
+	o_b_Error			:= FALSE;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_DispatchMultiple_PrioKind" Id="{c5b9b7a6-c6f7-4f30-aa93-f255d80f2f83}">
+      <Declaration><![CDATA[METHOD M_DispatchMultiple_PrioKind : BOOL
+VAR_INPUT
+	i_b_UseOffset						:BOOL;										//Internal information if constant offset is added to alarm number
+END_VAR                          
+VAR_INPUT                        
+	i_i_NumberOfLines					:INT;											//Number of alarm lines to display
+	i_di_AlarmNumber					:DINT;										//1..2147483647
+	i_str_insertText					:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_1
+	i_di_AlarmNumber_2				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 1
+	i_str_insertText_2				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_2
+	i_di_AlarmNumber_3				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 2
+	i_str_insertText_3				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_3
+	i_di_AlarmNumber_4				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 3
+	i_str_insertText_4				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_4
+	i_str_KindOfAlarm					:STRING(1);									//OPTIONAL; 'C' = Critical, 'E' = Error, 'R' = Report
+	i_by_QuitMode						:BYTE;										(*OPTIONAL;	0 = WithoutQuit
+																											1 = QuitFromModule
+																											4 = QuitFromZPoint
+																											5 = QuitFromZPointOrModule
+																											6 = QuitFromZPointWithYesOrNo *)
+	i_ui_priority						:UINT;										//OPTIONAL; Possibility to rank alarm before others to display even if alarminterface is full
+END_VAR                          
+VAR_OUTPUT                       
+	o_b_Confirmed						:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI
+	o_b_Confirmed_yes					:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI with button 'yes'
+	o_b_Confirmed_no					:BOOL;										//OPTIONAL; User has confirmed the alarm at AMS ZPoint-CI with button 'no'
+	o_b_Error							:BOOL;										//Errorflag to trigger error output on an OP panel
+	o_str_ErrorTextForLocalVisu	:ARRAY [1..3] OF STRING(255);			//Errortext for local visualization (non AMS ZPoint-CI visualization) and also for visualization in TwinCAT-IDE in case of debugging
+END_VAR
+VAR_OUTPUT
+	o_b_KeyLock							:BOOL;										//Key lock for multitask usage
+END_VAR
+VAR_INST
+	li_b_KeyLock						:BOOL;										//Key lock for multitask usage
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF TestAndSet(li_b_KeyLock) THEN
+	IF (TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt <> l_udi_Occ_DispatchMultipleAlarms_PrioKind) OR 
+		(l_fb_MACO_DispatchMultipleAlarms_PrioKind.o_b_Error) THEN
+		l_udi_Occ_DispatchMultipleAlarms_PrioKind	:= TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt;
+
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_pt_AlarmGeneralPlcToZPoint				:= ADR(ZP_Alarms.AlarmGeneralPlcToZPoint);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_pt_AlarmZPointToPlc						:= ADR(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_udi_SizeOfAlarmZPointToPlcOA			:= SIZEOF(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_pt_AlarmInternal							:= ADR(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_udi_SizeOfAlarmInternalOA				:= SIZEOF(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_pvo_AlarmPlcToZPoint						:= ADR(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_by_NoOfAlarms								:= 10;   		//automatically generated, don't modify manually!, lc_by_NoOfAlarms = 2..255
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_by_NoOfAlarmLines							:= 4;				//automatically generated, don't modify manually!, lc_by_NoOfAlarmLines = 1..4
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_udi_SizeOfAlarmPlcToZPoint1				:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1]);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_udi_SizeOfAlarmLinePlcToZPoint1		:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1].Line[1]);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_udi_SizeOfAlarmPlcToZPointOA			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_by_LenAlarmText								:= 255;			//automatically generated, don't modify manually!, lc_by_LenAlarmText = 0..255
+		l_fb_MACO_DispatchMultipleAlarms_PrioKind.i_di_OffsetAlarmNumber						:= 9000;			//automatically generated, don't modify manually!, offset for internal errors
+	END_IF
+
+	l_fb_MACO_DispatchMultipleAlarms_PrioKind (	i_b_UseOffset						:= i_b_UseOffset,
+																i_i_NumberOfLines					:= i_i_NumberOfLines,
+																i_di_AlarmNumber					:= i_di_AlarmNumber,
+																i_str_insertText					:= i_str_insertText,
+																i_di_AlarmNumber_2				:= i_di_AlarmNumber_2,
+																i_str_insertText_2				:= i_str_insertText_2,
+																i_di_AlarmNumber_3				:= i_di_AlarmNumber_3,
+																i_str_insertText_3				:= i_str_insertText_3,
+																i_di_AlarmNumber_4				:= i_di_AlarmNumber_4,
+																i_str_insertText_4				:= i_str_insertText_4,
+																i_str_KindOfAlarm					:= i_str_KindOfAlarm,
+																i_by_QuitMode						:= i_by_QuitMode,
+																i_ui_priority						:= i_ui_priority,							
+																o_b_Confirmed						=> o_b_Confirmed,
+																o_b_Confirmed_yes					=> o_b_Confirmed_yes,
+																o_b_Confirmed_no					=> o_b_Confirmed_no,
+																o_b_Error							=> o_b_Error );											
+	o_str_ErrorTextForLocalVisu[1] := o_str_ErrorTextForLocalVisu[2] := o_str_ErrorTextForLocalVisu[3] := l_fb_MACO_DispatchMultipleAlarms_PrioKind.o_str_ErrorTextForLocalVisu;
+									
+	M_DispatchMultiple_PrioKind	:= o_b_Confirmed OR o_b_Confirmed_yes OR o_b_Confirmed_no OR o_b_Error;
+
+	o_b_KeyLock			:= FALSE;
+	li_b_KeyLock		:= FALSE;
+ELSE
+	o_b_KeyLock			:= TRUE;
+	o_b_Confirmed		:= FALSE;
+	o_b_Confirmed_yes	:= FALSE;
+	o_b_Confirmed_no	:= FALSE;
+	o_b_Error			:= FALSE;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetPointerToAlarmInterface" Id="{a87bf069-4f45-4298-a846-9f0116187296}">
+      <Declaration><![CDATA[METHOD M_GetPointerToAlarmInterface : BOOL
+VAR_OUTPUT
+	o_pt_AlarmGeneralPlcToZPoint			:POINTER TO tMACO_AlarmGeneralPlcToZPoint;
+	o_pt_AlarmZPointToPlc					:POINTER TO ARRAY[1..255] OF tMACO_AlarmZPointToPlc;
+	o_udi_SizeOfAlarmZPointToPlcOA		:UDINT;	
+	o_pt_AlarmInternal						:POINTER TO ARRAY[1..255] OF tMACO_AlarmInternal;
+	o_udi_SizeOfAlarmInternalOA			:UDINT;
+	o_pvo_AlarmPlcToZPoint					:PVOID;
+	o_by_NoOfAlarms							:BYTE;
+	o_by_NoOfAlarmLines						:BYTE;
+	o_udi_SizeOfAlarmPlcToZPoint1			:UDINT;
+	o_udi_SizeOfAlarmLinePlcToZPoint1	:UDINT;
+	o_udi_SizeOfAlarmPlcToZPointOA		:UDINT;
+	o_by_LenAlarmText							:BYTE;
+	o_di_OffsetAlarmNumber					:DINT;
+END_VAR
+VAR_OUTPUT
+	o_b_Error									:BOOL;										//Errorflag to trigger error output on an OP panel
+	o_str_ErrorTextForLocalVisu			:ARRAY [1..3] OF STRING(255);			//Errortext for local visualization (non AMS ZPoint-CI visualization) and also for visualization in TwinCAT-IDE in case of debugging
+END_VAR
+VAR_OUTPUT
+	o_b_KeyLock									:BOOL;										//Key lock for multitask usage
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF TestAndSet(l_b_KeyLock_AlarmUtilities) THEN
+	IF (TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt <> l_udi_Occ_AlarmUtilities) OR 
+		(l_fb_MACO_AlarmUtilities.o_b_Error) THEN
+		l_udi_Occ_AlarmUtilities	:= TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt;
+
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmGeneralPlcToZPoint				:= ADR(ZP_Alarms.AlarmGeneralPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmZPointToPlc						:= ADR(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmZPointToPlcOA			:= SIZEOF(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmInternal							:= ADR(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmInternalOA				:= SIZEOF(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_AlarmUtilities.i_pvo_AlarmPlcToZPoint						:= ADR(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_by_NoOfAlarms								:= 10;   		//automatically generated, don't modify manually!, lc_by_NoOfAlarms = 2..255
+		l_fb_MACO_AlarmUtilities.i_by_NoOfAlarmLines							:= 4;				//automatically generated, don't modify manually!, lc_by_NoOfAlarmLines = 1..4
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmPlcToZPoint1			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1]);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmLinePlcToZPoint1		:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1].Line[1]);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmPlcToZPointOA			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_by_LenAlarmText							:= 255;			//automatically generated, don't modify manually!, lc_by_LenAlarmText = 0..255
+		l_fb_MACO_AlarmUtilities.i_di_OffsetAlarmNumber						:= 9000;			//automatically generated, don't modify manually!, offset for internal errors
+	END_IF
+
+	l_fb_MACO_AlarmUtilities(i_i_mode := 3);												(*	1 = Alarm existing? - result = o_b_AlarmExisting
+																											2 = Change quitmode of existing alarm to i_by_QuitModeNew  
+																											3 = Get pointer to alarm interface of module - use fb instead of native values for plausibility check
+																											4 = Replace existing error - search error with i_di_AlarmNumber, ... and replace it with i_di_AlarmNumberNew, ...
+																										*)
+
+	o_pt_AlarmGeneralPlcToZPoint			:= l_fb_MACO_AlarmUtilities.o_pt_AlarmGeneralPlcToZPoint;			   			
+	o_pt_AlarmZPointToPlc					:= l_fb_MACO_AlarmUtilities.o_pt_AlarmZPointToPlc;					        
+	o_udi_SizeOfAlarmZPointToPlcOA		:= l_fb_MACO_AlarmUtilities.o_udi_SizeOfAlarmZPointToPlcOA;		  	
+	o_pt_AlarmInternal						:= l_fb_MACO_AlarmUtilities.o_pt_AlarmInternal;						          
+	o_udi_SizeOfAlarmInternalOA			:= l_fb_MACO_AlarmUtilities.o_udi_SizeOfAlarmInternalOA;			    
+	o_pvo_AlarmPlcToZPoint					:= l_fb_MACO_AlarmUtilities.o_pvo_AlarmPlcToZPoint;					       
+	o_by_NoOfAlarms							:= l_fb_MACO_AlarmUtilities.o_by_NoOfAlarms;							            
+	o_by_NoOfAlarmLines						:= l_fb_MACO_AlarmUtilities.o_by_NoOfAlarmLines;						         
+	o_udi_SizeOfAlarmPlcToZPoint1			:= l_fb_MACO_AlarmUtilities.o_udi_SizeOfAlarmPlcToZPoint1;			  
+	o_udi_SizeOfAlarmLinePlcToZPoint1	:= l_fb_MACO_AlarmUtilities.o_udi_SizeOfAlarmLinePlcToZPoint1;	
+	o_udi_SizeOfAlarmPlcToZPointOA		:= l_fb_MACO_AlarmUtilities.o_udi_SizeOfAlarmPlcToZPointOA;		  
+	o_by_LenAlarmText							:= l_fb_MACO_AlarmUtilities.o_by_LenAlarmText;							          
+	o_di_OffsetAlarmNumber					:= l_fb_MACO_AlarmUtilities.o_di_OffsetAlarmNumber;
+
+	o_b_Error									:= l_fb_MACO_AlarmUtilities.o_b_Error;
+	o_str_ErrorTextForLocalVisu[1]		:= o_str_ErrorTextForLocalVisu[2]	:= o_str_ErrorTextForLocalVisu[3]	:= l_fb_MACO_AlarmUtilities.o_str_ErrorTextForLocalVisu;
+	
+	o_b_KeyLock						:= FALSE;
+	l_b_KeyLock_AlarmUtilities	:= FALSE;
+ELSE
+	o_b_KeyLock						:= TRUE;
+	o_b_Error						:= FALSE;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_IsAlarmExisting" Id="{1303255e-6f33-47d6-8adb-a3b8aece2ed0}">
+      <Declaration><![CDATA[METHOD M_IsAlarmExisting : BOOL
+VAR_INPUT
+	i_b_UseOffset						:BOOL;										//Internal information if constant offset is added to alarm number
+END_VAR
+VAR_INPUT
+	i_i_NumberOfLines					:INT;											//Number of alarm lines to display
+	i_di_AlarmNumber					:DINT;										//1..2147483647
+	i_str_insertText					:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_1
+	i_di_AlarmNumber_2				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 1
+	i_str_insertText_2				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_2
+	i_di_AlarmNumber_3				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 2
+	i_str_insertText_3				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_3
+	i_di_AlarmNumber_4				:DINT;										//OPTIONAL; 1..2147483647 if i_i_NumberOfLines > 3
+	i_str_insertText_4				:STRING(255);								//OPTIONAL; Inserttext for i_di_AlarmNumber_4
+	i_str_KindOfAlarm					:STRING(1);									//OPTIONAL; 'C' = Critical, 'E' = Error, 'R' = Report
+	i_by_QuitMode						:BYTE;										(*OPTIONAL;	0 = WithoutQuit = default
+																											1 = QuitFromModule
+																											4 = QuitFromZPoint
+																											5 = QuitFromZPointOrModule
+																											6 = QuitFromZPointWithYesOrNo *)
+END_VAR
+VAR_OUTPUT
+	o_b_AlarmExisting					:BOOL;										//Alarm is existing
+	o_b_Error							:BOOL;										//Errorflag to trigger error output on an OP panel
+	o_str_ErrorTextForLocalVisu	:ARRAY [1..3] OF STRING(255);			//Errortext for local visualization (non AMS ZPoint-CI visualization) and also for visualization in TwinCAT-IDE in case of debugging
+END_VAR
+VAR_OUTPUT
+	o_b_KeyLock							:BOOL;										//Key lock for multitask usage
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF TestAndSet(l_b_KeyLock_AlarmUtilities) THEN
+	IF (TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt <> l_udi_Occ_AlarmUtilities) OR 
+		(l_fb_MACO_AlarmUtilities.o_b_Error) THEN
+		l_udi_Occ_AlarmUtilities	:= TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt;
+
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmGeneralPlcToZPoint				:= ADR(ZP_Alarms.AlarmGeneralPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmZPointToPlc						:= ADR(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmZPointToPlcOA			:= SIZEOF(ZP_Alarms.AlarmZPointToPlc);
+		l_fb_MACO_AlarmUtilities.i_pt_AlarmInternal							:= ADR(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmInternalOA				:= SIZEOF(ZP_Alarms.AlarmInternal);
+		l_fb_MACO_AlarmUtilities.i_pvo_AlarmPlcToZPoint						:= ADR(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_by_NoOfAlarms								:= 10;   		//automatically generated, don't modify manually!, lc_by_NoOfAlarms = 2..255
+		l_fb_MACO_AlarmUtilities.i_by_NoOfAlarmLines							:= 4;				//automatically generated, don't modify manually!, lc_by_NoOfAlarmLines = 1..4
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmPlcToZPoint1			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1]);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmLinePlcToZPoint1		:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint[1].Line[1]);
+		l_fb_MACO_AlarmUtilities.i_udi_SizeOfAlarmPlcToZPointOA			:= SIZEOF(ZP_Alarms.AlarmPlcToZPoint);
+		l_fb_MACO_AlarmUtilities.i_by_LenAlarmText							:= 255;			//automatically generated, don't modify manually!, lc_by_LenAlarmText = 0..255
+		l_fb_MACO_AlarmUtilities.i_di_OffsetAlarmNumber						:= 9000;			//automatically generated, don't modify manually!, offset for internal errors
+	END_IF
+
+	l_fb_MACO_AlarmUtilities.i_b_UseOffset			:= i_b_UseOffset;
+	l_fb_MACO_AlarmUtilities.i_i_mode := 1;												(*	1 = Alarm existing? - result = o_b_AlarmExisting
+																											2 = Change quitmode of existing alarm to i_by_QuitModeNew  
+																											3 = Get pointer to alarm interface of module - use fb instead of native values for plausibility check
+																											4 = Replace existing error - search error with i_di_AlarmNumber, ... and replace it with i_di_AlarmNumberNew, ...
+																										*)
+	l_fb_MACO_AlarmUtilities.i_i_NumberOfLines	:= i_i_NumberOfLines;																										
+	l_fb_MACO_AlarmUtilities.i_di_AlarmNumber		:= i_di_AlarmNumber;
+	l_fb_MACO_AlarmUtilities.i_str_insertText		:= i_str_insertText;
+	l_fb_MACO_AlarmUtilities.i_di_AlarmNumber_2	:= i_di_AlarmNumber_2;
+	l_fb_MACO_AlarmUtilities.i_str_insertText_2	:= i_str_insertText_2;
+	l_fb_MACO_AlarmUtilities.i_di_AlarmNumber_3	:= i_di_AlarmNumber_3;
+	l_fb_MACO_AlarmUtilities.i_str_insertText_3	:= i_str_insertText_3;
+	l_fb_MACO_AlarmUtilities.i_di_AlarmNumber_4	:= i_di_AlarmNumber_4;
+	l_fb_MACO_AlarmUtilities.i_str_insertText_4	:= i_str_insertText_4;
+	l_fb_MACO_AlarmUtilities.i_str_KindOfAlarm	:= i_str_KindOfAlarm;
+	l_fb_MACO_AlarmUtilities.i_by_QuitMode			:= i_by_QuitMode;
+	l_fb_MACO_AlarmUtilities();
+	
+	o_b_Error								:= l_fb_MACO_AlarmUtilities.o_b_Error;
+	o_str_ErrorTextForLocalVisu[1]	:= o_str_ErrorTextForLocalVisu[2]	:= o_str_ErrorTextForLocalVisu[3]	:= l_fb_MACO_AlarmUtilities.o_str_ErrorTextForLocalVisu;
+	o_b_AlarmExisting						:= l_fb_MACO_AlarmUtilities.o_b_AlarmExisting;
+
+	o_b_KeyLock						:= FALSE;
+	l_b_KeyLock_AlarmUtilities	:= FALSE;
+ELSE
+	o_b_KeyLock						:= TRUE;
+	o_b_Error						:= FALSE;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,241 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_timestampToString" Id="{73ebc06b-a960-4597-a644-a225c8d516ef}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_timestampToString
+(*
+short description	:	running time (absolute and task) measurement
+versionNo.			:	1.01
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2024-06-06
+programmer			:	Alge Thomas
+
+(c) BLUM,2024
+changes to version 		:	1.00		on 2024-10-14 by alt: - "o_str_timestamp := '';" "if i_si_dateFormat = 0"
+changes to version 		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+Diese Version dient als 1:1 Ersatz für die STIWA Version. 
+Sie wird benötigt, weil in FPT Anlagen keine STIWA SW linzenziert ist und deshalb auch nicht eingesetzt werden darf.
+Funktionalität ist 1:1 kompatibel mit dem STIWA Stand
+*)
+
+VAR_INPUT
+	i_si_dateFormat			:SINT;
+	i_str_dateSeparator		:STRING(1):='.';
+	i_str_separator			:STRING(1):=' ';
+	i_si_timeFormat			:SINT;
+	i_str_timeSeparator		:STRING(1):=':';
+	i_str_msSeparator			:STRING(1):=',';
+END_VAR
+VAR_OUTPUT
+	o_str_timestamp			:STRING(23);
+END_VAR
+VAR
+	l_fbFormat   				: FB_FormatString2;
+	l_str_datePattern			:STRING:='%2u:%2u:%2u,%.3d';
+	l_str_timestampPattern	:STRING:='%2u:%2u:%2u,%.3d';
+	l_str_dateSeparator		:T_MaxString;
+	l_str_timeSeparator		:T_MaxString;
+	l_str_msSeparator			:T_MaxString;
+	l_str_date					:STRING;
+	l_str_time					:STRING;
+	l_w_yy						:word;
+END_VAR
+VAR CONSTANT
+	
+	lc_str_timestampPattern	:STRING:='%2u:%2u:%2u,%.3d';
+	lc_emptyTarg				:T_Arg:=(eType:= E_ArgType.ARGTYPE_UNKNOWN,cbLen:=0,pData:=0);
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* create the date-part *)
+IF i_si_dateFormat <> 0 THEN
+	(* stick the date together *)
+	l_str_dateSeparator := i_str_dateSeparator;
+	CASE i_si_dateFormat OF
+
+		1:(*	'31.01.2048'	(dd.mm.yyyy) *)
+			l_str_datePattern :='%2u%s%2u%s%4u';			
+			l_fbFormat.arg1	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wYear);
+		2:		(*	'31.01.48'		(dd.mm.yy) *)		
+			l_str_datePattern :='%2u%s%2u%s%2u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wMonth);
+			l_w_yy				:= TO_WORD(RIGHT(TO_STRING(_Timestamp.wYear),2));
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(l_w_yy);
+		3:		(*	'31.1.2048'		(d.m.yyyy) *)
+			l_str_datePattern :='%2u%s%1u%s%4u';			
+			l_fbFormat.arg1	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wYear);
+		4:		(*	'31.1.48'		(d.m.yy) *)
+			l_str_datePattern :='%1u%s%1u%s%2u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_w_yy				:= TO_WORD(RIGHT(TO_STRING(_Timestamp.wYear),2));
+			l_fbFormat.arg5	:= f_word(l_w_yy);
+		5:		(*	'01.31.2048'	(mm.dd.yyyy) *)
+			l_str_datePattern :='%2u%s%2u%s%4u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wYear);
+		6:		(*	'01.31.48'		(mm.dd.yy) *)
+			l_str_datePattern :='%2u%s%2u%s%2u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_w_yy				:= TO_WORD(RIGHT(TO_STRING(_Timestamp.wYear),2));
+			l_fbFormat.arg5	:= f_word(l_w_yy);
+		7:		(*	'1.31.2048'		(m.d.yyyy) *)
+			l_str_datePattern :='%1u%s%1u%s%4u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wYear);
+		8:		(*	'1.31.48'		(m.d.yy) *)
+			l_str_datePattern :='%1u%s%1u%s%2u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_w_yy				:= TO_WORD(RIGHT(TO_STRING(_Timestamp.wYear),2));
+			l_fbFormat.arg5	:= f_word(l_w_yy);
+		-1:	(*	'2048.01.31'	(yyyy.mm.dd) *)
+			l_str_datePattern :='%4u%s%2u%s%2u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wYear);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wDay);			
+		-2:	(*	'48.01.31'		(yy.mm.dd) *)
+			l_str_datePattern :='%2u%s%2u%s%2u';
+			l_w_yy				:= TO_WORD(RIGHT(TO_STRING(_Timestamp.wYear),2));
+			l_fbFormat.arg1	:= f_word(l_w_yy);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wDay);
+		-3:	(*	'2048.1.31'		(yyyy.m.d) *)
+			l_str_datePattern :='%4u%s%1u%s%2u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wYear);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wDay);
+		-4:	(*	'48.1.31'		(yy.m.d) *)
+			l_str_datePattern :='%2u%s%1u%s%2u';
+			l_w_yy				:= TO_WORD(RIGHT(TO_STRING(_Timestamp.wYear),2));
+			l_fbFormat.arg1	:= f_word(l_w_yy);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wMonth);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wDay);
+		-5:	(*	'2048.31.01'	(yyyy.dd.mm) *)
+			l_str_datePattern :='%4u%s%2u%s%2u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wYear);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wMonth);
+		-6:	(*	'48.31.01'		(yy.dd.mm) *)
+			l_str_datePattern :='%2u%s%2u%s%2u';
+			l_w_yy				:= TO_WORD(RIGHT(TO_STRING(_Timestamp.wYear),2));
+			l_fbFormat.arg1	:= f_word(l_w_yy);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wMonth);
+		-7:	(*	'2048.31.1'		(yyyy.d.m) *)
+			l_str_datePattern :='%4u%s%1u%s%1u';
+			l_fbFormat.arg1	:= f_word(_Timestamp.wYear);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wMonth);
+		-8:	(*	'48.31.1'		(yy.d.m) *)
+			l_str_datePattern :='%2u%s%1u%s%1u';
+			l_w_yy				:= TO_WORD(RIGHT(TO_STRING(_Timestamp.wYear),2));
+			l_fbFormat.arg1	:= f_word(l_w_yy);
+			l_fbFormat.arg2	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg3	:= f_word(_Timestamp.wDay);
+			l_fbFormat.arg4	:= f_string(l_str_dateSeparator);
+			l_fbFormat.arg5	:= f_word(_Timestamp.wMonth);
+
+	END_CASE
+
+
+	l_fbFormat.arg6	:= lc_emptyTarg;
+	l_fbFormat.arg7	:= lc_emptyTarg;
+	l_fbFormat.arg8	:= lc_emptyTarg;
+	l_fbFormat.arg9	:= lc_emptyTarg;
+	l_fbFormat.arg10	:= lc_emptyTarg;
+	
+	l_fbFormat (
+		pFormatString	:= ADR(l_str_datePattern),
+		pDstString  	:= ADR(l_str_date),
+		nDstSize 		:= SIZEOF(l_str_date));
+
+	(* if necessary insert separator *)
+	IF i_si_timeFormat <> 0 THEN
+		o_str_timestamp	:= CONCAT(l_str_date, i_str_separator);
+	END_IF
+
+ELSE
+	(*	'' 				(no date) *)
+	o_str_timestamp := '';
+	l_str_date	:= '';
+
+END_IF
+
+
+(* create time-part *)
+IF i_si_timeFormat <> 0 THEN
+	l_str_timeSeparator 	:= i_str_timeSeparator;
+	l_str_msSeparator 	:= i_str_msSeparator;
+	CASE i_si_timeFormat OF
+
+		1:	(* '12:17'			(hh:mm) *)
+			l_str_timestampPattern	:='%2u%s%2u';
+		2:	(* '12:17:34'		(hh:mm:ss) *)
+			l_str_timestampPattern	:='%2u%s%2u%s%2u';
+		3:	(*	'12:17:34,087'	(hh:mm:ss,ms) *)
+			l_str_timestampPattern	:='%2u%s%2u%s%2u%s%3u';
+	END_CASE
+		
+l_fbFormat (
+	pFormatString	:= ADR(l_str_timestampPattern),
+	arg1				:= f_word(_Timestamp.wHour),
+	arg2				:= f_string(l_str_timeSeparator),
+	arg3				:= f_word(_Timestamp.wMinute),
+	arg4				:= f_string(l_str_timeSeparator),
+	arg5				:= f_word(_Timestamp.wSecond),
+	arg6				:= f_string(l_str_msSeparator),
+	arg7				:= f_word(_Timestamp.wMilliseconds),
+	pDstString  	:= ADR(l_str_time),
+	nDstSize 		:= SIZEOF(l_str_time)
+);
+ELSE
+	l_str_time := '';
+END_IF
+
+o_str_timestamp := concat(o_str_timestamp,l_str_time);
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

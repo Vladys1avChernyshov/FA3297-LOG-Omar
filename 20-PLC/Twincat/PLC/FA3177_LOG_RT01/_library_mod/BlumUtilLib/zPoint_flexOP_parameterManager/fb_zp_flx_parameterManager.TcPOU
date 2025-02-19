@@ -1,0 +1,75 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_zp_flx_parameterManager" Id="{2bb21717-c3d8-4577-badd-cdc1131b7321}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_zp_flx_parameterManager
+(*
+short description	:	Parameter Manager für FlexOp - ZPoint Koppelung
+versionNo.			:	1.00
+adaptationNo. 		:	1.00  
+date					:	2024-07-10
+programmer			:	Alge Thomas
+TwinCAT support	:  TC3
+
+(c) BLUM 2022
+changes to  g_version:?.??     on <yyyy-mm-dd> by <name>:	 	- ....
+------------------------------------------------------------------------------------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: 	- ....
+
+Kurzbeschreibung:
+Dieser Baustein ist eine Blumkomponente und hat deshalb auch die Möglichkeit Meldungen auszugeben.
+Über die Eingänge "i_parameter" können die einzelnen Instanzen des FBs "fb_zp_flx_singleParameterObserver" beschaltet werden.
+Jede Instanz für sich überwacht dann diesen einzelnen Parameter und gibt bei Abweichung zueinander eine Meldung aus.
+*)
+VAR_INPUT
+	   i_a_fb_Parameter            :ARRAY [0..lc_i_MaxParameters] OF fb_zp_flx_singleParameterObserver; //FB Instanzen für die Parameterüberwachung
+	   i_b_UseZPointParameters     :BOOL := TRUE;	//Signal mit dem umgeschaltet werden kann, ob die Parameter vom ZPoint oder vom FlexOp beschrieben werden
+END_VAR
+VAR_OUTPUT
+END_VAR
+VAR	
+	   l_udi_Occ                   :UDINT := 4294967295;
+	   l_i_ParIdx                  :INT;
+	   l_i_NrOfActive              :INT:=0;
+END_VAR
+VAR CONSTANT
+	   lc_i_MaxParameters          :INT:=INT#100;	//Maximale Anzahl an Parameteren die überprüft werden können.
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+//----------------------------------------------------------
+//Aktionen
+//SUPER^.M_Execute(); //Aufruf Basisklasse
+////kein reset ablauf erforderlich
+//o_stc_StatusPar.b_InitialPosition := TRUE;
+
+IF (TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt <> l_udi_Occ) THEN
+	//OnlineChange - ermitteln wie viele Instanzen von "i_parameter" aufgerufen werden müssen.
+	l_i_NrOfActive := -1;
+	FOR l_i_ParIdx := 0 TO lc_i_MaxParameters DO
+		IF i_a_fb_Parameter[l_i_ParIdx].i_Target_parameter.pValue = 0 
+			AND i_a_fb_Parameter[l_i_ParIdx].i_Zpoint_parameter.pValue = 0
+			AND i_a_fb_Parameter[l_i_ParIdx].i_FlexOp_parameter.pValue = 0 THEN
+			EXIT; //Diese Instanz ist nicht belegt. Schleife abbrechen und Anzahl der aktiven Instanzen speichern
+		ELSE			
+			l_i_NrOfActive := l_i_ParIdx; //Aktive Instanzen
+		END_IF
+	END_FOR
+	l_udi_Occ	:= TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt;
+END_IF
+
+IF l_i_NrOfActive = -1 THEN 
+	//keine aktiven Instanzen
+	RETURN;
+END_IF
+
+//Zyklischer Aufruf alle aktiven Instanzen
+FOR l_i_ParIdx := 0 TO l_i_NrOfActive DO
+	i_a_fb_Parameter[l_i_parIdx](i_b_UseZPointParameters:=i_b_UseZPointParameters);
+END_FOR]]></ST>
+    </Implementation>
+    <LineIds Name="fb_zp_flx_parameterManager">
+      <LineId Id="3" Count="29" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

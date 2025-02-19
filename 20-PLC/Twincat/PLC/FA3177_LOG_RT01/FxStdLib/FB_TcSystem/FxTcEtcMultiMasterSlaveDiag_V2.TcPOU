@@ -1,0 +1,194 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxTcEtcMultiMasterSlaveDiag_V2" Id="{d0bcad1b-e32b-4b1f-adee-4368be62d5a4}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+===================================================================================================
+Funktionsbaustein für Auswahl der Ethercat-Slave-Diagonse bei mehreren Mastern.
+===================================================================================================
+Über diesen Baustein ist es einfach, die Slaves von mehreren Ethercat-Masterns über einen Variablensatz einzubinden.
+
+:V2.1_TB_230523:
+	- FxTcEtcMasterDiag_V3 eingefügt
+
+:V2.0_HG_210408:
+	- Fehlerbereingung in FB_EcMaster (AccessViolation).
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxTcEtcMultiMasterSlaveDiag_V2
+VAR_INPUT
+	   i_i_MasterCount               :INT:=0;					// Anzahl der angeschlossenen Master-Bausteine
+	{attribute 'OPC.UA.DA' := '1'}
+	   i_i_MasterDiagIndex           :INT:=0;				// Index des relevanten Ethercat-Masters
+	{attribute 'OPC.UA.DA' := '1'}
+	   i_i_SlaveDiagIndex            :INT:=0;				// Index für die Anzeige von Slave-Diagnosedaten
+	
+	   i_ref_fb_MasterDiag1          :REFERENCE TO FxTcEtcMasterDiag_V3; 
+	   i_ref_fb_MasterDiag2          :REFERENCE TO FxTcEtcMasterDiag_V3; 
+	   i_ref_fb_MasterDiag3          :REFERENCE TO FxTcEtcMasterDiag_V3; 
+	   i_ref_fb_MasterDiag4          :REFERENCE TO FxTcEtcMasterDiag_V3; 
+	   i_ref_fb_MasterDiag5          :REFERENCE TO FxTcEtcMasterDiag_V3; 
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_MasterName              :STRING;					// Bezeichnung des Ethercat-Masters
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_SlvName                 :STRING; 		
+	{attribute 'OPC.UA.DA' := '1'}      
+	   o_str_SlvType                 :STRING;		
+	{attribute 'OPC.UA.DA' := '1'}      
+	   o_ui_SlvECAddr                :UINT;			
+	{attribute 'OPC.UA.DA' := '1'}      
+	   o_b_SlvDiagData               :BOOL;			
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_udi_SlvPortCRCErrorsA       :UDINT;				
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_udi_SlvPortCRCErrorsB       :UDINT;				
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_udi_SlvPortCRCErrorsC       :UDINT;				
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_udi_SlvPortCRCErrorsD       :UDINT;				
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_udi_SlvSumCRCErrors         :UDINT;	
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_SlvCommState            :STRING;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvError                  :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvInvalidVPRS            :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvNoCommToSlave          :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvLinkError              :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvMissingLink            :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvUnexpectedLink         :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvPortA                  :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvPortB                  :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvPortC                  :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_SlvPortD                  :BOOL;
+	
+END_VAR
+
+VAR
+	   l_ptr_fb_MasterDiagSelected   :POINTER TO FxTcEtcMasterDiag_V3; 
+
+	   l_fb_TonInvalidSlvIdx         :TON;
+	   l_i_MasterIdxLast             :INT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[i_i_MasterCount:=LIMIT(0,i_i_MasterDiagIndex,5);
+i_i_MasterDiagIndex:=LIMIT(0,i_i_MasterDiagIndex,i_i_MasterCount);
+
+IF (l_i_MasterIdxLast<>i_i_MasterDiagIndex) THEN
+	//Beim Wechsel des Masters Slave zurücksetzen
+	i_i_SlaveDiagIndex:=0;
+END_IF
+l_i_MasterIdxLast:=i_i_MasterDiagIndex;
+
+l_ptr_fb_MasterDiagSelected:=0;
+IF (i_i_MasterDiagIndex>0) AND (i_i_MasterDiagIndex<=i_i_MasterCount) THEN
+	//Referenzieren auf den ausgewählten Master
+	CASE i_i_MasterDiagIndex OF
+		1:
+			IF __ISVALIDREF(i_ref_fb_MasterDiag1) THEN
+				l_ptr_fb_MasterDiagSelected:=ADR(i_ref_fb_MasterDiag1);
+			END_IF
+		2:
+			IF __ISVALIDREF(i_ref_fb_MasterDiag2) THEN
+				l_ptr_fb_MasterDiagSelected:=ADR(i_ref_fb_MasterDiag2);
+			END_IF
+		3:
+			IF __ISVALIDREF(i_ref_fb_MasterDiag3) THEN
+				l_ptr_fb_MasterDiagSelected:=ADR(i_ref_fb_MasterDiag3);
+			END_IF
+		4:
+			IF __ISVALIDREF(i_ref_fb_MasterDiag4) THEN
+				l_ptr_fb_MasterDiagSelected:=ADR(i_ref_fb_MasterDiag4);
+			END_IF
+		5:
+			IF __ISVALIDREF(i_ref_fb_MasterDiag5) THEN
+				l_ptr_fb_MasterDiagSelected:=ADR(i_ref_fb_MasterDiag5);
+			END_IF
+	END_CASE
+END_IF
+
+IF l_ptr_fb_MasterDiagSelected>0 THEN
+
+	l_fb_TonInvalidSlvIdx(IN:=(l_ptr_fb_MasterDiagSelected > 0) AND (i_i_SlaveDiagIndex > 0) AND (l_ptr_fb_MasterDiagSelected^.i_i_SlaveDiagIndex <> i_i_SlaveDiagIndex), PT:=T#100ms, Q=> , ET=> );
+	IF l_fb_TonInvalidSlvIdx.Q THEN
+		//Slave kann nicht angewählt werden -> auf Wert vom Master setzen
+		i_i_SlaveDiagIndex:=l_ptr_fb_MasterDiagSelected^.i_i_SlaveDiagIndex;
+	END_IF
+
+	//Vorgabe des gewünschten Slaves
+	l_ptr_fb_MasterDiagSelected^.i_i_SlaveDiagIndex:=i_i_SlaveDiagIndex;
+
+	//Weiterleiten der Ausgangsdaten
+	o_str_MasterName:=l_ptr_fb_MasterDiagSelected^.o_str_MasterName;
+	o_str_SlvName:=l_ptr_fb_MasterDiagSelected^.o_str_SlvName; 		
+	o_str_SlvType:=l_ptr_fb_MasterDiagSelected^.o_str_SlvType;		
+	o_ui_SlvECAddr:=l_ptr_fb_MasterDiagSelected^.o_ui_SlvECAddr;			
+	o_b_SlvDiagData:=l_ptr_fb_MasterDiagSelected^.o_b_SlvDiagData;			
+	o_udi_SlvPortCRCErrorsA:=l_ptr_fb_MasterDiagSelected^.o_udi_SlvPortCRCErrorsA;				
+	o_udi_SlvPortCRCErrorsB:=l_ptr_fb_MasterDiagSelected^.o_udi_SlvPortCRCErrorsB;				
+	o_udi_SlvPortCRCErrorsC:=l_ptr_fb_MasterDiagSelected^.o_udi_SlvPortCRCErrorsC;				
+	o_udi_SlvPortCRCErrorsD:=l_ptr_fb_MasterDiagSelected^.o_udi_SlvPortCRCErrorsD;				
+	o_udi_SlvSumCRCErrors:=l_ptr_fb_MasterDiagSelected^.o_udi_SlvSumCRCErrors;	
+	o_str_SlvCommState:=l_ptr_fb_MasterDiagSelected^.o_str_SlvCommState;
+	o_b_SlvError:=l_ptr_fb_MasterDiagSelected^.o_b_SlvError;
+	o_b_SlvInvalidVPRS:=l_ptr_fb_MasterDiagSelected^.o_b_SlvInvalidVPRS;
+	o_b_SlvNoCommToSlave:=l_ptr_fb_MasterDiagSelected^.o_b_SlvNoCommToSlave;
+	o_b_SlvLinkError:=l_ptr_fb_MasterDiagSelected^.o_b_SlvLinkError;
+	o_b_SlvMissingLink:=l_ptr_fb_MasterDiagSelected^.o_b_SlvMissingLink;
+	o_b_SlvUnexpectedLink:=l_ptr_fb_MasterDiagSelected^.o_b_SlvUnexpectedLink;
+	o_b_SlvPortA:=l_ptr_fb_MasterDiagSelected^.o_b_SlvPortA;
+	o_b_SlvPortB:=l_ptr_fb_MasterDiagSelected^.o_b_SlvPortB;
+	o_b_SlvPortC:=l_ptr_fb_MasterDiagSelected^.o_b_SlvPortC;
+	o_b_SlvPortD:=l_ptr_fb_MasterDiagSelected^.o_b_SlvPortD;
+
+ELSE
+
+	//kein gültiger Master ausgewählt
+	o_str_MasterName:='??';
+	o_str_SlvName:=''; 		
+	o_str_SlvType:='';		
+	o_ui_SlvECAddr:=0;			
+	o_b_SlvDiagData:=FALSE;			
+	o_udi_SlvPortCRCErrorsA:=0;				
+	o_udi_SlvPortCRCErrorsB:=0;				
+	o_udi_SlvPortCRCErrorsC:=0;				
+	o_udi_SlvPortCRCErrorsD:=0;				
+	o_udi_SlvSumCRCErrors:=0;	
+	o_str_SlvCommState:='';
+	o_b_SlvError:=FALSE;
+	o_b_SlvInvalidVPRS:=FALSE;
+	o_b_SlvNoCommToSlave:=FALSE;
+	o_b_SlvLinkError:=FALSE;
+	o_b_SlvMissingLink:=FALSE;
+	o_b_SlvUnexpectedLink:=FALSE;
+	o_b_SlvPortA:=FALSE;
+	o_b_SlvPortB:=FALSE;
+	o_b_SlvPortC:=FALSE;
+	o_b_SlvPortD:=FALSE;
+
+	l_fb_TonInvalidSlvIdx(IN:=FALSE, PT:=, Q=> , ET=> );
+	
+END_IF
+
+]]></ST>
+    </Implementation>
+    <LineIds Name="FxTcEtcMultiMasterSlaveDiag_V2">
+      <LineId Id="2238" Count="98" />
+      <LineId Id="792" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

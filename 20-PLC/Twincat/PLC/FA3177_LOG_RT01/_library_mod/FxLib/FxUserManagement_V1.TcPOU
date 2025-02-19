@@ -1,0 +1,83 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxUserManagement_V1" Id="{dd728462-203b-4329-85d8-e075da7e5bc0}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Benutzergruppenverwaltung für FlexOP
+==========================================================
+
+:V1_TB_230515: 
+	+ Übernahme aus FxSystemManagement
+	* Timerreset bei Deaktivierung der automatischen Benutzergruppenumschaltung
+	* Ausgabe Restlaufzeit [min] bis zur automatischen Benutzergruppenumschaltung
+	* Anpassung Benennung der Hilfsvariablen auf aktuelle Benutzergruppen und aktuellen Nummernkreis
+	* Defaultzeit für automatischen Reset der Bentutzergruppe auf 30 Minuten 
+
+*(c) 2023 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxUserManagement_V1
+
+VAR_IN_OUT
+	   io_i_FlexOpUserGroup      :INT;				// Aktuelle Benutzergruppe
+END_VAR
+
+VAR_INPUT PERSISTENT
+	{attribute 'OPC.UA.DA' := '1'}
+	   ip_b_SwitchUserActive     :BOOL:=TRUE;		// Automatische Benutzergruppenumschaltung aktiv? 
+	{attribute 'OPC.UA.DA' := '1'}
+	   ip_di_DelResetUserMode    :DINT:=DINT#30; 	// Verzögerungszeit bis zum automatischen Zurücksetzen der Benutzergruppe [min]
+	{attribute 'OPC.UA.DA' := '1'}
+	   ip_i_UserGroupAutoReset   :INT:=10; 		//Benutzergruppe, in die zurückgeschaltet wird
+END_VAR
+
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_TimeToAutoReset      :DINT;				// Restlaufzeit bis zur automatischen Benutzergruppenumschaltung [min]
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_UserLevelNone         :BOOL;				// Hilfsvariable zum Signalisieren keiner angewählten Benutzergruppe (für Sichtbarkeit/Änderbarkeit etc.)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_UserLevelOperator     :BOOL;			// Hilfsvariable zum Signalisieren der angewählten Benutzergruppe Bediener (für Sichtbarkeit/Änderbarkeit etc.)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_UserLevelExpert       :BOOL;				// Hilfsvariable zum Signalisieren der angewählten Benutzergruppe Einrichter (für Sichtbarkeit/Änderbarkeit etc.)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_UserLevelMaintenance  :BOOL;		// Hilfsvariable zum Signalisieren der angewählten Benutzergruppe Wartungspersonal (für Sichtbarkeit/Änderbarkeit etc.)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_UserLevelService      :BOOL;			// Hilfsvariable zum Signalisieren der angewählten Benutzergruppe Instandhatungspersonal (für Sichtbarkeit/Änderbarkeit etc.)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_UserLevelProgrammer   :BOOL;			// Hilfsvariable zum Signalisieren der angewählten Benutzergruppe Anwendungsprogrammierer (für Sichtbarkeit/Änderbarkeit etc.)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_UserLevelManufacturer :BOOL;		// Hilfsvariable zum Signalisieren der angewählten Benutzergruppe Hersteller (für Sichtbarkeit/Änderbarkeit etc.)
+END_VAR
+
+VAR
+	   l_fb_TonDelAutoReset      :TON;				// Funktion für Restlaufzeit zur automatischen Benutzergruppenumschaltung
+	   l_t_TimeToAutoReset       :TIME;			// Hilfsvariable für die Berechnung der Restlaufzeit zur automatischen Benutzergruppenumschaltung
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//Automatische Benutzergruppenumschaltung
+IF ip_b_SwitchUserActive THEN
+	
+	l_fb_TonDelAutoReset(IN:= (io_i_FlexOpUserGroup > ip_i_UserGroupAutoReset), PT:= DINT_TO_TIME(ip_di_DelResetUserMode * DINT#60000), ET=> l_t_TimeToAutoReset);
+	o_di_TimeToAutoReset := ip_di_DelResetUserMode - TIME_TO_DINT(l_t_TimeToAutoReset / DINT#60000);
+	
+	IF l_fb_TonDelAutoReset.Q THEN
+		io_i_FlexOpUserGroup := ip_i_UserGroupAutoReset;
+	END_IF
+ELSE
+	l_fb_TonDelAutoReset(IN:=FALSE);
+	o_di_TimeToAutoReset := ip_di_DelResetUserMode;
+END_IF
+
+//Ausgabe der aktuell angewählten Benutzergruppe 
+o_b_UserLevelNone			:= io_i_FlexOpUserGroup	< 10;
+o_b_UserLevelOperator		:= io_i_FlexOpUserGroup	>= 10;
+o_b_UserLevelExpert		:= io_i_FlexOpUserGroup	>= 20;
+o_b_UserLevelMaintenance	:= io_i_FlexOpUserGroup	>= 30;
+o_b_UserLevelService		:= io_i_FlexOpUserGroup	>= 40;
+o_b_UserLevelProgrammer	:= io_i_FlexOpUserGroup	>= 50;
+o_b_UserLevelManufacturer	:= io_i_FlexOpUserGroup	>= 90;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

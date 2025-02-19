@@ -1,0 +1,137 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="F_ExtractBMK" Id="{be578b37-04f7-4936-a64b-cefda6a59484}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+// Diese Function extrahiert eine BMK aus einem Kommentar-String
+// Kommentaraufbau: #BMK=<BMK-Bezeichner>  #DESC=....
+==========================================================
+
+:V1.0 AW 250110:
+	- Function neu entwickelt, extrahiert eine BMK aus einem Kommentar
+	- Kommentar folgt dem Aufbau #BMK=<BMK-Bezeichner>  #DESC=....
+	- Es wird alle zwischen #BMK= und #DESC= ausgelesen
+	- Der BMK-Bezeichner wird extrahiert und folgende Leerzeichen abgeschnitten
+	
+*(c) 2017 FPT Systems GmbH*
+*)
+
+FUNCTION F_ExtractBMK : STRING
+VAR_INPUT
+	i_str_BMKComment	: STRING;	// Kommentar-String, welcher die BMK enthält
+END_VAR
+VAR
+	l_i_IdentPos		: INT;		// Startposition des BMK Identifiers
+	l_i_StartPos		: INT;		// Startposition der BMK Extraktion
+	l_i_DescPos			: INT;		// Startposition des Description Identifiers
+	l_str_BMKString		: STRING;	// extrahierter BMK String
+	l_str_BMKReplaced	: STRING;	// BMK String, Tabulatoren durch Whitespaces ersetzt
+	l_str_BMKTrimmed	: STRING;	// BMK String, Leerzeichen getrimmt
+END_VAR
+VAR_OUTPUT
+	o_b_ReadErr	: BOOL;	// Baustein konnte BMK nicht extrahieren
+END_VAR
+
+VAR CONSTANT
+	lc_i_IdentifierLength		: INT								:= 5;			// Länge des Identifier Strings
+	lc_str_Identifier			: STRING(lc_i_IdentifierLength)		:= '#BMK=';		// Identifier für BMK in Comment-String
+	lc_i_DescIdentifierLength	: INT								:= 6;			// Länge des Description Identifier Strings
+	lc_str_DescIdentifier		: STRING(lc_i_DescIdentifierLength)	:= '#DESC=';	// Identifier für Description-String
+	lc_str_Tab					: STRING(1)							:= '$T';		// Zeichen Tabulator
+	lc_str_Whitespace			: STRING(1)							:= ' ';			// Zeichen Whitespace
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Suche nach BMK Identifier
+l_i_IdentPos := FIND(	STR1	:= i_str_BMKComment,
+						STR2	:= lc_str_Identifier);
+
+// String konnte nicht gefunden werden, Fehler setzen, Funktion verlassen und Infostring zurückgeben
+IF l_i_IdentPos = 0
+THEN
+	o_b_ReadErr		:= TRUE;
+	F_ExtractBMK 	:= CONCAT('BMK-Identifier not found: ', lc_str_Identifier);
+	RETURN;
+END_IF
+
+// Suche nach Description Identifier
+l_i_DescPos := FIND(	STR1	:= i_str_BMKComment,
+						STR2	:= lc_str_DescIdentifier);
+
+// String konnte nicht gefunden werden, Fehler setzen, Funktion verlassen und Infostring zurückgeben
+IF l_i_DescPos = 0
+THEN
+	o_b_ReadErr		:= TRUE;
+	F_ExtractBMK	:= CONCAT('DESC-Identifier not found: ', lc_str_DescIdentifier);
+	RETURN;
+END_IF
+
+// Startposition der BKM Extraktion festlegen
+l_i_StartPos := l_i_IdentPos + lc_i_IdentifierLength;
+
+// BMK String extrahieren
+l_str_BMKString	:= MID(	STR	:= i_str_BMKComment,
+						LEN	:= (l_i_DescPos - l_i_StartPos),
+						POS	:= l_i_StartPos);
+
+// Evtl vorhandene Tabulatoren durch Whitespaces ersetzen
+Tc2_Utilities.FindAndReplaceChar(
+	pSrcString	:= ADR(l_str_BMKString),
+	sDeleteChar	:= lc_str_Tab,
+	sInsertChar	:= lc_str_Whitespace,
+	pDstString	:= ADR(l_str_BMKReplaced),
+	nDstSize	:= SIZEOF(l_str_BMKReplaced));
+	
+// BMK String trimmen
+l_str_BMKTrimmed := F_RTrim(in := l_str_BMKReplaced);
+// Wenn kein String extrahiert wurde, Fehler setzen, Infostring zurückgeben
+IF l_str_BMKTrimmed = ''
+THEN
+	o_b_ReadErr		:= TRUE;
+	F_ExtractBMK	:= 'BMK string empty';
+ELSE
+	F_ExtractBMK := l_str_BMKTrimmed;
+END_IF
+]]></ST>
+    </Implementation>
+    <LineIds Name="F_ExtractBMK">
+      <LineId Id="29" Count="0" />
+      <LineId Id="7" Count="0" />
+      <LineId Id="60" Count="0" />
+      <LineId Id="36" Count="0" />
+      <LineId Id="31" Count="0" />
+      <LineId Id="30" Count="0" />
+      <LineId Id="32" Count="0" />
+      <LineId Id="153" Count="0" />
+      <LineId Id="34" Count="1" />
+      <LineId Id="33" Count="0" />
+      <LineId Id="48" Count="1" />
+      <LineId Id="47" Count="0" />
+      <LineId Id="61" Count="0" />
+      <LineId Id="51" Count="3" />
+      <LineId Id="154" Count="0" />
+      <LineId Id="55" Count="1" />
+      <LineId Id="50" Count="0" />
+      <LineId Id="42" Count="0" />
+      <LineId Id="41" Count="0" />
+      <LineId Id="43" Count="0" />
+      <LineId Id="58" Count="0" />
+      <LineId Id="38" Count="0" />
+      <LineId Id="37" Count="0" />
+      <LineId Id="62" Count="1" />
+      <LineId Id="67" Count="0" />
+      <LineId Id="70" Count="0" />
+      <LineId Id="192" Count="3" />
+      <LineId Id="198" Count="1" />
+      <LineId Id="196" Count="0" />
+      <LineId Id="65" Count="0" />
+      <LineId Id="108" Count="0" />
+      <LineId Id="110" Count="2" />
+      <LineId Id="155" Count="0" />
+      <LineId Id="113" Count="0" />
+      <LineId Id="115" Count="1" />
+      <LineId Id="109" Count="0" />
+      <LineId Id="66" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

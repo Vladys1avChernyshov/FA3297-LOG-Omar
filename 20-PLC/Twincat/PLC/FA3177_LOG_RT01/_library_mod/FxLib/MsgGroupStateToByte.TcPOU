@@ -1,0 +1,72 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="MsgGroupStateToByte" Id="{725c9056-bbf5-49e9-ba99-6f1055596d01}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK MsgGroupStateToByte
+VAR_INPUT
+	   i_stc_MsgGroupState             :stc_BlumMsgGroupState;
+END_VAR
+VAR_OUTPUT
+	   o_a_by_MsgArr                   :ARRAY [1..17] OF BYTE;
+END_VAR
+VAR
+	   l_fb_FxWordToMultiByte_V2_1     :FxWordToMultiByte_V2;
+	   l_fb_FxWordToMultiByte_V2_2     :FxWordToMultiByte_V2;
+	   l_fb_FxDwordToMultiByte_V2_1    :FxDWordToMultiByte_V2;
+	   l_fb_FxDwordToMultiByte_V2_2    :FxDWordToMultiByte_V2;
+	   l_fb_FxDwordToMultiByte_V2_3    :FxDWordToMultiByte_V2;
+	   l_w_BgNo                        :WORD;
+	   l_w_CodeNo                      :WORD;
+	   l_dw_ErrCode                    :DWORD;
+	   l_dw_WrnCode                    :DWORD;
+	   l_dw_InfCode                    :DWORD;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(*Funktionsbaustein um die MsgGroupState in ein Byte Array zu schreiben, welches übertragen werden kann*)
+
+(*Modulnummer*)
+o_a_by_MsgArr[1] := i_stc_MsgGroupState.by_ModulNo;
+
+(*Meldungsnummer*)
+l_w_BgNo:=INT_TO_WORD(i_stc_MsgGroupState.i_BgNo);
+l_fb_FxWordToMultiByte_V2_1(i_w_Word:=l_w_BgNo);
+o_a_by_MsgArr[2]:=l_fb_FxWordToMultiByte_V2_1.o_by_Byte0;
+o_a_by_MsgArr[3]:=l_fb_FxWordToMultiByte_V2_1.o_by_Byte1;
+
+(*Nummer des Meldungscodes*)
+l_w_CodeNo:=INT_TO_WORD(i_stc_MsgGroupState.i_CodeNo);
+l_fb_FxWordToMultiByte_V2_2(i_w_Word:=l_w_CodeNo);
+o_a_by_MsgArr[4]:=l_fb_FxWordToMultiByte_V2_2.o_by_Byte0;
+o_a_by_MsgArr[5]:=l_fb_FxWordToMultiByte_V2_2.o_by_Byte1;
+
+(*Fehlermeldungscode*)
+l_dw_ErrCode:=DINT_TO_DWORD(i_stc_MsgGroupState.di_ErrCode);
+l_fb_FxDwordToMultiByte_V2_1(i_dw_Dword:=l_dw_ErrCode);
+o_a_by_MsgArr[6]:=l_fb_FxDwordToMultiByte_V2_1.o_by_Byte0;
+o_a_by_MsgArr[7]:=l_fb_FxDwordToMultiByte_V2_1.o_by_Byte1;
+o_a_by_MsgArr[8]:=l_fb_FxDwordToMultiByte_V2_1.o_by_Byte2;
+o_a_by_MsgArr[9]:=l_fb_FxDwordToMultiByte_V2_1.o_by_Byte3;
+
+(*Warnmeldungscode*)
+l_dw_WrnCode:=DINT_TO_DWORD(i_stc_MsgGroupState.di_WrnCode);
+l_fb_FxDwordToMultiByte_V2_2(i_dw_Dword:=l_dw_WrnCode);
+o_a_by_MsgArr[10]:=l_fb_FxDwordToMultiByte_V2_2.o_by_Byte0;
+o_a_by_MsgArr[11]:=l_fb_FxDwordToMultiByte_V2_2.o_by_Byte1;
+o_a_by_MsgArr[12]:=l_fb_FxDwordToMultiByte_V2_2.o_by_Byte2;
+o_a_by_MsgArr[13]:=l_fb_FxDwordToMultiByte_V2_2.o_by_Byte3;
+
+(*Infomeldungscode*)
+l_dw_InfCode:=DINT_TO_DWORD(i_stc_MsgGroupState.di_InfCode);
+l_fb_FxDwordToMultiByte_V2_3(i_dw_Dword:=l_dw_InfCode);
+o_a_by_MsgArr[14]:=l_fb_FxDwordToMultiByte_V2_3.o_by_Byte0;
+o_a_by_MsgArr[15]:=l_fb_FxDwordToMultiByte_V2_3.o_by_Byte1;
+o_a_by_MsgArr[16]:=l_fb_FxDwordToMultiByte_V2_3.o_by_Byte2;
+o_a_by_MsgArr[17]:=l_fb_FxDwordToMultiByte_V2_3.o_by_Byte3;
+]]></ST>
+    </Implementation>
+    <LineIds Name="MsgGroupStateToByte">
+      <LineId Id="3" Count="39" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

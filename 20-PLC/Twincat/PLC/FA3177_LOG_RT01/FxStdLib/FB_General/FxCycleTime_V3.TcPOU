@@ -1,0 +1,81 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCycleTime_V3" Id="{a6ad4168-f373-4cd4-8618-1f87e8a6b307}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+==========================================================
+Baustein zum einfachen Berechnen einer Zykluszeit.
+==========================================================
+
+:V3.1_HG_180829:
+	- Überwachung auf ungültige Werte von TimeInfo
+
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCycleTime_V3
+VAR_INPUT
+	   i_stc_TimeInfo              :stc_FxPlcTimeInfo;
+	   i_b_ModeStartStop           :BOOL;
+	   i_b_Trigger                 :BOOL;
+	   i_b_Reset                   :BOOL;
+	   i_b_Start                   :BOOL;
+	   i_b_Stop                    :BOOL;
+END_VAR
+VAR_OUTPUT
+	   o_di_Cycle                  :DINT;
+	   o_di_Dur                    :DINT;
+END_VAR
+VAR
+	   l_b_Started                 :BOOL;
+	   l_di_Start                  :DINT;
+	   l_di_Elapsed                :DINT;
+	   l_fb_RTrigInputTrigger      :R_TRIG;
+	   l_fb_RTrigInputStart        :R_TRIG;
+	   l_fb_RTrigInputStop         :R_TRIG;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Zeit wieder auf 0 zurücksetzen *)
+IF i_b_Reset THEN
+	l_b_Started := FALSE;
+	l_di_Start := i_stc_TimeInfo.di_TickCount;
+	o_di_Dur := DINT#0;
+	o_di_Cycle := DINT#0;
+END_IF;
+
+(* Aktuelle Zeit darstellen *)
+IF l_b_Started AND (i_stc_TimeInfo.i_TicksPerSec>0) THEN
+	l_di_Elapsed := i_stc_TimeInfo.di_TickCount - l_di_Start;
+	o_di_Dur := l_di_Elapsed * (DINT#1000) / INT_TO_DINT(i_stc_TimeInfo.i_TicksPerSec);
+END_IF;
+
+(* Prüfen auf Zyklusstart *)
+IF i_b_ModeStartStop THEN
+	l_fb_RTrigInputStart(CLK:=i_b_Start);
+	l_fb_RTrigInputStop(CLK:=i_b_Stop);
+	IF l_fb_RTrigInputStart.Q THEN
+		l_b_Started := TRUE;
+		l_di_Start := i_stc_TimeInfo.di_TickCount;
+	END_IF;
+	IF l_fb_RTrigInputStop.Q THEN
+		l_b_Started := FALSE;
+	END_IF;
+ELSE
+	l_fb_RTrigInputTrigger(CLK:=i_b_Trigger);
+	IF l_fb_RTrigInputTrigger.Q THEN
+		IF l_b_Started THEN
+			o_di_Cycle := o_di_Dur;
+		END_IF;
+		l_b_Started := TRUE;
+		l_di_Start := i_stc_TimeInfo.di_TickCount;
+	END_IF;
+END_IF;
+
+]]></ST>
+    </Implementation>
+    <LineIds Name="FxCycleTime_V3">
+      <LineId Id="3" Count="35" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

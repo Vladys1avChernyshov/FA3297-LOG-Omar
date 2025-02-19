@@ -1,0 +1,89 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompMsgWrn_V2_1" Id="{8ea3cffe-a75f-44f6-bf91-9d81849fda25}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+==========================================================
+Erzeugen einer FlexOP-Warnmeldung (gelb)
+==========================================================
+
+:V2.1_HG_190223:
+	- Überwachung, ob die Meldung initialisiert wurde - ansonsten blinken lassen
+
+:V2_HG_190219:
+	- Anpassung auf neue Basisklassen- g_version:V1_HG_170902: 
+	- Erweiterung für automatische Signalsierung des Wartezustands (zur automatischen Weiterleitung an eine Meldeleuchte)
+	- ACHTUNG: Durch die Erweiterung des States muss sichergestellt werden, dass die Vorgängerversion nicht mehr verwendet wird, da es sonst zu Zugriffsproblemen 
+		in FxComponent_V2 kommen kann!
+	
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompMsgWrn_V2_1 EXTENDS FxCompMsg_V2
+VAR_INPUT
+	   i_stc_Mode        :e_FxCompMsgMode:=e_FxCompMsgMode.e_Static;
+	   i_t_DurPulse      :TIME:=T#5S; 
+	   i_stc_SignalMode  :e_FxCompMsgSignalMode:=e_FxCompMsgSignalMode.e_None;
+END_VAR
+VAR_OUTPUT
+	   o_stc_SignalState :e_FxCompMsgSignalMode;
+END_VAR
+VAR
+	   l_fb_TpActive     :TP;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+l_stc_Type:=e_FxCompMsgType.e_Wrn; //Message-Typ "Warnung"
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+l_fb_TpActive(In:=l_b_Active, PT:=i_t_DurPulse);
+IF i_stc_Mode=e_FxCompMsgMode.e_Pulse THEN
+	o_b_Active:=l_fb_TpActive.Q; //Meldung nur für einen begrenzten Zeitraum anzeigen
+ELSE
+	o_b_Active:=l_b_Active;
+END_IF
+
+//Signalisierung Wartezustand (für Ampelansteuerung)
+IF l_b_Active THEN
+	o_stc_SignalState:=i_stc_SignalMode;
+ELSE
+	o_stc_SignalState:=e_FxCompMsgSignalMode.e_None;
+END_IF
+
+IF NOT l_b_InitDone THEN
+	o_b_Active:=l_b_QNoInit; //Meldung nicht initialisiert - blinken lassen
+END_IF]]></ST>
+    </Implementation>
+    <Property Name="P_HasWrn" Id="{2183fcf8-6c39-428f-b56e-aa65492b409f}">
+      <Declaration><![CDATA[PROPERTY P_HasWrn : BOOL]]></Declaration>
+      <Get Name="Get" Id="{910e86d0-58cf-4dac-9d11-a9177c48cc1d}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_HasWrn:=o_b_Active; //weiterleiten an Basisklassen-Schnittstelle]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_SignalState" Id="{a2e5add5-dfd5-450e-b5de-9cbb08c5ed83}">
+      <Declaration><![CDATA[PROPERTY P_SignalState : e_FxCompMsgSignalMode]]></Declaration>
+      <Get Name="Get" Id="{ff3f41fc-6a55-4fb5-bd53-3a3a99a48ea9}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_SignalState:=o_stc_SignalState; //weiterleiten an Basisklassen-Schnittstelle]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxCompMsgWrn_V2_1">
+      <LineId Id="3" Count="19" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_1.P_HasWrn.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_1.P_SignalState.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

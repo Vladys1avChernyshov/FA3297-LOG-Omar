@@ -1,0 +1,105 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonStringToDint" Id="{f4c06056-e494-4f84-bdc7-db08f7c3ec9c}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonStringToDint: DINT
+(*
+short description	:	JSON string to DINT
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+	Der Baustein wandelt einen String mit definierter Länge in eine DINT Zahl um. Evtl. führender und nachfolgender Whitespace wird ignoriert.
+	Wenn ein Fehler bei der Umwandlung erkannt wurde, dann wird io_b_error gesetzt.
+	Der Rückgabewert entspricht im Normal- und Fehlerfall der Beckhoff STRING_TO_DINT funktion.
+	
+*)
+VAR_INPUT
+	
+	i_ptstr_inputString		:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* Pointer auf Eingangsstring *)
+	i_ui_lenghtOfString		:UINT;	(* länge des Eingangsstrings *)
+
+END_VAR
+
+VAR_IN_OUT
+
+	io_b_error		:BOOL;	(* Fehler bei Umwandlung der des Strings *)
+
+END_VAR
+
+VAR
+
+	l_ui_charIdx		:UINT;			(* Index auf das aktuelle Zeichen des Strings *)
+	l_i_sign				:INT := 1;		(* Vorzeichen *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Führenden Whitespace ignorieren *)
+(* '     +123456789   '		*)
+(*  ||||| 						*)
+WHILE l_ui_charIdx < i_ui_lenghtOfString DO
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#20(* SP *): 
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+	ELSE
+		EXIT;	
+	END_CASE
+END_WHILE
+
+(* Vorzeichen, wenn vorhanden, einlesen *)
+(* '     +123456789   '		*)
+(*       |						*)
+IF l_ui_charIdx < i_ui_lenghtOfString THEN
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+	
+		BYTE#16#2B(* + *):
+			l_ui_charIdx	:= l_ui_charIdx + UINT#1;
+			
+		BYTE#16#2D(* - *): 
+			l_i_sign			:= -1;
+			l_ui_charIdx 	:= l_ui_charIdx + UINT#1;
+			
+	END_CASE
+END_IF
+
+(* Ganzzahl einlesen *)
+(* '     +123456789   '		*)
+(*        |||||||||			*)
+WHILE l_ui_charIdx < i_ui_lenghtOfString DO
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#30..BYTE#16#39(* 0123456789 *):
+			f_jsonStringToDint := (f_jsonStringToDint * DINT#10) + (i_ptstr_inputString^[l_ui_charIdx] - BYTE#16#30);
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+	ELSE
+		EXIT;
+	END_CASE
+END_WHILE
+f_jsonStringToDint := f_jsonStringToDint * l_i_sign;
+
+(* Nachfolgenden Whitespace ignorieren *)
+(* '     +123456789   '		*)
+(*                 |||	 	*)
+WHILE l_ui_charIdx < i_ui_lenghtOfString DO
+	CASE i_ptstr_inputString^[l_ui_charIdx] OF
+		BYTE#16#20(* SP *): 
+			l_ui_charIdx := l_ui_charIdx + UINT#1;
+	ELSE
+		EXIT;	
+	END_CASE
+END_WHILE
+
+(* Fehler ausgeben, wenn wir nicht sauber durch den String gelaufen sind und irgendwo hängen geblieben sind *)
+io_b_error := l_ui_charIdx < i_ui_lenghtOfString;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

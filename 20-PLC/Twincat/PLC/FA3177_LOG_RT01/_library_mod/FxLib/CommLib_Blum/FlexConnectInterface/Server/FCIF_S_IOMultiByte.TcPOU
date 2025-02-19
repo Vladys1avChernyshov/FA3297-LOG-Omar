@@ -1,0 +1,84 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_S_IOMultiByte" Id="{c58fcb28-b1b4-4463-93ca-34e11e694dfd}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Interface zur Weiterleitung eines EA-Bytes mit SRI/Selogica
+==========================================================
+Dieser Baustein dient zur Weiterleitung von E/As an SRI/Selogica. Eine Kommunikationsbaustein zu SRI ist nicht vorgesehen,
+da diese Bausteine zwingend an den Anfang vor den FCIF Bausteinen aufgerufen werden müssen. Die ertsne 10 Byten dienen der
+Kommunikation in welchen z.B. die Startadresse für den Adressbereich für den flexiblen Aufbau drin steht. Anschließend
+können x Instanzen dieses Bausteins verwednet werden, wodurch sich der E/A Bereich der FCIF nach hinten verschiebt.
+
+:V1.1.0_DH_200423 (Library-Grundentwicklung):
+	- Workvisual Startadresse (für FIP) als VAR_INPUT statt globaler Variable 
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.0_SW_180822:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+
+FUNCTION_BLOCK FCIF_S_IOMultiByte  EXTENDS FCIF_S_FIP
+VAR_INPUT PERSISTENT
+	   ip_i_FipMappingOffsetInputs   :INT := 512;		 //Gibt die Startadresse aus Workvisual als Offset an um die Werte an den Bausteinen direkt auslesen zu können (einfacheres Mapping)
+	   ip_i_FipMappingOffsetOutputs  :INT := 1572;	 //Gibt die Startadresse aus Workvisual als Offset an um die Werte an den Bausteinen direkt auslesen zu können (einfacheres Mapping)
+END_VAR
+VAR_INPUT
+	//SRI X-Byte Component
+	   i_i_LenPeriIn                 :INT;		//Länge der angeschlossenen EA-Bereiche
+	   i_i_LenPeriOut                :INT;		//Länge der angeschlossenen EA-Bereiche
+	   i_a_by_PeriByteIn             :ARRAY [1..gvParam.gc_i_FcInterfaceIosizeFipByteMax] OF BYTE;		//EA-Bereich
+END_VAR
+VAR_OUTPUT
+	   o_a_by_PeriByteOut            :ARRAY [1..gvParam.gc_i_FcInterfaceIosizeFipByteMax] OF BYTE;	//EA-Bereich
+END_VAR
+
+VAR
+	   l_i_LenOut                    :INT;
+	   l_i_LenIn                     :INT;
+	   l_i_I                         :INT;
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[SUPER^.M_Execute(); //Aufruf Basisklasse
+]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{0a443ac0-81dc-4eca-a557-5e8199068e93}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* ClientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+
+// Server-Eingänge auf Peripherie-Ausgänge 
+o_i_AdressInByte := io_i_FipIoOffsetC2S + ip_i_FipMappingOffsetInputs;
+
+l_i_LenIn:= 0;
+FOR l_i_I:=1 TO i_i_LenPeriOut DO
+	o_a_by_PeriByteOut[l_i_I] := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S];
+	io_i_FipIoOffsetC2S:=io_i_FipIoOffsetC2S+1;
+	l_i_LenIn:=l_i_LenIn+1;
+END_FOR
+
+(*-------------------------------------------------------*)
+(* ServerOut -> ClientIn *)						
+(*-------------------------------------------------------*)
+
+// Peripherie-Eingänge auf Server-Ausgänge
+o_i_AdressOutByte := io_i_FipIoOffsetS2C + ip_i_FipMappingOffsetOutputs;
+
+l_i_LenOut:= 0;
+FOR l_i_I:=1 TO i_i_LenPeriIn DO
+	i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C] := i_a_by_PeriByteIn[l_i_I];
+	io_i_FipIoOffsetS2C:=io_i_FipIoOffsetS2C+1;
+	l_i_LenOut:=l_i_LenOut+1;
+END_FOR
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

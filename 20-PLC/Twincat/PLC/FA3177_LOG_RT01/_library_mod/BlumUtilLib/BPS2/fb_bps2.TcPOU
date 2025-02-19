@@ -1,0 +1,1216 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_bps2" Id="{deef10bd-2283-44d1-b679-e9827e10077b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_bps2
+(*
+short description	:	BPS2 (BypassProcessingService JSON) 
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, JSON, IPSocketCommunication
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein sendet und empfängt JSON nachrichten nach dem BPS JSON Protokoll. Das Senden und empfangen kann hierbei parallel passieren.
+	
+Anwendung:
+----------
+	Baustein nach bedürfnissen Parametrieren. Über das Client interface können die Funktionen des Bausteins gesteuert werden. Zuerst muss die TCP Verbindung zum
+	BPS Server ausgebaut werden (b_connect). Sobald die Verbindung aufgebaut ist können über die receive und send Schnittstellen JSON Daten gesendet und empfangen werden.
+	Der BPS Header wird hierbei automatisch eingefügt / entfernt - der Anwender muss dann nur noch die Payload (CONTENT) definieren. Die Payload kann entweder über
+	eine Datentyp Reflexions Tabelle De-/Serialisiert werden oder die Payload kann extern De-/Serialisiert werden (Bei Sonderanwendungen). Wenn beim Senden oder empfangen ein
+	Fehler auftritt wird die TCP Verbindung NICHT von selber geschlossen. Der Anwender muss je nach Anwendungsfall die Verbindung Trennen und wieder neu starten.
+	Wenn vom BPS Server mehrere JSONs gesendet werden bzw. dieser Baustein nicht oft genug aufgerufen wird kann es passieren, dass mehrere JSONs im Empfangspuffer stehen. In dem fall
+	muss für jedes JSON im Puffer b_receiveData separat ausgeführt werden bis der Puffer leer ist.
+	
+*)
+VAR_INPUT
+	
+	i_IPv4AddressBpsServer							:T_IPv4Addr;		(* IPv4 Adresse des BPS Servers *)
+	i_ui_tcpPortBpsServer							:UINT(1..65535) 	:= BPS2_Configuration.c_ui_bps2DefaulTcpPortBpsServer;	(* TCP Port des BPS Servers *)
+	i_netIdTcpIpServer								:T_AmsNetId 		:= BPS2_Configuration.c_bps2DefaultNetIdTcpIpServer;		(* NetId des Beckhoff TCP/IP Servers *)
+	i_t_adsTimeout										:TIME 				:= BPS2_Configuration.c_t_bps2DefaultAdsTimeout;			(* Ads Timeout (Achtung: Wenn < 45s, dann kommt wahrscheinlich nicht die richtige Windows Socket Fehlermeldung sondern ein ADS 1861 Timeout Fehler) *)
+	i_performanceMode									:enBps2PerformanceMode := BPS2_Configuration.c_bps2DefaultPerformanceMode;	(* Performance Modus *)
+
+	i_clientInterface									:tBps2ClientInterface;		(* Client Schnittstelle *)
+		
+END_VAR
+
+VAR_IN_OUT
+	
+	io_fb_jsonReader									:fb_jsonReader;	(* JSON Lesebaustein *)
+	io_fb_jsonWriter									:fb_jsonWriter;	(* JSON Schreibbaustein *)
+
+END_VAR
+
+VAR
+	
+	(* TCP Übertraungungs Bausteine *)
+	l_fb_IPscTcpClientSocket			:fb_IPscTcpClientSocket;
+	l_fb_IPscTcpSocketReceive			:fb_IPscTcpSocketReceive;
+	l_fb_IPscTcpSocketSend				:fb_IPscTcpSocketSend;
+	
+	l_uxi_myOnlineChangeCount	:UDINT := 65535;
+	l_str_myProjectName			:STRING(BPS2.c_usi_bps2HeaderNbOfChars_identifier);	(* Projekt Name des TwinCAT PLC Projektes (z.B.: IR01G-PLC01-RT1) - Wird während des Online Changes oder fisc generiert *)
+	
+	l_b_stopSendSequence				:BOOL;	(* Sende Schrittkette anhalten *)
+	l_b_stopReceiveSequence			:BOOL;	(* Empfangs Schrittkette anhalten *)
+
+	l_ui_sizeOfDataToSend			:UINT;	(* Größe der Daten, die gesendet werden sollen *)
+	
+	l_b_checkRemainingDataInReceiveBuffer	:BOOL;	(* Es ist der erste Zyklus während des Empfangens und es sind noch Daten vom vorherigen Aufruf vorhanden *)	
+	l_udi_nbOfReceivedBytes						:UDINT;	(* Anzahl der empfangenen Bytes *)
+	l_ui_startIdxJson								:UINT;	(* Start Index des JSON im Empfangspuffer *)
+	l_ui_endIdxJson								:UINT;	(* Ende Index des JSON im Empfangspuffer *)
+	
+	l_fB_tonStopSendAndReceiveTimeout		:TON; (* Timeout zu stoppen der Sende und Empfangs Schrittketten *)
+	l_fb_tonReceivePollingInterval			:TON; (* Polling intervall für socket receive Baustein *)
+	l_fb_tonReceivePartialMessageTimeout	:TON; (* Wenn nur ein Teil einer Nachricht empfangen wurde, wie lange wird auf den Rest der Nachricht gewartet *)
+	
+	(* Schrittzähler *)
+	l_stepCounterMainSequence :(
+		sc_waitForConnect							:= 0,
+		sc_connect									,
+		sc_runSendAndReceive						,
+		sc_communicationRunning					,
+		sc_stopSendAndReceive					,
+		sc_waitUntilSendAndReceiveStopped	,
+		sc_haltSendAndReceive					,
+		sc_disconnect								,
+		sc_error_socketConnect					:= 100,
+		sc_error_socketDisconnect				,
+		sc_error	
+	) := 0;
+
+	l_stepCounterReceiveSequence	:(
+		scR_idle												:= 0,
+		scR_prepareNewMessage							,
+		scR_checkForRecive								,
+		scR_receive											,
+		scR_waitUntilReceived							,
+		scR_terminateReceive								,
+		scR_checkReceivedBytes							,
+		scR_analyzeReceivedMessage						,
+		scR_interpretHeaderReceivedMessage			,
+		scR_checkBpsResult								,
+		scR_checkReceivedHeader							,
+		scR_checkInterpretPayload						,
+		scR_waitForExternalDeserialization			,
+		scR_checkIfMoreThanOneJsonHasBeenReceived	,
+		scR_messageReceivedSuccessfully				,
+		scR_waitUntilNotReceive							,
+		scR_waitPollingInterval							,
+		scR_partialMessageReceived						,
+		scR_receivedDataContainsNoJson				,
+		scR_error_socketReceive							:= 100,
+		scR_error
+	) := 0;	
+	
+	l_stepCounterSendSequence	:(
+		scS_idle									:= 0,
+		scS_checkForSend						,
+		scS_prepareHeader						,
+		scS_serializeHeaderToJson			,
+		scS_checkSerializePayload			,
+		scS_waitForExternalSerialization	,
+		scS_finalizeMessageInSendBuffer	,
+		scS_sendMessage						,
+		scS_waitUntilMessageIsSend			,
+		scS_terminateSendMessage			,
+		scS_messageSendSuccessfully		,
+		scS_error_socketSend					:= 100,
+		scS_error
+	) := 0;
+	
+	(* Schleifenzähler Schrittketten *)	
+	l_usi_iterCntMainSequence		:USINT;
+	l_usi_iterCntReceiveSequence	:USINT;
+	l_usi_iterCntSendSequence		:USINT;
+	
+	(* Loop bits *)
+	l_b_loopCycleMainSequence				:BOOL;
+	l_b_loopCycleReceiveSequence			:BOOL;
+	l_b_enforceLoopCycleReceiveSequence	:BOOL;
+	l_b_loopCycleSendSequence				:BOOL;
+	l_b_enforceLoopCycleSendSequence		:BOOL;
+	
+END_VAR
+
+VAR CONSTANT
+
+	(* Maximale Anzahl der Iterationen der Schrittkette *)
+	lc_usi_maxIterMainSequence			:USINT := 20;
+	lc_usi_maxIterReceiveSequence		:USINT := 20;
+	lc_usi_maxIterSendSequence			:USINT := 20;
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Online Change oder erster Zyklus *)
+IF l_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+
+	(* Projektname generieren (Für BPS ID) *)
+	l_str_myProjectName 	:= f_bps2GetProjectName();
+	
+	l_fb_IPscTcpClientSocket.i_netIdTcpIpServer	:= i_netIdTcpIpServer;
+	l_fb_IPscTcpSocketReceive.i_pt_socket			:= ADR(l_fb_IPscTcpClientSocket.o_socket);
+	l_fb_IPscTcpSocketReceive.i_netIdTcpIpServer	:= i_netIdTcpIpServer;
+	l_fb_IPscTcpSocketSend.i_pt_socket				:= ADR(l_fb_IPscTcpClientSocket.o_socket);
+	l_fb_IPscTcpSocketSend.i_netIdTcpIpServer		:= i_netIdTcpIpServer;
+	
+	l_uxi_myOnlineChangeCount	:= _AppInfo.OnlineChangeCnt;
+	
+	(* Datentyp Reflektionstabelle für BPS Header updaten *)
+	a_updateTypeReflectionTable();
+	
+	(* Wenn ein Fehler aufgetreten ist, dann wird der interne Online Change count auf 65k gesetzt. In dem Fall den Baustein verlassen. *)
+	IF l_uxi_myOnlineChangeCount = 65535 THEN
+		RETURN;
+	END_IF
+	
+END_IF
+
+(* Hauptschrittkette *)
+FOR l_usi_iterCntMainSequence := 1 TO lc_usi_maxIterMainSequence DO l_b_loopCycleMainSequence := FALSE;
+
+	CASE l_stepCounterMainSequence  OF
+	
+	(* --> Hauptablauf *)
+		
+		(* Warte auf Anforderung zum verbinden *)	
+		sc_waitForConnect:
+			
+			IF i_clientInterface.b_connect THEN
+				i_clientInterface.b_error 			:= FALSE;
+				i_clientInterface.bpsErrorId 		:= enBps2Error.bps2Error_noError;
+				i_clientInterface.udi_adsErrorId := UDINT#0;
+				
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			END_IF
+			
+		
+		(* Socket verbinden *)
+		sc_connect:
+			
+			l_fb_IPscTcpClientSocket(
+				i_b_connect						:= TRUE, 
+				i_remoteIPv4Address			:= i_IPv4AddressBpsServer, 
+				i_ui_remotePort				:= i_ui_tcpPortBpsServer, 
+				i_t_timeoutSocketConnect	:= i_t_adsTimeout, 
+				i_t_timeoutSocketClose		:= i_t_adsTimeout 
+			);
+			
+			IF l_fb_IPscTcpClientSocket.o_b_error THEN
+				i_clientInterface.bpsErrorId 		:= enBps2Error.bps2Error_socketConnectError;
+				i_clientInterface.udi_adsErrorId := l_fb_IPscTcpClientSocket.o_udi_adsErrorId;
+				l_stepCounterMainSequence 			:= sc_error_socketConnect;
+			ELSIF l_fb_IPscTcpClientSocket.o_b_connected THEN
+				i_clientInterface.b_isConnected 	:= TRUE;
+				l_stepCounterMainSequence 			:= l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence 			:= TRUE;
+			END_IF
+			
+			
+		(* Sende- und Empfangsschrittkette aktivieren *)
+		sc_runSendAndReceive:
+			
+			l_stepCounterSendSequence 		:= scS_checkForSend;
+			l_stepCounterReceiveSequence 	:= scR_checkForRecive;
+			
+			l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+			
+	
+		(* Kommunikation läuft - warten bis verbindung wieder geschlossen werden soll *)	
+		sc_communicationRunning:
+			
+			IF NOT i_clientInterface.b_connect THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			END_IF
+			
+		
+		(* Stoppe die Sende- und Empfangsschrittkette *)
+		sc_stopSendAndReceive:
+			
+			l_b_stopSendSequence 	:= TRUE;
+			l_b_stopReceiveSequence := TRUE;
+			
+			l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				
+		
+		(* Warte bis die Sende- und Empfangsschrittkette gestoppt haben *)
+		sc_waitUntilSendAndReceiveStopped:
+			(* Überwachungszeit *)	
+			l_fB_tonStopSendAndReceiveTimeout(IN := TRUE, PT := BPS2.c_t_bps2StopSendAndReceiveTimeout);
+			
+			IF l_stepCounterSendSequence = scS_idle AND l_stepCounterReceiveSequence = scR_idle THEN
+				(* Beide Schrittkette haben sich normal gestoppt *)
+				l_b_stopSendSequence 	:= FALSE;
+				l_b_stopReceiveSequence := FALSE;
+				l_fB_tonStopSendAndReceiveTimeout(IN := FALSE);
+				
+				l_stepCounterMainSequence := sc_disconnect;
+				l_b_loopCycleMainSequence := TRUE;
+				
+			ELSIF l_fB_tonStopSendAndReceiveTimeout.Q THEN
+				(* Die Schrittkette haben sich nicht innerhalb der Timeout zeit gestoppt. Im weiteren Schritt "gewaltsam" stoppen *)
+				l_fB_tonStopSendAndReceiveTimeout(IN := FALSE);
+				
+				l_stepCounterMainSequence := sc_haltSendAndReceive;
+				l_b_loopCycleMainSequence := TRUE;
+				
+			END_IF
+			
+		
+		(* Die Sende und Empfangsschrittkette "gewaltsam" stoppen, wenn diese auf das Stopp Signal nicht reagieren *)
+		sc_haltSendAndReceive:
+			
+			(* Schrittkette auf Idle stellen *)
+			l_stepCounterSendSequence 		:= scS_idle;
+			l_stepCounterReceiveSequence 	:= scR_idle;
+			
+			(* IP Bausteine beenden *)
+			l_fb_IPscTcpSocketSend(
+				i_b_execute					:= FALSE, 
+				i_pvo_sendBlock			:= i_clientInterface.sendInterface.pvo_sendBuffer, 
+				i_udi_sizeOfSendBlock	:= MIN(l_ui_sizeOfDataToSend, i_clientInterface.sendInterface.ui_sizeOfSendBuffer),
+				i_t_timeout					:= T#0S	(* Bei einem Timeout von 0s wird der Baustein sofort abgebrochen *)
+			);
+			l_fb_IPscTcpSocketReceive(
+				i_b_execute						:= FALSE, 
+				i_pvo_receiveBuffer			:= i_clientInterface.receiveInterface.pvo_receiveBuffer, 
+				i_udi_sizeOfReceiveBuffer	:= i_clientInterface.receiveInterface.ui_sizeOfReceiveBuffer, 
+				i_t_timeout						:= T#0S (* Bei einem Timeout von 0s wird der Baustein sofort abgebrochen *)
+			);
+			
+			IF NOT l_fb_IPscTcpSocketReceive.o_b_busy AND NOT l_fb_IPscTcpSocketSend.o_b_busy THEN
+				(* Die IP Bausteine haben sich sauber beendet - weiter in der Hauptschrittkette *)	
+				l_b_stopSendSequence		:= FALSE;
+				l_b_stopReceiveSequence := FALSE;
+				
+				(* Empfangsschnittstelle rücksetzen *)
+				i_clientInterface.receiveInterface.b_busy										:= FALSE;
+				i_clientInterface.receiveInterface.b_dataReceived							:= FALSE;
+				i_clientInterface.receiveInterface.b_deserializationRequest 			:= FALSE;
+				i_clientInterface.receiveInterface.b_deserializationAcknowledge 		:= FALSE;
+				i_clientInterface.receiveInterface.b_error 									:= FALSE;
+				i_clientInterface.receiveInterface.bpsErrorId 								:= enBps2Error.bps2Error_noError;
+				i_clientInterface.receiveInterface.jsonError.error							:= enJsonError.jsonErr_noError;
+				i_clientInterface.receiveInterface.jsonError.ui_additionalErrorInfo	:= UINT#0;
+				i_clientInterface.receiveInterface.udi_adsErrorId 							:= UDINT#0;
+				
+				(* Sendeschnittstelle rücksetzen *)
+				i_clientInterface.sendInterface.b_busy										:= FALSE;
+				i_clientInterface.sendInterface.b_dataSend 								:= FALSE;
+				i_clientInterface.sendInterface.b_serializationRequest 				:= FALSE;
+				i_clientInterface.sendInterface.b_serializationAcknowledge 			:= FALSE;
+				i_clientInterface.sendInterface.b_error 									:= FALSE;
+				i_clientInterface.sendInterface.bpsErrorId 								:= enBps2Error.bps2Error_noError;
+				i_clientInterface.sendInterface.jsonError.error 						:= enJsonError.jsonErr_noError;
+				i_clientInterface.sendInterface.jsonError.ui_additionalErrorInfo 	:= UINT#0;
+				i_clientInterface.sendInterface.udi_adsErrorId 							:= UDINT#0;
+				
+				l_stepCounterMainSequence := sc_disconnect;
+				l_b_loopCycleMainSequence := TRUE;
+				
+			END_IF	
+		
+		
+		(* Verbindung trennen *)
+		sc_disconnect:
+				
+			l_fb_IPscTcpClientSocket(
+				i_b_connect						:= FALSE, 
+				i_remoteIPv4Address			:= i_IPv4AddressBpsServer, 
+				i_ui_remotePort				:= i_ui_tcpPortBpsServer, 
+				i_t_timeoutSocketConnect	:= i_t_adsTimeout, 
+				i_t_timeoutSocketClose		:= i_t_adsTimeout 
+			);
+			
+			IF l_fb_IPscTcpClientSocket.o_b_error THEN
+				i_clientInterface.bpsErrorId 		:= enBps2Error.bps2Error_socketDisconnectError;
+				i_clientInterface.udi_adsErrorId := l_fb_IPscTcpClientSocket.o_udi_adsErrorId;
+				l_stepCounterMainSequence 			:= sc_error_socketDisconnect;
+			ELSIF NOT l_fb_IPscTcpClientSocket.o_b_connected THEN
+				i_clientInterface.b_isConnected := FALSE;
+				l_stepCounterMainSequence := sc_waitForConnect;
+			END_IF
+			
+				
+	(* --> Fehlerbehandlungen *)			
+			
+		(* Fehler beim Verbinden - versuchen Verbindung wieder zu trennen *)		
+		sc_error_socketConnect:
+			
+			l_fb_IPscTcpClientSocket(
+				i_b_connect						:= FALSE, 
+				i_remoteIPv4Address			:= i_IPv4AddressBpsServer, 
+				i_ui_remotePort				:= i_ui_tcpPortBpsServer, 
+				i_t_timeoutSocketConnect	:= i_t_adsTimeout, 
+				i_t_timeoutSocketClose		:= i_t_adsTimeout 
+			);
+			
+			IF NOT l_fb_IPscTcpClientSocket.o_b_connected THEN
+				l_stepCounterMainSequence := sc_error;
+				l_b_loopCycleMainSequence := TRUE;
+			END_IF
+			
+			
+		(* Fehler beim Trennen der Socket verbindung *)
+		sc_error_socketDisconnect:
+			
+			(* @Developer: Es ist fraghaft was hier schief gehen kann. Der Anwender kann in keinem fall etwas machen. Aktuell wird der Fehler ignoriert *)
+			l_stepCounterMainSequence := sc_error;
+			l_b_loopCycleMainSequence := TRUE;
+			
+			
+		(* Fehler ausgeben - warten auf quittierung *)
+		sc_error:
+		
+			i_clientInterface.b_isConnected := FALSE;
+			i_clientInterface.b_error := TRUE;
+		
+			IF NOT i_clientInterface.b_connect OR i_clientInterface.b_acknowledgeError THEN
+				l_stepCounterMainSequence := sc_waitForConnect;
+			END_IF
+			
+	
+	END_CASE
+	
+	IF NOT l_b_loopCycleMainSequence OR i_performanceMode = enBps2PerformanceMode.bps2PM_relaxed THEN
+		EXIT;
+	END_IF
+	
+END_FOR
+
+(* Sende und Empfangsschrittkette aufrufen *)
+IF l_stepCounterSendSequence <> scS_idle THEN
+	a_sendSequence();
+END_IF
+
+IF l_stepCounterReceiveSequence <> scR_idle THEN
+	a_receiveSequence();
+END_IF
+]]></ST>
+    </Implementation>
+    <Action Name="a_receiveSequence" Id="{de27d147-31e0-4f0f-b63f-963b965cf90d}">
+      <Implementation>
+        <ST><![CDATA[(* a_receiveSequence *)
+
+(* Empfangsschrittkette *)
+FOR l_usi_iterCntReceiveSequence := USINT#1 TO lc_usi_maxIterReceiveSequence DO l_b_loopCycleReceiveSequence := FALSE;
+
+	CASE l_stepCounterReceiveSequence OF
+	
+	(* --> Hauptablauf *)
+		
+		(* Neue Nachricht vorbereiten *)
+		scR_prepareNewMessage:
+			
+			l_fb_tonReceivePartialMessageTimeout(IN := FALSE);
+			l_udi_nbOfReceivedBytes := UDINT#0;
+			
+			l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+			l_b_loopCycleReceiveSequence := TRUE;
+		
+		
+		(* Prüfen ob Daten empfangen werden sollen *)
+		scR_checkForRecive:
+			
+			IF l_b_stopReceiveSequence THEN
+				(* Schrittkette anhalten *)
+				i_clientInterface.receiveInterface.b_busy := FALSE;
+				l_stepCounterReceiveSequence := scR_idle;
+				
+			ELSIF i_clientInterface.receiveInterface.b_receiveData THEN
+				(* Daten empfangen *)
+				l_b_checkRemainingDataInReceiveBuffer := FALSE;		
+				
+				IF NOT i_clientInterface.receiveInterface.b_busy THEN
+					(* Positive Flanke b_receiveData *)
+					i_clientInterface.receiveInterface.b_busy := TRUE;
+					
+					(* Prüfen ob noch Daten im Empfangspuffer liegen (Vom letzten b_receiveData Aufruf) *)
+					IF l_udi_nbOfReceivedBytes > UDINT#0 THEN
+						(* Es liegen noch Daten vom letzten Aufruf im Empfangspuffer - diese zuerst noch versuchen zu analysieren *)
+						l_b_checkRemainingDataInReceiveBuffer := TRUE;
+						l_stepCounterReceiveSequence := scR_analyzeReceivedMessage;
+						
+					ELSE
+						(* Es sind keine Daten mehr im Empfangspuffer - Daten empfangen *)
+						l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+						
+					END_IF
+					
+				ELSE
+					l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				END_IF
+				
+				l_b_loopCycleReceiveSequence := TRUE;
+				
+			ELSE
+				i_clientInterface.receiveInterface.b_busy := FALSE;
+			END_IF
+			
+			(* Schrittstelle bei Schrittänderung initialisieren *)
+			IF l_stepCounterReceiveSequence <> scR_checkForRecive THEN
+				i_clientInterface.receiveInterface.b_dataReceived							:= FALSE;
+				i_clientInterface.receiveInterface.b_deserializationRequest 			:= FALSE;
+				i_clientInterface.receiveInterface.b_deserializationAcknowledge 		:= FALSE;
+				i_clientInterface.receiveInterface.b_error 									:= FALSE;
+				i_clientInterface.receiveInterface.bpsErrorId 								:= enBps2Error.bps2Error_noError;
+				i_clientInterface.receiveInterface.jsonError.error							:= enJsonError.jsonErr_noError;
+				i_clientInterface.receiveInterface.jsonError.ui_additionalErrorInfo	:= UINT#0;
+				i_clientInterface.receiveInterface.udi_adsErrorId 							:= 0;
+			END_IF
+			
+			
+		(* Daten empfangen *)
+		scR_receive:
+			(* Die "l_udi_numberOfReceivedBytes" dienen dazu eine teilweise empfangene Nachricht zusammenzubauen *)
+			l_fb_IPscTcpSocketReceive(
+				i_b_execute						:= TRUE, 
+				i_pvo_receiveBuffer			:= i_clientInterface.receiveInterface.pvo_receiveBuffer + l_udi_nbOfReceivedBytes, 
+				i_udi_sizeOfReceiveBuffer	:= i_clientInterface.receiveInterface.ui_sizeOfReceiveBuffer - l_udi_nbOfReceivedBytes,
+				i_t_timeout						:= i_t_adsTimeout
+			);
+			
+			IF l_fb_IPscTcpSocketReceive.o_b_error THEN
+				i_clientInterface.receiveInterface.bpsErrorId 		:= enBps2Error.bps2Error_socketReceiveError;
+				i_clientInterface.receiveInterface.udi_adsErrorId 	:= l_fb_IPscTcpSocketReceive.o_udi_adsErrorId;
+				l_stepCounterReceiveSequence := scR_error_socketReceive;
+			ELSIF l_fb_IPscTcpSocketReceive.o_b_busy THEN
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_loopCycleReceiveSequence := TRUE;
+			END_IF
+			
+			
+		(* Warten bis der Baustein Daten empfangen fertig ist *)
+		scR_waitUntilReceived:
+			
+			l_fb_IPscTcpSocketReceive(
+				i_pvo_receiveBuffer			:= i_clientInterface.receiveInterface.pvo_receiveBuffer + l_udi_nbOfReceivedBytes, 
+				i_udi_sizeOfReceiveBuffer	:= i_clientInterface.receiveInterface.ui_sizeOfReceiveBuffer - l_udi_nbOfReceivedBytes
+			);
+			
+			IF l_fb_IPscTcpSocketReceive.o_b_error THEN
+				i_clientInterface.receiveInterface.bpsErrorId 		:= enBps2Error.bps2Error_socketReceiveError;
+				i_clientInterface.receiveInterface.udi_adsErrorId 	:= l_fb_IPscTcpSocketReceive.o_udi_adsErrorId;
+				l_stepCounterReceiveSequence := scR_error_socketReceive;
+			ELSIF NOT l_fb_IPscTcpSocketReceive.o_b_busy THEN
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_loopCycleReceiveSequence := TRUE;
+			END_IF
+	
+	
+		(* Baustein empfangen terminieren *)
+		scR_terminateReceive:
+			(* Wenn socket receive sein busy zurücknimmt heißt das noch nicht, dass auch was empfangen wurde. Es müssen die Anzahl der empfangenen Bytes geprüft werden *)
+			l_udi_nbOfReceivedBytes := l_udi_nbOfReceivedBytes + l_fb_IPscTcpSocketReceive.o_udi_bytesReceived;
+	
+			l_fb_IPscTcpSocketReceive(
+				i_b_execute	:= FALSE
+			);
+			l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+			l_b_loopCycleReceiveSequence := TRUE;
+	
+	
+		(* Anzahl der empfangenen bytes prüfen *)
+		scR_checkReceivedBytes:
+		
+			l_fb_tonReceivePartialMessageTimeout();
+			
+			IF l_fb_IPscTcpSocketReceive.o_udi_bytesReceived > UDINT#0 THEN
+				(* Es wurden bytes empfangen - Empfangene Daten analysieren *)
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_loopCycleReceiveSequence := TRUE;
+			ELSIF l_fb_tonReceivePartialMessageTimeout.Q THEN
+				(* Es wurde eine partielle Nachricht empfangen, aber das Timeout ist abgelaufen. D.H.: es Fehlt der rest der Nachricht -> Fehler ausgeben *)
+				i_clientInterface.receiveInterface.bpsErrorId := enBps2Error.bps2Error_receivePartialMessageTimeout;
+				l_stepCounterReceiveSequence := scR_error;
+			ELSE
+				(* Keine neue Daten - Polling Intervall abwarten *)
+				l_stepCounterReceiveSequence := scR_waitPollingInterval;
+				l_b_loopCycleReceiveSequence := TRUE;
+			END_IF
+				
+		
+		(* Empfangene Nachricht analysieren *)
+		scR_analyzeReceivedMessage:
+			(* @Developer: Beachten! -> Der io_fb_jsonReader kann auch von mehreren Programmteilen verwendet werden. Da dieser interner Speicher für die Analyse des JSON hat, darf die 
+				Bearbeitung nicht durch einen externen Baustein unterbrochen werden! *)
+			(* JSON analysieren *)
+			io_fb_jsonReader.i_ptstr_jsonInputData 	:= i_clientInterface.receiveInterface.pvo_receiveBuffer;
+			io_fb_jsonReader.i_ui_sizeOfJsonInputData := UDINT_TO_UINT(l_udi_nbOfReceivedBytes);	(* @Developer: Typenumwandlung müsste OK sein -> Die Maximale Puffergröße ist 65k *)
+			io_fb_jsonReader.a_analyze();
+			
+			IF io_fb_jsonReader.o_b_commandSuccessful THEN
+				(* JSON erfolgreich analysiert - wird können davon ausgehen, dass ein ganzes JSON im Empfangspuffer liegt *)
+				(* Start- und Endoffsets des JSON im Puffer speichern. Wir rechnen +1, da wir einen Offset in ein Index in ein Array von 1.. umwandeln. *)
+				l_ui_startIdxJson := io_fb_jsonReader.o_ui_offsetBeginOfJsonInInputData + UINT#1;
+				l_ui_endIdxJson	:= io_fb_jsonReader.o_ui_offsetEndOfJsonInInputData + UINT#1;
+			
+				l_b_enforceLoopCycleReceiveSequence := TRUE;
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_loopCycleReceiveSequence := TRUE;
+			
+			ELSE
+				(* Fehler bei der Analyse der empfangenen Nachricht (JSON). Entweder die Nachricht ist wirklich nicht in Ordnung, oder wir haben sie nur zum Teil empfangen. Dies kann passieren,
+					wenn die Nachricht größer als ein TCP Segment (MSS) ist, durch den TCP Stack selber (TCP_NODELAY / Nagle) oder durch versagen der TCP Gegenstelle (BPS Server) *)
+				CASE io_fb_jsonReader.o_error.error OF 
+				
+					enJsonError.jsonErrLexer_noJsonInInputString:
+						(* Es wurde überhaupt kein JSON im Eingangsstring gefunden. Empfangene Daten verwerfen (Ohne Fehler) und wieder von vorne beginnen.
+							@Developer: Dass kann passieren, wenn aufgrund Programmiererversagens noch Steuerzeichen nach einem JSON hinterhergeschickt werden. Dann werden diese beim nächsten 
+							empfangen analysiert und man landet hier. *)	
+						l_stepCounterReceiveSequence := scR_receivedDataContainsNoJson;
+						l_b_loopCycleReceiveSequence := TRUE;			
+					
+					enJsonError.jsonErrLexer_unexpectedEndOfJsonString,
+					enJsonError.jsonErrLexer_unexpectedEndOfStringWhileLexingTrue,		
+					enJsonError.jsonErrLexer_unexpectedEndOfStringWhileLexingFalse,	
+					enJsonError.jsonErrLexer_unexpectedEndOfStringWhileLexingNull,	
+					enJsonError.jsonErrLexer_unexpectedEndOfStringWhileLexingString:		
+						(* Es wurde der Anfang eines gültigen JSON gefunden, aber es endet unerwarteterweise irgendwo in der Mitte. Vermutlich wurde das JSON in TCP Segmente aufgeteilt und die 
+							restlichen Segmente sind noch unterwegs und nicht eingetroffen. Eine andere Möglichkeit währe, dass die größe vom Empfangspuffer für das empfangene JSON nicht ausreicht.
+							@Developer: Es kann auch sein, dass ein ungültiges JSON empfangen wurde - durch die Architektur von JSON können diese Fällte nicht unterschieden werden. Im Schritt 
+							scR_partialMessageReceived wird darauf eine Fehlerreaktion (Timeout) gestartet *)
+							
+						(* Prüfen ob der Empfangspuffer voll ist *)
+						IF l_udi_nbOfReceivedBytes < i_clientInterface.receiveInterface.ui_sizeOfReceiveBuffer THEN
+							(* Der Empfangspuffer ist NICHT voll - vermutlich teilnachricht empfangen *)
+							l_stepCounterReceiveSequence := scR_partialMessageReceived;
+							l_b_loopCycleReceiveSequence := TRUE;
+							
+						ELSE		
+							(* Der Empfangspuffer ist voll - Nachricht passt nicht als ganzes in den Empfangspuffer oder die Nachricht ist kein gültiges JSON *)
+							i_clientInterface.receiveInterface.bpsErrorId := enBps2Error.bps2Error_receiveBufferOverrun;
+							l_stepCounterReceiveSequence := scR_error;
+							
+						END_IF
+						
+					
+				ELSE
+					(* Während der Analyse des JSON wurde ein Fehler festgestellt, der nicht behandelt werden kann. In Dem Fall fehler an den übergeordneten FB ausgeben *)
+					i_clientInterface.receiveInterface.bpsErrorId 	:= enBps2Error.bps2Error_errorAnalyzingJson;
+					i_clientInterface.receiveInterface.jsonError 	:= io_fb_jsonReader.o_error;
+					l_stepCounterReceiveSequence := scR_error;	
+					
+				END_CASE
+				
+			END_IF
+			
+		
+		(* Header der empfangenen Nachricht interpretieren *)	
+		scR_interpretHeaderReceivedMessage:
+			(* Subrange für BPS Header auswählen *)
+			io_fb_jsonReader.i_str_containerName := BPS2.c_str_bps2HeaderIdentifier;
+			io_fb_jsonReader.a_getSubrangeForContainer();
+			
+			(* BPS Header interpretieren *)
+			IF io_fb_jsonReader.o_b_commandSuccessful THEN
+				io_fb_jsonReader.i_pt_jsonTypeRefTable 				:= ADR(BPS2._fb_bps2Ref_HeaderWithResult.o_typeReflectionTable);
+				io_fb_jsonReader.i_ui_nbOfElementsTypeRefTable		:= BPS2._fb_bps2Ref_HeaderWithResult.oc_ui_nbOfElementsTypeReflectionTable;
+				io_fb_jsonReader.i_pvo_destinationData 				:= ADR(i_clientInterface.receiveInterface.headerWithResult);
+				io_fb_jsonReader.i_udi_sizeOfDestinationData 		:= SIZEOF(i_clientInterface.receiveInterface.headerWithResult);
+				io_fb_jsonReader.a_interpretSubrangeWithReflection();			
+			END_IF
+			
+			IF io_fb_jsonReader.o_b_commandSuccessful THEN
+				(* Header und Result erfolgreich interpretiert *)
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_loopCycleReceiveSequence := TRUE;
+			ELSE
+				(* Fehler beim Interpretieren des JSON Headers *)
+				i_clientInterface.receiveInterface.bpsErrorId 	:= enBps2Error.bps2Error_errorInterpretingJson;
+				i_clientInterface.receiveInterface.jsonError 	:= io_fb_jsonReader.o_error;
+				l_stepCounterReceiveSequence := scR_error;
+			END_IF		
+	
+			
+		(* Das Verarbeitungsergebnis des BPS Servers auswerten *)	
+		scR_checkBpsResult:
+			
+			IF i_clientInterface.receiveInterface.headerWithResult.result.str_result = BPS2.c_str_bps2HeaderResult_success THEN
+				(* Die Ausführung war erfolgreich *)
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_loopCycleReceiveSequence := TRUE;
+				
+			ELSIF i_clientInterface.receiveInterface.headerWithResult.result.str_result = BPS2.c_str_bps2HeaderResult_error THEN
+				(* Bei der Ausführung ist ein Fehler aufgetreten *)
+				i_clientInterface.receiveInterface.bpsErrorId 	:= enBps2Error.bps2Error_bpsCommandNotSuccessfull_gotErrorResponse;
+				l_stepCounterReceiveSequence := scR_error;
+				
+			ELSE
+				(* Unbekannte Antwort des BPS Servers *)
+				i_clientInterface.receiveInterface.bpsErrorId 	:= enBps2Error.bps2Error_bpsCommandNotSuccessfull_gotUnknownResponse;
+				l_stepCounterReceiveSequence := scR_error;
+				
+			END_IF
+		
+			
+		(* Den empfangenen Header auf gültigkeit Prüfen *)
+		scR_checkReceivedHeader:
+			(* Header nur prüfen wenn durch übergeordneten Baustein auch angewählt *)
+			IF i_clientInterface.receiveInterface.b_checkHeader THEN
+			
+				IF i_clientInterface.receiveInterface.headerWithResult.header.str_key = BPS2.c_str_bps2Header_Key AND
+					i_clientInterface.receiveInterface.headerWithResult.header.str_command = i_clientInterface.receiveInterface.ptstr_command^ AND
+					i_clientInterface.receiveInterface.headerWithResult.header.str_sequenceNumber = i_clientInterface.sendInterface.header.str_sequenceNumber THEN
+	
+					(* Empfangener Header ist gültig *)	
+					l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+					l_b_loopCycleReceiveSequence := TRUE;
+				
+				ELSE
+					(* Der empfangene Header ist ungültig *)
+					i_clientInterface.receiveInterface.bpsErrorId := enBps2Error.bps2Error_receivedBpsMessageDoesNotMatchRqequest;
+					l_stepCounterReceiveSequence := scR_error;		
+			
+				END_IF
+			
+			ELSE
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_loopCycleReceiveSequence := TRUE;
+			END_IF
+
+		
+		(* Die Payload interpretieren oder extern interpretieren lassen *)
+		scR_checkInterpretPayload:
+			
+			CASE i_clientInterface.receiveInterface.deserializationMode OF
+			
+				enBps2PayloadDeSerialisationMode.bps2PDM_useTypeReflectionTable:
+					(* Die Datentyp Reflektions Tabelle für die interpretierung verwenden *)
+					(* Die Subrange für die Payload auswählen *)
+					io_fb_jsonReader.i_str_containerName := BPS2.c_str_bps2PayloadIdentifier;
+					io_fb_jsonReader.a_getSubrangeForContainer();
+					
+					(* Die Payload interpretieren *)
+					IF io_fb_jsonReader.o_b_commandSuccessful THEN
+						io_fb_jsonReader.i_pt_jsonTypeRefTable 				:= i_clientInterface.receiveInterface.pt_jsonTypeRefTable;
+						io_fb_jsonReader.i_ui_nbOfElementsTypeRefTable		:= i_clientInterface.receiveInterface.ui_nbOfElementsTypeRefTable;
+						io_fb_jsonReader.i_pvo_destinationData 				:= i_clientInterface.receiveInterface.pvo_receiveData;
+						io_fb_jsonReader.i_udi_sizeOfDestinationData 		:= i_clientInterface.receiveInterface.udi_sizeOfReceiveData;
+						io_fb_jsonReader.a_interpretSubrangeWithReflection();	
+					END_IF
+					
+					IF io_fb_jsonReader.o_b_commandSuccessful THEN
+						(* Die Payload wurde erfolgreich interpretiert *)
+						l_stepCounterReceiveSequence := scR_checkIfMoreThanOneJsonHasBeenReceived;
+						l_b_loopCycleReceiveSequence := TRUE;
+						
+					ELSE
+						(* Fehler beim Interpretieren der Payload *)
+						i_clientInterface.receiveInterface.bpsErrorId 	:= enBps2Error.bps2Error_errorInterpretingJson;
+						i_clientInterface.receiveInterface.jsonError 	:= io_fb_jsonReader.o_error;
+						l_stepCounterReceiveSequence := scR_error;
+						
+					END_IF	
+			
+				
+				enBps2PayloadDeSerialisationMode.bps2PDM_external:
+					(* Dis Payload muss extern deserialisiert werden
+						@Developer: Beachten! -> der Externe Baustein muss dies sofort anschließend an diesen Baustein machen, da die internen Daten des io_fb_jsonReader von einem anderen 
+						Programmteil überschrieben werden könnten *)
+					(* Die Subrange für die Payload auswählen *)
+					io_fb_jsonReader.i_str_containerName := BPS2.c_str_bps2PayloadIdentifier;
+					io_fb_jsonReader.a_getSubrangeForContainer();
+					
+					IF io_fb_jsonReader.o_b_commandSuccessful THEN
+						(* Subrange ausgewählt - anforderung für externe deserialisierung setzen *)
+						i_clientInterface.receiveInterface.b_deserializationRequest := TRUE;
+						l_stepCounterReceiveSequence := scR_waitForExternalDeserialization;
+						(* @Developer: hier kein Loop bit - der IP muss den Baustein verlassen *)
+						
+					ELSE
+						(* Fehler beim Interpretieren der Payload *)
+						i_clientInterface.receiveInterface.bpsErrorId 	:= enBps2Error.bps2Error_errorInterpretingJson;
+						i_clientInterface.receiveInterface.jsonError 	:= io_fb_jsonReader.o_error;
+						l_stepCounterReceiveSequence := scR_error;
+						
+					END_IF
+				
+					
+				enBps2PayloadDeSerialisationMode.bps2PDM_none:
+					(* Es gibt keine Payload *)
+					l_stepCounterReceiveSequence := scR_checkIfMoreThanOneJsonHasBeenReceived;
+					l_b_loopCycleReceiveSequence := TRUE;
+			
+					
+			END_CASE
+			
+		
+		(* Warten bis das externe Programm die Payload deserialisiert hat *)
+		scR_waitForExternalDeserialization:
+			
+			IF i_clientInterface.receiveInterface.b_deserializationAcknowledge THEN
+				i_clientInterface.receiveInterface.b_deserializationRequest 		:= FALSE;
+				i_clientInterface.receiveInterface.b_deserializationAcknowledge 	:= FALSE;
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_loopCycleReceiveSequence := TRUE;
+			END_IF
+			
+			
+		scR_checkIfMoreThanOneJsonHasBeenReceived:
+			(* Prüfen ob noch mehr Daten im Empfangspuffer liegen
+				@Developer: Wenn der BPS Server uns mehrere JSONs dicht hintereinander schickt, dann kann es sein, dass der Windows TCP Stack diese Nachrichten zusammenfasst und uns als ein Stück 
+				übergibt (TCP Message Coalescing). In dem Fall muss die hintere Nachricht an den Anfang den Empfangspuffers geschoben werden. Darauf können die Daten erneut ausgewertet werden 
+				bzw. wenn von der hinteren Nachricht noch was fehlt wird diese durch die oberen Programmteile richtig behandelt. *)
+			IF l_udi_nbOfReceivedBytes > l_ui_endIdxJson THEN
+				(* Die Anzahl der empfangenen Zeichen ist größer als das letzte Zeichen des gerade analysierten JSON (= Die Anzahl der Empfangenen Bytes ist länger als die letzte geschlossene
+					geschweifte Klammer im JSON - Es sind also noch Daten nach der letzten Klammer vorhanden) *)
+				(* @Developer: Durch nicht Standard konforme JSON Implementationen kann es sein, dass am Ende des JSON noch ein oder mehrere Steuerzeichen mitgeschickt werden.
+									Diese ggf. hier suchen und den Puffer, wenn er nur aus Steuerzeichen besteht, löschen (Performanceoptimierung). *)
+				IF f_bps2CheckForAsciiCtrlCharacters(
+						i_pvo_addressOfBuffer	:= i_clientInterface.receiveInterface.pvo_receiveBuffer + l_ui_endIdxJson,
+						i_ui_sizeOfBuffer			:= UDINT_TO_UINT(l_udi_nbOfReceivedBytes - l_ui_endIdxJson)) THEN
+					(* Im Puffer stehen nur noch ASCII Steuerzeichen -> Diese können ignoriert (gelöscht) werden *)	
+						
+					l_udi_nbOfReceivedBytes := UDINT#0;
+					l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+					l_b_enforceLoopCycleReceiveSequence := FALSE;	
+					l_b_loopCycleReceiveSequence := TRUE;
+					
+				ELSE
+					(* Im Puffer steht etwas anderes als Steuerzeichen -> wir können davorn ausgehen, dass eine weitere Nachricht im Puffer ist. Nachricht an Anfang vom Puffer schieben.
+						Es könnte hier noch die Sondersituation geben, dass im Puffer noch div. Steuerzeichen sind und danach noch ein weiteres JSON kommt. Die Steuerzeichen werden hier nicht
+						explizit weggeschnitten. Dies wird dann in nächsten Durchlauf vom JSON Lexer erledigt. Dürfte auch performancemäßig keine große Vorteile bringen - ansonsten hier eine
+						Logik einbauen. *)
+					
+					(* Die hinteren Nachrichten nun nach vorne verschieben 
+						A=Nachricht A (Bereits verarbeitet) / B=Nachricht B (Noch nicht verarbeitet) / C=Nachricht C (Noch nicht verarbeitet)
+						Puffer vorher: AAAAAAAABBBBBBBBBBBBBBBCCCCCC
+						Puffer nacher: BBBBBBBBBBBBBBBCCCCCC
+					*)
+					(* @Developer: Das ist eine sehr teure Operation - Wenn es Performance Probleme gibt evtl. was intelligenteres überlegen *)
+					MEMMOVE(
+						destAddr	:= i_clientInterface.receiveInterface.pvo_receiveBuffer,
+						srcAddr	:= i_clientInterface.receiveInterface.pvo_receiveBuffer + l_ui_endIdxJson,
+						n			:= l_udi_nbOfReceivedBytes - l_ui_endIdxJson
+					);	
+					l_udi_nbOfReceivedBytes := l_udi_nbOfReceivedBytes - l_ui_endIdxJson;
+					
+					l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+					l_b_enforceLoopCycleReceiveSequence := FALSE;
+					l_b_loopCycleReceiveSequence := TRUE;							
+
+				END_IF
+				
+			ELSE
+				(* Die Anzahl der empfangenen Zeichen ist gleich (oder kleiner) dem letzten empfangenen Zeichen des gerade analysierten JSON *)
+				l_udi_nbOfReceivedBytes := UDINT#0;
+				l_stepCounterReceiveSequence := l_stepCounterReceiveSequence + 1;
+				l_b_enforceLoopCycleReceiveSequence := FALSE;	
+				l_b_loopCycleReceiveSequence := TRUE;
+			END_IF
+				
+	
+		scR_messageReceivedSuccessfully:
+			(* Nachricht erfolgreich empfangen *)
+			l_fb_tonReceivePartialMessageTimeout(IN := FALSE);
+		
+			i_clientInterface.receiveInterface.b_dataReceived := TRUE;
+			i_clientInterface.receiveInterface.b_busy := FALSE;
+			
+			IF NOT i_clientInterface.receiveInterface.b_receiveData THEN
+				
+				IF l_udi_nbOfReceivedBytes = UDINT#0 THEN
+					(* Es sind keine Daten im Empfangspuffer mehr - Neue Nachricht empfangen *)
+					l_stepCounterReceiveSequence := scR_prepareNewMessage;
+					l_b_loopCycleReceiveSequence := TRUE;
+				ELSE
+					(* Es sind noch Daten im Empfangspuffer - Nur empfangen und auswerten *)
+					l_stepCounterReceiveSequence := scR_checkForRecive;
+					l_b_loopCycleReceiveSequence := TRUE;
+				END_IF
+				
+			END_IF
+					
+			
+		scR_waitPollingInterval:
+			(* Es wurden keine Daten empfangen - das polling Intervall abwarten bevor erneut empfangen wird *)
+			IF i_clientInterface.receiveInterface.t_receivePollingInterval > T#0MS THEN
+				(* Es ist ein Polling Intervall angegeben - Zeit abwarten *)
+				l_fb_tonReceivePollingInterval(IN := TRUE, PT := i_clientInterface.receiveInterface.t_receivePollingInterval);
+				
+				IF l_fb_tonReceivePollingInterval.Q THEN
+					l_fb_tonReceivePollingInterval(IN := FALSE);
+					l_stepCounterReceiveSequence := scR_checkForRecive;
+					l_b_loopCycleReceiveSequence := TRUE;
+				END_IF		
+				
+			ELSE
+				(* Es ist kein Polling Intervall angegeben - sofort weiterschalten, jedoch OHNE Loop Bit. Ansonsten möglichkeit einer Endlosschleife. *)
+				l_fb_tonReceivePollingInterval(IN := FALSE);
+				l_stepCounterReceiveSequence := scR_checkForRecive;	
+			END_IF
+			
+			
+		scR_partialMessageReceived:
+			(* Es wurde nur ein Teil eines JSONs empfangen. Timout starten und darauf das polling interval abwarten. Wenn das Timeout abgelaufen ist, dann können wir davon ausgehen, dass die
+				Gegenstelle uns was geschickt hat, das empfangene JSON jedoch ungültig ist bzw. wir bei der Verarbeitung ein Fehler gemacht haben.
+				@Developer: Sollen wir das Timeout deaktivierbar machen (Timeout nicht starten wenn t=0 ? *)
+			l_fb_tonReceivePartialMessageTimeout(IN := TRUE, PT := i_clientInterface.receiveInterface.t_partialMessageTimeout);
+			
+			l_stepCounterReceiveSequence := scR_waitPollingInterval;
+			l_b_loopCycleReceiveSequence := TRUE;
+			
+			
+		scR_receivedDataContainsNoJson:
+			(* In der Empfangenen Nachricht wurden keine gültigen JSON Steuerzeichen gefunden. In dem Fall die Nachricht verwerfen und das Polling intervall abwarten. *)		
+			l_udi_nbOfReceivedBytes := UDINT#0;
+			l_fb_tonReceivePartialMessageTimeout(IN := FALSE);
+			
+			(* Wenn vom verherigen Zyklus noch Daten im Empfangspuffer übrig geblieben sind, aber diese Daten kein JSON enthalten, dann sofort neue Daten empfangen und nicht das Polling Intervall abwarten *)
+			IF l_b_checkRemainingDataInReceiveBuffer THEN
+				l_stepCounterReceiveSequence := scR_receive;
+				l_b_loopCycleReceiveSequence := TRUE;
+			ELSE
+				l_stepCounterReceiveSequence := scR_waitPollingInterval;
+				l_b_loopCycleReceiveSequence := TRUE;
+			END_IF
+			
+			
+	(* --> Fehlerbehandlungen *)	
+
+		scR_error_socketReceive:
+			(* Fehler beim empfangen von Daten *)
+			l_fb_IPscTcpSocketReceive(
+				i_b_execute						:= FALSE, 
+				i_pvo_receiveBuffer			:= i_clientInterface.receiveInterface.pvo_receiveBuffer + l_udi_nbOfReceivedBytes, 
+				i_udi_sizeOfReceiveBuffer	:= i_clientInterface.receiveInterface.ui_sizeOfReceiveBuffer - l_udi_nbOfReceivedBytes, 
+				i_t_timeout						:= i_t_adsTimeout
+			);
+			
+			IF NOT l_fb_IPscTcpSocketReceive.o_b_busy THEN
+				l_stepCounterReceiveSequence := scR_error;
+				l_b_loopCycleReceiveSequence := TRUE;
+			END_IF
+			
+			
+		scR_error:
+			(* Beim empfangen ist ein Fehler aufgetreten *)	
+			i_clientInterface.receiveInterface.b_error 	:= TRUE;
+			i_clientInterface.receiveInterface.b_busy 	:= FALSE;
+			
+			l_udi_nbOfReceivedBytes := UDINT#0;
+			
+			l_fb_tonReceivePartialMessageTimeout(IN := FALSE);
+			l_b_enforceLoopCycleReceiveSequence := FALSE;
+			
+			IF NOT i_clientInterface.receiveInterface.b_receiveData THEN
+				l_stepCounterReceiveSequence := scR_checkForRecive;
+			END_IF		
+			
+			
+	END_CASE
+	
+	IF NOT l_b_loopCycleReceiveSequence OR (i_performanceMode = enBps2PerformanceMode.bps2PM_relaxed AND NOT l_b_enforceLoopCycleReceiveSequence) THEN
+		EXIT;
+	END_IF
+	
+END_FOR
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_sendSequence" Id="{de347b8d-1364-4177-8369-84a4caecb4a8}">
+      <Implementation>
+        <ST><![CDATA[(* a_sendSequence *)
+
+(* Send sequence *)
+FOR l_usi_iterCntSendSequence := USINT#1 TO lc_usi_maxIterSendSequence DO l_b_loopCycleSendSequence := FALSE;
+
+	CASE l_stepCounterSendSequence OF
+	
+	(* --> Hauptablauf *)
+		
+		scS_checkForSend:
+			(* Prüfen ob Daten gesendet werden sollen *)
+			IF l_b_stopSendSequence THEN
+				(* Schrittkette anhalten *)
+				l_stepCounterSendSequence := scS_idle;
+			ELSIF i_clientInterface.sendInterface.b_sendData THEN
+				(* Daten senden *)
+				i_clientInterface.sendInterface.b_busy := TRUE;
+				l_stepCounterSendSequence := l_stepCounterSendSequence + 1;
+				l_b_loopCycleSendSequence := TRUE;
+			END_IF
+			
+			(* Schrittstelle bei Schrittänderung initialisieren *)
+			IF l_stepCounterSendSequence <> scS_checkForSend THEN
+				i_clientInterface.sendInterface.b_dataSend 								:= FALSE;
+				i_clientInterface.sendInterface.b_serializationRequest 				:= FALSE;
+				i_clientInterface.sendInterface.b_serializationAcknowledge 			:= FALSE;
+				i_clientInterface.sendInterface.b_error 									:= FALSE;
+				i_clientInterface.sendInterface.bpsErrorId 								:= enBps2Error.bps2Error_noError;
+				i_clientInterface.sendInterface.jsonError.error 						:= enJsonError.jsonErr_noError;
+				i_clientInterface.sendInterface.jsonError.ui_additionalErrorInfo 	:= UINT#0;
+				i_clientInterface.sendInterface.udi_adsErrorId 							:= UDINT#0;
+			END_IF
+	
+			
+		scS_prepareHeader:
+			(* Header für senden vorbereiten *)
+			IF i_clientInterface.sendInterface.b_autoGenerateHeader THEN		
+				i_clientInterface.sendInterface.header.str_key					:= BPS2.c_str_bps2Header_Key;
+				i_clientInterface.sendInterface.header.str_identifier			:= l_str_myProjectName;
+				i_clientInterface.sendInterface.header.str_sequenceNumber 	:= f_bps2GetUniqueId();	(* @Developer: Hier wird der String doppelt kopiert -> Bei Performance Problemen evtl. optimieren *)
+				i_clientInterface.sendInterface.header.str_command 			:= i_clientInterface.sendInterface.ptstr_command^;
+				i_clientInterface.sendInterface.header.b_register				:= i_clientInterface.sendInterface.b_register;
+			END_IF
+	
+			(* @Developer: Wenn der Header nicht generiert wird, sollen wir dann prüfen ob er gültige Daten enthält ? *)
+			l_stepCounterSendSequence := l_stepCounterSendSequence + 1;
+			l_b_loopCycleSendSequence := TRUE;
+	
+			
+		scS_serializeHeaderToJson:
+			(* Header nach JSON serialisieren *)	
+			(* JSON Initialisieren *)
+			io_fb_jsonWriter.i_ptstr_jsonOutputData 		:= i_clientInterface.sendInterface.pvo_sendBuffer;
+			io_fb_jsonWriter.i_ui_sizeOfJsonOutputData 	:= i_clientInterface.sendInterface.ui_sizeOfSendBuffer;
+			io_fb_jsonWriter.a_initialize();
+	
+			(* BPS Header anhängen *)
+			IF io_fb_jsonWriter.o_b_commandSuccessful THEN
+				io_fb_jsonWriter.i_str_containerName					:= BPS2.c_str_bps2HeaderIdentifier;
+				io_fb_jsonWriter.i_pt_jsonTypeRefTable 				:= ADR(BPS2._fb_bps2Ref_Header.o_typeReflectionTable);
+				io_fb_jsonWriter.i_ui_nbOfElementsTypeRefTable		:= BPS2._fb_bps2Ref_Header.oc_ui_nbOfElementsTypeReflectionTable;
+				io_fb_jsonWriter.i_pvo_sourceData 						:= ADR(i_clientInterface.sendInterface.header);
+				io_fb_jsonWriter.i_udi_sizeOfSourceData 				:= SIZEOF(i_clientInterface.sendInterface.header);
+				io_fb_jsonWriter.a_appendReflectionObject();
+			END_IF
+			
+			(* BPS Payload (CONTENT) Objekt anhängen *)
+			IF io_fb_jsonWriter.o_b_commandSuccessful THEN
+				io_fb_jsonWriter.i_str_containerName := BPS2.c_str_bps2PayloadIdentifier;
+				io_fb_jsonWriter.a_appendOpenObject();
+			END_IF
+			
+			IF io_fb_jsonWriter.o_b_commandSuccessful THEN
+				l_stepCounterSendSequence 			:= l_stepCounterSendSequence + 1;
+				l_b_enforceLoopCycleSendSequence := TRUE;
+				l_b_loopCycleSendSequence 			:= TRUE;
+			ELSE
+				i_clientInterface.sendInterface.bpsErrorId 	:= enBps2Error.bps2Error_errorSerializingJsonHeader;
+				i_clientInterface.sendInterface.jsonError 	:= io_fb_jsonWriter.o_error;
+				l_stepCounterSendSequence := scS_error;
+			END_IF
+	
+			
+		scS_checkSerializePayload:
+			(* Die Payload serialisieren oder extern serialisieren lassen *)	
+			CASE i_clientInterface.sendInterface.serializationMode OF
+			
+				enBps2PayloadDeSerialisationMode.bps2PDM_useTypeReflectionTable:
+					(* Die Datentyp Reflektions Tabelle für die serialisierung verwenden *)
+				
+					io_fb_jsonWriter.i_pt_jsonTypeRefTable 			:= i_clientInterface.sendInterface.pt_jsonTypeRefTable;
+					io_fb_jsonWriter.i_ui_nbOfElementsTypeRefTable	:= i_clientInterface.sendInterface.ui_nbOfElementsTypeRefTable;
+					io_fb_jsonWriter.i_pvo_sourceData 					:= i_clientInterface.sendInterface.pvo_sendData;
+					io_fb_jsonWriter.i_udi_sizeOfSourceData 			:= i_clientInterface.sendInterface.udi_sizeOfSendData;
+					io_fb_jsonWriter.a_appendContentsOfObject();
+					
+					IF io_fb_jsonWriter.o_b_commandSuccessful THEN
+						l_stepCounterSendSequence := scS_finalizeMessageInSendBuffer;
+						l_b_loopCycleSendSequence := TRUE;
+					ELSE
+						i_clientInterface.sendInterface.bpsErrorId 	:= enBps2Error.bps2Error_errorSerializingJsonPayload;
+						i_clientInterface.sendInterface.jsonError 	:= io_fb_jsonWriter.o_error;
+						l_stepCounterSendSequence := scS_error;
+					END_IF
+				
+				
+				enBps2PayloadDeSerialisationMode.bps2PDM_external:
+					(* Dis Payload muss extern serialisiert werden *)
+					(*	@Developer: Beachten! -> der Externe Baustein muss dies sofort anschließend an diesen Baustein machen, da die internen Daten des io_fb_jsonWriter von einem anderen 
+						Programmteil überschrieben werden könnten *)
+						i_clientInterface.sendInterface.b_serializationRequest := TRUE;
+						l_stepCounterSendSequence := scS_waitForExternalSerialization;
+						(* @Developer: hier kein Loop bit - SPS Zyklus erforderlich *)
+						
+						
+				enBps2PayloadDeSerialisationMode.bps2PDM_none:
+					(* Es gibt keine Payload *)
+					l_stepCounterSendSequence := scS_finalizeMessageInSendBuffer;
+					l_b_loopCycleSendSequence := TRUE;
+				
+			
+			END_CASE
+			
+			
+		scS_waitForExternalSerialization:
+			(* Warten bis das externe Programm die Payload serialisiert hat *)
+			IF i_clientInterface.sendInterface.b_serializationAcknowledge THEN
+				i_clientInterface.sendInterface.b_serializationRequest := FALSE;
+				l_stepCounterSendSequence := l_stepCounterSendSequence + 1;
+				l_b_loopCycleSendSequence := TRUE;
+			END_IF
+			
+			
+		scS_finalizeMessageInSendBuffer:
+			(* Das JSON im Puffer abschließen *)
+			(* Das Payload Object (CONTENT) schließen *)	
+			IF io_fb_jsonWriter.o_b_commandSuccessful THEN
+				io_fb_jsonWriter.a_closeObject();
+			END_IF
+									
+			(* Das JSON finalisieren *)
+			IF io_fb_jsonWriter.o_b_commandSuccessful THEN
+				io_fb_jsonWriter.i_b_appendCarriageReturnAtEndOfJson 	:= BPS2.c_b_bps2AppendCarrageReturnAtEndOfJSON;
+				io_fb_jsonWriter.i_b_appendLineFeedAtEndOfJson			:= BPS2.c_b_bps2AppendLineFeedAtEndOfJSON;
+				io_fb_jsonWriter.i_b_appendNullByteAtEndOfJson			:= BPS2.c_b_bps2AppendNullAtEndOfJSON;	
+				io_fb_jsonWriter.a_finalize();
+			END_IF
+			
+			IF io_fb_jsonWriter.o_b_commandSuccessful THEN
+				l_ui_sizeOfDataToSend 		:= io_fb_jsonWriter.o_ui_offsetEndOfJsonInOutputData;
+				l_stepCounterSendSequence 	:= l_stepCounterSendSequence + 1;
+				l_b_enforceLoopCycleSendSequence := FALSE;
+				l_b_loopCycleSendSequence := TRUE;
+			ELSE
+				i_clientInterface.sendInterface.bpsErrorId 	:= enBps2Error.bps2Error_errorSerializingJsonPayload;
+				i_clientInterface.sendInterface.jsonError 	:= io_fb_jsonWriter.o_error;
+				l_stepCounterSendSequence := scS_error;
+			END_IF
+	
+			
+		scS_sendMessage:
+			(* Nachricht senden *)	
+			l_fb_IPscTcpSocketSend(
+				i_b_execute					:= TRUE, 
+				i_pvo_sendBlock			:= i_clientInterface.sendInterface.pvo_sendBuffer, 
+				i_udi_sizeOfSendBlock	:= l_ui_sizeOfDataToSend,
+				i_t_timeout					:= i_t_adsTimeout
+			);
+			
+			IF l_fb_IPscTcpSocketSend.o_b_error THEN
+			
+				i_clientInterface.sendInterface.bpsErrorId 		:= enBps2Error.bps2Error_socketSendError;
+				i_clientInterface.sendInterface.udi_adsErrorId 	:= l_fb_IPscTcpSocketSend.o_udi_adsErrorId;
+				
+				l_stepCounterSendSequence := scS_error_socketSend;
+				
+			ELSIF l_fb_IPscTcpSocketSend.o_b_busy THEN
+				l_stepCounterSendSequence := l_stepCounterSendSequence + 1;
+				l_b_loopCycleSendSequence := TRUE;
+			END_IF
+			
+			
+		scS_waitUntilMessageIsSend:
+			(* Warten bis Nachricht gesendet wurde *)	
+			l_fb_IPscTcpSocketSend(
+				i_pvo_sendBlock			:= i_clientInterface.sendInterface.pvo_sendBuffer, 
+				i_udi_sizeOfSendBlock	:= l_ui_sizeOfDataToSend
+			);
+			
+			IF l_fb_IPscTcpSocketSend.o_b_error THEN
+			
+				i_clientInterface.sendInterface.bpsErrorId 		:= enBps2Error.bps2Error_socketSendError;
+				i_clientInterface.sendInterface.udi_adsErrorId 	:= l_fb_IPscTcpSocketSend.o_udi_adsErrorId;
+				
+				l_stepCounterSendSequence := scS_error_socketSend;
+				
+			ELSIF NOT l_fb_IPscTcpSocketSend.o_b_busy THEN
+				l_stepCounterSendSequence := l_stepCounterSendSequence + 1;
+				l_b_loopCycleSendSequence := TRUE;
+			END_IF
+			
+			
+		scS_terminateSendMessage:
+			(* Nachricht senden terminieren *)	
+			l_fb_IPscTcpSocketSend(
+				i_b_execute	:= FALSE
+			);
+			l_stepCounterSendSequence := l_stepCounterSendSequence + 1;
+			l_b_loopCycleSendSequence := TRUE;
+		
+			
+		scS_messageSendSuccessfully:
+			(* Nachricht erfolgreich gesendet *)	
+			i_clientInterface.sendInterface.b_dataSend := TRUE;
+			i_clientInterface.sendInterface.b_busy 	:= FALSE;
+			
+			IF NOT i_clientInterface.sendInterface.b_sendData THEN
+				l_stepCounterSendSequence := scS_checkForSend;
+			END_IF
+			
+			
+	(* --> Fehlerbehandlungen *)
+			
+		scS_error_socketSend:
+			(* Fehler beim senden von Daten *)
+			l_fb_IPscTcpSocketSend(
+				i_b_execute					:= FALSE, 
+				i_pvo_sendBlock			:= i_clientInterface.sendInterface.pvo_sendBuffer, 
+				i_udi_sizeOfSendBlock	:= l_ui_sizeOfDataToSend,
+				i_t_timeout					:= i_t_adsTimeout
+			);
+			
+			IF NOT l_fb_IPscTcpSocketSend.o_b_busy THEN
+				l_stepCounterSendSequence := scS_error;
+				l_b_loopCycleSendSequence := TRUE;
+			END_IF
+			
+			
+		scS_error:
+			(* Beim senden ist ein Fehler aufgetreten *)		
+			i_clientInterface.sendInterface.b_error := TRUE;
+			i_clientInterface.sendInterface.b_busy := FALSE;
+			
+			l_b_enforceLoopCycleSendSequence := FALSE;
+		
+			IF NOT i_clientInterface.sendInterface.b_sendData THEN
+				l_stepCounterSendSequence := scS_checkForSend;
+			END_IF
+		
+			
+	END_CASE
+	
+	IF NOT l_b_loopCycleSendSequence OR (i_performanceMode = enBps2PerformanceMode.bps2PM_relaxed AND NOT l_b_enforceLoopCycleSendSequence) THEN
+		EXIT;
+	END_IF
+
+END_FOR
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_updateTypeReflectionTable" Id="{30a0a7ac-b87b-4b54-9653-3475fd2bdb72}">
+      <Implementation>
+        <ST><![CDATA[(* Datentyp Reflektionstabelle updaten 
+	Bei einem Online Chagne wird geprüft ob die Globalen Datentyp Reflektions Tabelle bereits aktualisiert wurde. Wenn nicht, dann aufrufen.
+	Der erste BPS Baustein aktualisiert dann die Tabelle, die anderen tun dann nichts *)
+IF BPS2._fb_bps2Ref_Header.o_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+	BPS2._fb_bps2Ref_Header();
+END_IF
+
+(* Wenn was schief geht, den internen Online Change count auf 65k setzen -> Baustein bleibt für immer hängen im Online Change bis der Fehler behoben wird.
+	@Developer: Soll hierbei eine Fehlermeldung angezeigt werden? Sollte eigentlich niemals vorkommen *)
+IF NOT BPS2._fb_bps2Ref_Header.o_b_done THEN
+	l_uxi_myOnlineChangeCount := 65535;
+END_IF
+
+IF BPS2._fb_bps2Ref_HeaderWithResult.o_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+	BPS2._fb_bps2Ref_HeaderWithResult();
+END_IF
+
+IF NOT BPS2._fb_bps2Ref_HeaderWithResult.o_b_done THEN
+	l_uxi_myOnlineChangeCount := 65535;
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

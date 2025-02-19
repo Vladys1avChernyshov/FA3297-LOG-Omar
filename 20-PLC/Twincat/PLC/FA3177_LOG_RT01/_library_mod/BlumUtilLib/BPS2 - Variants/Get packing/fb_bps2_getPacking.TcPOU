@@ -1,0 +1,251 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_bps2_getPacking" Id="{67c4d4af-964a-49e8-8582-70f1e9bc6958}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_bps2_getPacking
+(*
+short description	:	BPS2 (BypassProcessingService JSON)  - Variant get packing
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, JSON, BPS JSON
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein fragt zusatzliche Verpackungsinformationen ab.
+
+Anwendung:
+----------
+	Baustein gewünscht parametrieren. Je nach Parametrierung wir dann bei request, data change oder timeout eine Anfrage abgesetzt.
+
+*)
+VAR_INPUT
+	
+	i_IPv4AddressBpsServer		:T_IPv4Addr;	(* IPv4 Adresse des BPS Servers *)
+	i_ui_tcpPortBpsServer		:UINT(1..65535) := BPS2_Configuration.c_ui_bps2DefaulTcpPortBpsServer;	(* TCP Port des BPS Servers *)
+	i_netIdTcpIpServer			:T_AmsNetId := BPS2_Configuration.c_bps2DefaultNetIdTcpIpServer;			(* NetId des Beckhoff TCP/IP Servers *)
+	
+	i_i_errorOffset				:INT := BPS2_Configuration.c_i_bps2DefaultErrorOffset;		(* Fehler offset *)
+	
+	i_connectionMode				:enbps2ConnectionMode := enbps2ConnectionMode.bps2CM_closeConnectionImmediately;	(* Verbindungs Modus *)
+	i_t_disconnectTimer			:TIME := BPS2_Configuration.c_t_bps2RunSingleCommandDefaultDisconnectTime;				(* Verzögerungs Zeit wenn die Verbindung wieder geschlossen wird (Wenn angewählt) *)
+	
+	i_errorDisplayMode			:enbps2ErrorDisplayMode := enbps2ErrorDisplayMode.bps2EDM_displayErrorOnZPoint_noAcknowledge;	(* Fehler Anzeigemodus *)
+	i_t_errorGracePeriod			:TIME := BPS2_Configuration.c_t_bps2RunSingleCommandDefaultErrorGracePeriod;		(* Wenn Fehlerausgabe am ZPoint angewählt und nicht quittiert werden soll, dann wird diese Zeitspanne der Fehler angezeigt und nach ablauf der Zeit der Befehl wiederholt *)
+	
+	i_performanceMode				:enBps2PerformanceMode := enBps2PerformanceMode.bps2PM_relaxed;	(* Performance Modus *)
+	
+	i_requestMode					:enBps2RequestMode := enBps2RequestMode.bps2RM_onRequestAndRequestTimerOrChangedData;	(* Anforderungsmodus *)
+	i_b_request						:BOOL;	(* Anforderung *)
+	i_t_requestTimer				:TIME := BPS2_Configuration.c_t_bps2RunSingleCommandDefaultRequestTime;	(* Anforderungszeit, wenn angewählt *)
+	i_b_dataChange					:BOOL;	(* Die Anforderungsdaten haben sich geändert *)
+	
+	i_t_timeoutWaitForAnswer	:TIME := BPS2_Configuration.c_t_bps2RunSingleCommandDefaultTimeoutWaitForAnswer;	(* Timeout wie lange der BPS Server Zeit hat um zu Antworten *)
+		
+	(* @USER: Variantenspezifische Daten -> *)
+	i_blumOrder				:atBlumOrder;				(* AK - Auftragskennung *)
+	(* <- @USER: Variantenspezifische Daten *)
+
+END_VAR
+
+VAR_IN_OUT
+	
+	io_fb_jsonReader				:fb_jsonReader;	(* JSON Lesebaustein *)	
+	io_fb_jsonWriter				:fb_jsonWriter;	(* JSON Schreibbaustein *)
+	
+	io_fb_displayErrorReport	:fb_displayErrRep;	(* Fehleranzeige Baustein (Achtung!: Baustein vom richtigen Task anhängen) *)
+	
+END_VAR
+
+VAR_OUTPUT
+
+	o_b_busy						:BOOL;	(* Baustein Arbeitet *)
+	o_b_success					:BOOL;	(* Befehl erfolgreich ausgeführt *)
+	o_b_error					:BOOL;	(* Bei der Bearbeitung ist ein Fehler aufgetreten *)
+	o_bpsErrorId				:enBps2Error;	(* BPS Fehler ID *)
+	o_jsonError					:tJsonError;		(* JSON Fehler ID *)
+	o_udi_adsErrorId			:UDINT;				(* ADS Fehler ID *)
+	o_ptstr_bpsServerError	:POINTER TO STRING(BPS2.c_usi_bps2HeaderResultNbOfChars_excepton);	(* Fehlernachricht des BPS Servers *)
+	
+	o_b_dataValid				:BOOL;	(* Die ausgegebenen Daten sind gültig (=Daten vorhanden und ausgegeben) *)
+	o_b_dataConsistent		:BOOL;	(* Dieses Bit ist dafür da, damit man Task übergreifend Konsisten auf die Ausgangsstruktur zugreifen kann. Wenn FALSE, dass Schreibt dieser Baustein gerade auf die Ausgangsdaten - Dies kann x Zyklen und bis zu der ADS Timeout Zeit dauern. *)
+	o_udi_dataUpdateCounter	:UDINT;	(* Jedes mal wenn die Ausgangsdaten erfolgreich beschrieben wurden wird dieser Zähler um 1 erhöht *)
+	
+	(* @USER: Variantenspezifische Daten -> *)
+	o_data						:tBps2_getPacking_answer;
+	o_lastSuccessfulRequest	:tBps2_getPacking_request;
+	(* <- @USER: Variantenspezifische Daten *)
+	
+END_VAR
+
+VAR
+
+	(* @USER: Variantenspezifische Daten -> *)
+	l_request				:tBps2_getPacking_request;	(* Zwischenspeicher für generierung Anfrage *)
+	l_answer					:tBps2_getPacking_answer;	(* Zwischenspeicher für Antwort *)
+	l_sendBuffer			:ARRAY[1..BPS2_getPacking_Configuration.c_ui_bps2_getPacking_sizeOfSendBuffer] OF BYTE;		(* Sende Puffer *)
+	l_receiveBuffer		:ARRAY[1..BPS2_getPacking_Configuration.c_ui_bps2_getPacking_sizeOfReceiveBuffer] OF BYTE;	(* Empfangs Puffer *)
+	(* <- @USER: Variantenspezifische Daten *)
+	
+	l_uxi_myOnlineChangeCount			:UDINT := 65535;	(* Online change counter *)	
+	l_fb_bps2_runSingleCommand		:fb_bps2_runSingleCommand;	(* BPS Baustein einzelnes Kommando ausführen *)
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Abfrage auf Online change *)
+IF l_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+
+	l_uxi_myOnlineChangeCount := _AppInfo.OnlineChangeCnt;
+	
+	(* Parameter übergeben *)
+	l_fb_bps2_runSingleCommand.i_IPv4AddressBpsServer 		:= i_IPv4AddressBpsServer;
+	l_fb_bps2_runSingleCommand.i_ui_tcpPortBpsServer 		:= i_ui_tcpPortBpsServer;
+	l_fb_bps2_runSingleCommand.i_netIdTcpIpServer 			:= i_netIdTcpIpServer;
+	l_fb_bps2_runSingleCommand.i_i_errorOffset 				:= i_i_errorOffset;
+	l_fb_bps2_runSingleCommand.i_connectionMode 				:= i_connectionMode;
+	l_fb_bps2_runSingleCommand.i_t_disconnectTimer 			:= i_t_disconnectTimer;
+	l_fb_bps2_runSingleCommand.i_errorDisplayMode 			:= i_errorDisplayMode;
+	l_fb_bps2_runSingleCommand.i_t_errorGracePeriod 		:= i_t_errorGracePeriod;
+	l_fb_bps2_runSingleCommand.i_performanceMode 			:= i_performanceMode;
+	l_fb_bps2_runSingleCommand.i_requestMode 					:= i_requestMode;
+	l_fb_bps2_runSingleCommand.i_t_requestTimer 				:= i_t_requestTimer;	
+	l_fb_bps2_runSingleCommand.i_t_timeoutWaitForAnswer 	:= i_t_timeoutWaitForAnswer;
+	l_fb_bps2_runSingleCommand.i_pvo_dataRequest 			:= ADR(l_request);
+	l_fb_bps2_runSingleCommand.i_udi_sizeOfDataRequest 	:= SIZEOF(l_request);
+	l_fb_bps2_runSingleCommand.i_pvo_dataAnswer 				:= ADR(l_answer);
+	l_fb_bps2_runSingleCommand.i_udi_sizeOfDataAnswer 		:= SIZEOF(l_answer);
+	l_fb_bps2_runSingleCommand.i_pvo_sendBuffer 				:= ADR(l_sendBuffer);
+	l_fb_bps2_runSingleCommand.i_ui_sizeOfSendBuffer 		:= SIZEOF(l_sendBuffer);
+	l_fb_bps2_runSingleCommand.i_pvo_receiveBuffer 			:= ADR(l_receiveBuffer);
+	l_fb_bps2_runSingleCommand.i_ui_sizeOfReceiveBuffer 	:= SIZEOF(l_receiveBuffer);
+		
+	a_user_updateCommand();
+	a_user_updateTypeReflectionTable();
+
+	(* Wenn ein Fehler aufgetreten ist, dann bleibt der Online change count auf 65k stehen - in dem Fall den Baustein nicht mehr aufrufen *)
+	IF l_uxi_myOnlineChangeCount = 65535 THEN
+		RETURN;
+	END_IF
+	
+END_IF
+
+(* Nach anforderungs Modus auf geänderte Daten Prüfen *)
+CASE i_requestMode OF
+
+	enBps2RequestMode.bps2RM_onRequestAndChangedData,
+	enBps2RequestMode.bps2RM_onRequestAndRequestTimerOrChangedData:
+		a_user_checkDataChange();
+
+END_CASE
+
+(* Bei einer positiven Flanke Anforderung, die empfangenen Daten löschen *)
+IF i_b_request THEN
+	IF NOT l_fb_bps2_runSingleCommand.i_b_request THEN
+		a_userPrepareRequest();
+		MEMSET(destAddr := ADR(l_answer), fillByte := 16#00, n := SIZEOF(l_answer));
+	END_IF
+END_IF
+
+(* BPS Baustein einzelnes Kommando ausführen aufrufen *)
+l_fb_bps2_runSingleCommand(
+	i_b_request						:= i_b_request,
+	io_fb_jsonReader				:= io_fb_jsonReader,
+	io_fb_jsonWriter				:= io_fb_jsonWriter,
+	io_fb_displayErrorReport	:= io_fb_displayErrorReport,
+	o_b_busy							=> o_b_busy,
+	o_b_success						=> o_b_success,
+	o_b_error						=> o_b_error,
+	o_bpsErrorId					=> o_bpsErrorId,
+	o_jsonError						=> o_jsonError,
+	o_udi_adsErrorId				=> o_udi_adsErrorId,
+	o_ptstr_bpsServerError		=> o_ptstr_bpsServerError
+);
+
+(* Wenn neue Daten empfangen wurden, dann diese ausgeben *)
+IF l_fb_bps2_runSingleCommand.o_udi_dataUpdateCounter <> o_udi_dataUpdateCounter THEN
+	o_b_dataConsistent 		:= FALSE;
+	o_data						:= l_answer;
+	o_lastSuccessfulRequest := l_request;
+	o_udi_dataUpdateCounter := l_fb_bps2_runSingleCommand.o_udi_dataUpdateCounter;
+	o_b_dataConsistent		:= TRUE;
+	o_b_dataValid				:= TRUE;
+END_IF
+]]></ST>
+    </Implementation>
+    <Action Name="a_user_checkDataChange" Id="{32e5b568-45a5-4521-b650-90006f4195c5}">
+      <Implementation>
+        <ST><![CDATA[(* a_user_checkDataChange *)
+(* Prüfen ob sich die Eingangsdaten geändert haben - Die Information wird dann verwendet um eine neue Anforderung bei Datenänderung zu senden *)
+
+(* @USER: Variantenspezifischer Vergleich für data change -> *)
+l_fb_bps2_runSingleCommand.i_b_dataChange := 
+	l_request.blumOrder <> o_lastSuccessfulRequest.blumOrder;
+(* <- @USER: Variantenspezifischer Vergleich für data change *)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_user_updateCommand" Id="{2b57cfc0-357b-4914-b586-5d693bd4695e}">
+      <Implementation>
+        <ST><![CDATA[(* a_user_updateCommand *)
+(* Kommando übergeben *)
+
+(* @USER: Variantenspezifisches Kommando übergeben -> *)
+l_fb_bps2_runSingleCommand.i_ptstr_command	:= ADR(BPS2_getPacking.c_str_bps2_getPacking_command);
+(* <- @USER: Variantenspezifisches Kommando übergeben *)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_user_updateTypeReflectionTable" Id="{c97071a4-99f1-45e7-b843-cc055b023889}">
+      <Implementation>
+        <ST><![CDATA[(* a_user_updateTypeReflectionTable *)
+(* Aufruf aller Datentyp Reflextions Tabellen, die für diese Variante benötigt werden *)
+
+(* @USER: Variantenspezifische Datentyp Reflexions Tabellen -> *)
+IF BPS2_getPacking._fb_bps2Ref_getPacking_request.o_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+	BPS2_getPacking._fb_bps2Ref_getPacking_request();
+END_IF
+
+IF NOT BPS2_getPacking._fb_bps2Ref_getPacking_request.o_b_done THEN
+	l_uxi_myOnlineChangeCount := 65535;
+END_IF
+
+IF BPS2_getPacking._fb_bps2Ref_getPacking_answer.o_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+	BPS2_getPacking._fb_bps2Ref_getPacking_answer();
+END_IF
+
+IF NOT BPS2_getPacking._fb_bps2Ref_getPacking_answer.o_b_done THEN
+	l_uxi_myOnlineChangeCount := 65535;
+END_IF
+
+l_fb_bps2_runSingleCommand.i_pt_jsonTypeRefTableAnswer				:= ADR(BPS2_getPacking._fb_bps2Ref_getPacking_answer.o_typeReflectionTable);
+l_fb_bps2_runSingleCommand.i_ui_nbOfElementsTypeRefTableAnswer 	:= BPS2_getPacking._fb_bps2Ref_getPacking_answer.oc_ui_nbOfElementsTypeReflectionTable;
+
+l_fb_bps2_runSingleCommand.i_pt_jsonTypeRefTableRequest				:= ADR(BPS2_getPacking._fb_bps2Ref_getPacking_request.o_typeReflectionTable);
+l_fb_bps2_runSingleCommand.i_ui_nbOfElementsTypeRefTableRequest 	:= BPS2_getPacking._fb_bps2Ref_getPacking_request.oc_ui_nbOfElementsTypeRefTable;
+(* <- @USER: Variantenspezifische Datentyp Reflexions Tabellen *)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_userPrepareRequest" Id="{1c9981eb-4151-4654-8251-95101d8c6430}">
+      <Implementation>
+        <ST><![CDATA[(* a_userPrepareRequest *)
+(* Die Eingangsdaten in die Anforderung kopieren *)
+
+(* @USER: Variantenspezifische Anforderung kopieren -> *)
+l_request.blumOrder 		:= i_blumOrder;
+(* <- @USER: Variantenspezifische Anforderung kopieren *)
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,211 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_scDebugger_createNewEntry" Id="{9e274a4f-468f-4b44-ae10-2046830c0694}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_scDebugger_createNewEntry : BOOL
+(*
+short description :  Erzeugt einen neuen Eintrag im Logging Array
+versionNo.        :  3.01
+adaptationNo.     :  1.00 <= for version control of system-dependent adjustments 
+date              :  2020-09-30
+programmer        :  Alge Thomas 
+
+(c) BLUM, 2020 
+
+
+changes to version      :  1.00     on <2021-05-25> by <alt>: 	-  Für die Arraygröße die Globale Variable "c_ui_scDbg_maxLogEntrys" statt dem Fixwert 100 verwendet
+																					-  Tasksicherer Aufruf: "_b_scDbg_createNewEntry_IsActive", "_ptr_scDbg_newEntry_fb_scDebugger"
+																					- 	alle lokalen Variablen sind jetzt global(scDbgGlobal_Configuration) deklariert -> tasksicherer Aufruf
+																					-  Code formatiert
+changes to version      :  3.00     on <2022-08-31> by <alt>: 	- 	Beispiel für Implementierung im Kommentar korrigiert
+changes to version      :  ?.??     on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation   :  ?.??     on <yyyy-mm-dd> by <name>: - .... 
+*)
+(*#Begin-Wiki "f_scDebugger_createNewEntry"#*)
+(* Der Baustein verwendet den übergebenen Pointer des "fb_scDebugger" um Zugriff auf diese Instanz zu erhalten.
+   Er beschreibt alle IO und I Variablen dieses Bausteins mit Hilfe von Pointern die im "fb_scDebugger" lokal erzeugt werden.
+	Somit sollte der Baustein sehr performant sein und der ursprüngliche Baustein muss von der Belegung nicht angepasst werden und bleibt abwärts kompatibel. 
+
+	Der Baustein kann direkt in der Schrittkette aufgerufen werden um einen neuen Eintrag im Logfile zu erzeugen.
+	Jeder Aufruf erzeugt eine neue Zeile mit den aktuellen Parametern vom übergebenen FB "fb_scDebugger"
+	In Kombination mit der Funktion "f_scDebugger_updateDescription",
+	kann so z. B. eine neue Zeile mit anderen Kommentaren bei gleicher Schrittnummer erzeugt werden ( siehe Beispiel).
+	
+
+Beispiele:
+
+
+REPEAT
+
+	l_b_repeat := FALSE;	(* repeatBit	 *)
+	CASE l_i_sc_connect OF
+
+	0:	(* init *)
+
+		f_scDebugger_updateDescription('init', ADR(l_fb_scDebugger_sc));
+		l_i_sc_connect := l_i_sc_connect + 10;
+		l_b_repeat:=TRUE;
+
+	10: (* Daten senden *)
+		f_scDebugger_updateDescription('send data', ADR(l_fb_scDebugger_sc));
+
+		l_fb_ton_timeout(in:=true,pt:=t#2s);
+		
+		l_fb_sendData(i_b_execute:=true);
+		IF NOT l_fb_sendData.o_b_busy THEN
+			l_i_sc_connect := l_i_sc_connect + 10;
+			l_b_repeat:=TRUE;
+		ELSIF l_fb_ton_timeout.Q THEN
+			f_scDebugger_createNewEntry(, ADR(l_fb_scDebugger_sc));
+			f_scDebugger_updateDescription('send data: timout elapsed', ADR(l_fb_scDebugger_sc));
+			l_i_sc_connect := l_i_sc_connect + 10;
+			l_b_repeat:=TRUE;
+		END_IF
+
+	20:(* Sendevorgang anstoßen *)
+		f_scDebugger_updateDescription(CONCAT('received data -> ',l_fb_sendData.o_str_data), ADR(l_fb_scDebugger_sc));
+		l_i_sc_connect := l_i_sc_connect + 10;
+		l_b_repeat:=TRUE;
+		
+
+END_CASE
+
+	(* Schrittkettendebugging *)
+	l_fb_scDebugger_sc(
+							i_b_debug							:= i_b_debug,
+							io_i_step							:= l_i_sc_connect ,
+							io_b_stepFw							:= l_b_dbgStepFw ,
+							io_b_repeat							:= l_b_repeat ,
+							io_startRecTime					:= l_dbg_startRecTime,
+							io_logArray							:= l_dbg_scLog 
+	);
+
+
+	UNTIL l_b_repeat = FALSE
+END_REPEAT;
+(*#End-Wiki "f_scDebugger_createNewEntry"#*)
+
+
+*)
+
+VAR_INPUT
+	i_ptr_fb_scDebugger								:POINTER TO fb_scDebugger;	
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Verhindern von Aurfufen aus höher priorisierten Tasks *)
+IF NOT TestAndSet(_b_scDbg_createNewEntry_IsActive) THEN
+	(* Aufruf aus anderem Task ist gerade aktiv, Baustein verlassen *)
+	RETURN;
+END_IF
+(* Alle Eingangsvariablen auf globale Variablen legen.
+	damit mit sie nicht durch einen anderen Taskaufruf überschrieben werden können *)
+_ptr_scDbg_newEntry_fb_scDebugger 	:= i_ptr_fb_scDebugger;
+
+IF _ptr_scDbg_newEntry_fb_scDebugger^.l_udi_occ <> _AppInfo.OnlineChangeCnt  THEN
+	(* Blockierung aufheben *)
+	_b_scDbg_createNewEntry_IsActive := FALSE;
+	(* Pointer im "fb_scDebugger" wurden nicht aktualisiert, Baustein verlassen *)
+	RETURN;
+END_IF
+
+(* Nur aufrufen wenn Debugging aktiviert ist *)
+IF _ptr_scDbg_newEntry_fb_scDebugger^.i_b_debug THEN
+	(* Laufzeitmessung stoppen *)
+	_fb_scDbg_newEntry_dbgCpuCounter();
+
+	(* Logeinträge um 1 nach hinten verschieben *)
+	FOR _i_scDbg_newEntry_logArrayIterator := c_i_scDbg_maxLogEntrys TO 2 BY -1 DO
+		_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[_i_scDbg_newEntry_logArrayIterator]:= _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[_i_scDbg_newEntry_logArrayIterator -1];
+	END_FOR
+	(* Timestamp String erstellen *)
+	_fb_scDbg_newEntry_timeStampToString();
+
+	(* Template laden *)
+	_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1] 	:= _ptr_scDbg_newEntry_fb_scDebugger^.lc_str_template;
+
+	(* Zeitstempel im Template ersetzen *)
+	_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1] 	:= REPLACE( STR1	:= _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1],
+																									STR2 	:=  _fb_scDbg_newEntry_timeStampToString.o_str_timestamp,
+																									L		:= LEN(_fb_scDbg_newEntry_timeStampToString.o_str_timestamp),
+																									P		:= _ptr_scDbg_newEntry_fb_scDebugger^.lc_i_startPositionTimeStamp);
+
+	(* Schrittzähler Eintrag erzeugen *)
+	IF _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_stepcounterDescription^ <> '' THEN
+	(* Schrittzähler Beschreibung wurde angegeben *)
+		_str_scDbg_newEntry_stepcounterDescription := CONCAT(_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_stepcounterDescription^,':');
+	ELSE
+		(* keine Beschreibung wurde angegeben, allgemeine Beschreibung einfügen *)
+		_str_scDbg_newEntry_stepcounterDescription:='Step: ';
+	END_IF
+
+	(* Schrittzähler Beschreibung und Schrittzählerwert zusammen setzen *)
+	_str_scDbg_newEntry_stepcounterDescription := CONCAT(_str_scDbg_newEntry_stepcounterDescription,INT_TO_STRING(_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_i_step^));
+
+	(* Auf 23 mit Leerzeichen auffüllen (Lesbarkeit) *)
+	IF LEN(_str_scDbg_newEntry_stepcounterDescription) < _ptr_scDbg_newEntry_fb_scDebugger^.lc_i_lenStepCounterDescription THEN
+		_str_scDbg_newEntry_stepcounterDescription := CONCAT(_str_scDbg_newEntry_stepcounterDescription, LEFT(_ptr_scDbg_newEntry_fb_scDebugger^.lc_str_fill, (_ptr_scDbg_newEntry_fb_scDebugger^.lc_i_lenStepCounterDescription - LEN(_str_scDbg_newEntry_stepcounterDescription))));
+	END_IF
+
+	(* Schrittzähler im Template ersetzen *)
+	_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1] 	:= REPLACE( STR1	:= _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1],
+																									STR2 	:= _str_scDbg_newEntry_stepcounterDescription,
+																									L		:= LEN(_str_scDbg_newEntry_stepcounterDescription),
+																									P		:= _ptr_scDbg_newEntry_fb_scDebugger^.lc_i_startPositionStepCounterDescription);
+
+
+
+	(* Beschreibung an Logeintrag anhängen *)
+	_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1] := CONCAT(	_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1],
+																								_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_description^);
+
+	IF LEN(_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_description^) < _ptr_scDbg_newEntry_fb_scDebugger^.lc_i_lenDescription THEN
+		(* Auf 50 Zeichen mit Leerzeichen auffüllen (Lesbarkeit) *)
+		_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1] := CONCAT(	_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[1],
+																									LEFT(	_ptr_scDbg_newEntry_fb_scDebugger^.lc_str_fill,
+																											_ptr_scDbg_newEntry_fb_scDebugger^.lc_i_lenDescription - LEN(_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_description^)));
+	END_IF
+
+
+	(* Zeitmessung in vorletzten Eintrag schreiben *)
+
+	(* Zeit ermitteln *)
+	_scDbg_newEntry_runningTime.dwLowPart		:= _fb_scDbg_newEntry_dbgCpuCounter.cpuCntLoDW - _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_startRecTime^.dwLowPart;
+	_scDbg_newEntry_runningTime.dwHighPart		:= _fb_scDbg_newEntry_dbgCpuCounter.cpuCntHiDW - _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_startRecTime^.dwHighPart;
+
+	(* Zeitüberlauf korrigieren *)
+	IF _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_startRecTime^.dwLowPart > _fb_scDbg_newEntry_dbgCpuCounter.cpuCntLoDW THEN
+		_scDbg_newEntry_runningTime.dwHighPart := _scDbg_newEntry_runningTime.dwHighPart -1;
+	END_IF
+
+	(* Zeitwert in lesbares Format formatieren *)
+	_str_scDbg_newEntry_runningTime := UINT64_TO_STRING(_scDbg_newEntry_runningTime);
+	IF LEN(_str_scDbg_newEntry_runningTime) < 8 THEN
+		(* Führende 0 bei Werten unter 1s voranstellen *)
+		_str_scDbg_newEntry_runningTime := REPLACE( 	STR1	:='00000000',
+																	STR2 	:= _str_scDbg_newEntry_runningTime,
+																	L		:= LEN(_str_scDbg_newEntry_runningTime),
+																	P		:= 9 - LEN(_str_scDbg_newEntry_runningTime));
+	END_IF
+	(* Punkt für 4 Kommastellen der ms einfügen *)
+	_str_scDbg_newEntry_runningTime	:= INSERT(_str_scDbg_newEntry_runningTime,'.',LEN(_str_scDbg_newEntry_runningTime)-4);
+	(* 's ' 4 Zeichen vor dem Komma Punkt einfügen *)
+	_str_scDbg_newEntry_runningTime	:= INSERT(_str_scDbg_newEntry_runningTime,'s ',FIND(_str_scDbg_newEntry_runningTime,'.')-4);
+	(* 'ms' am Schluss anhängen *)
+	_str_scDbg_newEntry_runningTime	:= CONCAT(_str_scDbg_newEntry_runningTime,'ms');
+
+	(* Zeitmessung an vorletzten Logeintrag anhängen *)
+	_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[2] 	:= CONCAT(_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[2],' RunningTime: ');
+	_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[2]	:= CONCAT(_ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_str_LogArray^[2], _str_scDbg_newEntry_runningTime);
+
+	(* Zeitmessung neu triggern *)
+	_fb_scDbg_newEntry_dbgCpuCounter(
+		cpuCntLoDW=> _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_startRecTime^.dwLowPart,
+		cpuCntHiDW=> _ptr_scDbg_newEntry_fb_scDebugger^.l_ptr_startRecTime^.dwHighPart
+	);
+END_IF
+(* Blockierung aufheben *)
+_b_scDbg_createNewEntry_IsActive := FALSE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,47 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <GVL Name="scDbgGlobal_Configuration" Id="{cb3ad3d1-486b-4c3f-a74e-99e259f4403f}">
+    <Declaration><![CDATA[(*
+short description :  Global Configuration scDebugger
+versionNo.        :  2.00
+adaptationNo.     :  1.00 <= for version control of system-dependent adjustments 
+date              :  2021-05-25
+programmer        :  Alge Thomas
+
+(c) BLUM, 2021
+
+changes to version      :  ?.??     on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation   :  ?.??     on <yyyy-mm-dd> by <name>: - ....
+
+Funktionen sind in TwinCat nicht tasksicher. Das beduetet, dass ein aktiver Funktionsaufruf jederzeit durch einen höher priorisierten Task unterbrochen werden kann.
+Ist eine Funktion aktiv, werden weitere Aufrufe durch andere Task verhindert. Dadruch können Logeinträge verloren gehen, was in Kauf genommen wird.
+Da beim Aufruf einer Funktion alle lokalen Variablen initialisert werden, würde ein höher priorisierter Task nieder prioren Task die Werte löschen.
+Deshalb müssen alle Variablen die für interne Abläufe benötigt werden global deklariert sein.
+*)
+VAR_GLOBAL
+	_b_scDbg_updDesc_IsActive								:BOOL;													(* Aufruf aktiv. Verhindert parallele Aufrufe durch andere Tasks *)
+	_ptr_scDbg_updDesc_fb_scDebugger						:POINTER TO fb_scDebugger;							(* Pointer auf Adresse vom "fb_scDebugger" *)
+	_str_scDbg_updDesc_description						:STRING(c_i_scDbg_nrOfCharLogEntry);			(* Neue Beschreibung die eingetragen werden soll *)
+	_str_scDbg_updDesc_logEntry							:STRING(c_i_scDbg_nrOfCharLogEntry);			(* Zwischenspeicher für Logeintrag der verändert wird *)
+	_str_scDbg_updDesc_stepcounterDescription			:STRING(c_i_scDbg_nrOfCharDescription);		(* Schrittkettenzähler Beschreibung *)
+
+	_b_scDbg_createNewEntry_IsActive						:BOOL;													(* Aufruf aktiv. Verhindert parallele Aufrufe durch andere Tasks *)
+	_ptr_scDbg_newEntry_fb_scDebugger					:POINTER TO fb_scDebugger;							(* Pointer auf Adresse vom "fb_scDebugger" *)
+	_i_scDbg_newEntry_logArrayIterator					:INT;														(* Zeiger der zum Verschieben der Logeinträge verwendet wird *)
+	_str_scDbg_newEntry_runningTime						:STRING;													(* Laufzeit in lesbares Format umgewandelt *)
+	_str_scDbg_newEntry_stepcounterDescription		:STRING(c_i_scDbg_nrOfCharDescription);		(* Schrittkettenzähler Beschreibung *)
+	_scDbg_newEntry_runningTime							:T_ULARGE_INTEGER;									(* LDINT - Laufzeit Genauigkeit 0,1ms (100ns) *)
+	_fb_scDbg_newEntry_dbgCpuCounter						:GETCPUCOUNTER;										(* Zyklusticker der CPU  in 100ns *)
+	_fb_scDbg_newEntry_timeStampToString				:fb_timestampToString:=(i_si_timeFormat:=3);	(* Zeistempel formatieren i_si_timeFormat:=3	|	(d.m.yyyy)	|	'31.1.2048'*)
+END_VAR
+
+VAR_GLOBAL CONSTANT
+	c_i_scDbg_maxLogEntrys									:INT	(2..200) 		:= 100;						(* Anzal der Logeinträge *)
+	c_i_scDbg_nrOfCharDescription							:INT	(1..80)			:= 80;						(* Anzahl der Zeichen für die Beschreibung *)
+	c_i_scDbg_nrOfCharLogEntry								:INT	(140..255)		:= 255;						(* Anzahl der Zeichen pro Logeintrag *)
+	c_udi_scDbg_SIZEOFLogEntry								:UDINT(141..256)		:= 256;						(* SIZEOF Logeintrag: c_i_scDbg_nrOfCharLogEntry +1 *)
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

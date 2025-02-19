@@ -1,0 +1,713 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_IPscTcpSimpleRequestResponse" Id="{6da771ac-7a02-492e-8e22-044aa9705647}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_IPscTcpSimpleRequestResponse
+(*
+short description : IP Socket Communication - Simple Request Response
+versionNo. 			: 1.00
+adaptationNo. 		: 1.00 <= for version control of system-dependent adjustments 
+date					: 2019-11-11
+programmer 			: Mario Greisdorfer <grem>
+TwinCAT support	: TC2 / TC3
+
+(c) Julius Blum GmbH, 2019
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	TcpIP.lib, Standard.lib, TcSystem.lib, fb_IPscTcpClientSocket, fb_IPscTcpSocketReceive, fb_IPscTcpSocketSend
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein Verbindet sich mittels TCP als Client mit einem remote Host und kann mit diesem Daten austauschen (Senden/Empfangen).
+	Mit mode kann man den Betriebsmodus des Bausteines anwählen, der bei execute ausgeführt wird. Wenn Daten empfangen werden, dann
+	kann man mit der stopCondition die Stop bedingnung für das empfangen angeben. Zu Sendende Daten werden unter sendBlock angegeben und
+	Empfangene Daten werden in den receiveBuffer geschrieben. Je nach Parametrierung wird die Verbindung automatisch hergestellt und wieder
+	getrennt.
+
+Anwendung:
+----------
+	Der Baustein implementiert das Execute-Busy Muster. Sämtliche Pointer und größen müssen während der Ausführung zyklisch übergeben werden.
+	Die Parametrierung muss vor dem Aufruf gesetzt werden und darf sich während der ausführung nicht ändern (Ausnahme nächster Satz).
+	Wenn der Befehl vor dem Ablauf der Timeout Zeit abgebrochen werden soll, kann das Timeout(s) während der Ausführung auf t#0ms gestellt werden - der
+	Baustein bricht dann intern mit dem Fehler "1861 Timeout elapsed" ab.	
+
+*)
+
+VAR_INPUT
+
+	i_b_execute											:BOOL;	(* Befehl ausführen *)
+	i_mode												:enIPscSimpleRequestResponseMode;			(* Modus auswählen *)
+	i_receiveStopCondition							:enIPscSimpleRequestResponseStopCondition;(* Stopp Bedingung *)
+	i_udi_stopCondition_numberOfBytes			:UDINT;	(* Stopp Bedingung Stopp nach x Bytes *)
+	i_str_stopCondition_terminationString		:STRING(c_ui_IPscMaximumLenghtOfTerminationString);	(* Stopp Bedingung Stopp nach Abschlussstring *)
+	i_t_stopCondition_receivePollingInterval	:TIME := t#0ms;	(* Polling Intervall in dem Daten empfangen (Abgefragt) werden *)
+	i_t_stopCondition_receiveTimeout				:TIME := t#5s;		(* Timeout wie lange auf dir Stopp Bedingung gewartet wird (Nach ablauf kommt 1861 Timeout Elapsed) *)
+	i_pvo_sendBlock									:PVOID;	(* Adresse des Sendeblocks *)
+	i_udi_sizeOfSendBlock							:UDINT;	(* Größe des Sendeblocks *)
+	i_pvo_receiveBuffer								:PVOID;	(* Adresse des Empfangspuffers *)
+	i_udi_sizeOfReceiveBuffer						:UDINT;	(* Größe des Empfangspuffer *)
+	i_b_abortWaitingForStopCondition				:BOOL;	(* Warten auf Stopp Bedingung abbrechen. Es wird mit Fehler abgerbrochen (1823 Request is aborted) *)
+
+	i_b_autoConnectOnSendOrReceive				:BOOL := TRUE;	(* Verbindung bei Sende-/Empfangskommando automatisch aufbauen *)
+	i_b_autoDisconnectAfterSendOrReceive		:BOOL := TRUE;	(* Verbindung nach Sende-/Empfangskommando automatisch trennen *)
+	i_b_autoDisconnectOnSendOrReceiveErrors	:BOOL := TRUE; (* Verbindung bei Sende-/Empfangsfehlern automatisch trennen *)
+	i_i_autoRetriesOnSocketConnect				:INT := 0;	(* Anzahl Verbindungsversuche beim Verbinden bis ein Fehler ausgegeben wird *)
+
+	i_remoteIPv4Address								:T_IPv4Addr;(* IPv4 Adresse des Host (TCP Server) *)
+	i_ui_remotePort									:UINT;		(* TCP Port Adresse der Host Applikation *)
+	i_netIdTcpIpServer								:T_AmsNetId := c_IPscDefaultTcpIpServerNetId;	(* NetID des Beckhoff TCP/IP Servers *)
+	i_t_timeoutSocketConnect						:TIME := c_t_IPscDefaultSocketConnectTimeout;	(* Timeout verbindung mit socket herstellen *)
+	i_t_timeoutSocketClose							:TIME := c_t_IPscDefaultSocketOperationTimeout;	(* Timeout socket schließen *)
+	i_t_timeoutReceive								:TIME := c_t_IPscDefaultSocketOperationTimeout; (* Timeout Daten empfangen *)
+	i_t_timeoutSend									:TIME := c_t_IPscDefaultSocketOperationTimeout;	(* Timeout Daten empfangen *)
+
+END_VAR
+
+VAR_OUTPUT
+
+	o_b_connected									:BOOL;		(* Socket verbunden *)
+	o_b_busy											:BOOL;		(* Baustein Busy (Befehl wird bearbeitet) *)
+	o_udi_bytesReceived							:UDINT;		(* Anzahl der bisher empfangenen Bytes *)
+	o_b_error										:BOOL;		(* Fehler *)
+	o_udi_adsErrorId								:UDINT;		(* ADS Fehler ID *)
+
+END_VAR
+
+VAR
+
+	l_stepCounterMainSequence :(										(* Hauptschrittkette *)
+		sc_waitForExecute													:= 0,
+		sc_checkIfConnect													,
+		sc_connect															,
+		sc_waitUntilConnected											,
+		sc_checkIfSend														,
+		sc_send																,
+		sc_waitUntilSend													,
+		sc_terminateSend													,
+		sc_checkIfReceive													,
+		sc_startStopConditionReceiveTimeout							,
+		sc_receive															,
+		sc_waitUntilReceived												,
+		sc_terminateReceive												,
+		sc_checkAllDataReceived											,
+		sc_waitReceivePollingInterval									,
+		sc_checkIfDisconnect												,
+		sc_disconnect														,
+		sc_waitUntilDisconnected										,
+		sc_commandCompletedSuccessfully								,
+		sc_errorConnect													:= 100,
+		sc_errorDisconnect												,
+		sc_errorSend														,
+		sc_errorReceive													,
+		sc_disconnectOnSendOrReceiveError							,
+		sc_error
+	) := 0;
+
+	l_usi_iterationCounterMainSequence		:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycleMainSequence					:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+
+	l_i_connectRetryCount						:INT;		(* Zahler Verbindungsversuche *)
+
+	l_fb_tonReceivePollingInterval			:TON;		(* Verzögerungszeit Polling Intervall *)
+	l_fb_tonStopConditionReceiveTimeout		:TON;		(* Timeout warte auf Stopp Bedingung *)
+
+	l_fb_IPscTcpClientSocket					:fb_IPscTcpClientSocket;	(* Baustein Socket Verbindung *)
+	l_fb_IPscTcpSocketReceive					:fb_IPscTcpSocketReceive;	(* Baustein Daten empfangen *)
+	l_fb_IPscTcpSocketSend						:fb_IPscTcpSocketSend;		(* Baustein Daten senden *)
+
+END_VAR
+
+VAR CONSTANT
+
+	lc_usi_maximumNumberOfIterationsMainSequence		:USINT := USINT#20;	(* Maximale Iterationen der Hauptschrittkette in einem Zyklus *)
+	lc_adsErrorCodes											:(							(* ADS Error Codes *)
+		IPscAdsError_noError							:= 0,
+		IPscAdsError_outOfMemory 					:= 1802,
+		IPscAdsError_requestIsAborted				:= 1823,
+		IPscAdsError_timeoutElapsed				:= 1861
+	) := 0;
+
+END_VAR
+(*
+Beispielaufruf:
+---------------
+
+(* Deklaration *)
+l_fb_IPscSimpleRequestResponse		:fb_IPscSimpleRequestResponse := (
+	i_receiveStopCondition							:= IPscSrrStopCondition_stopAfterTerminationStringWithTimeout,	(* <- Stopp Bedingung beim Empfangen *)
+	i_udi_stopCondition_numberOfBytes			:= 0,					(* <- Bei Stopp Bedingung "Stoppe nach x Bytes", die Anzahl der Bytes *)
+	i_str_stopCondition_terminationString		:= '$R$N',			(* <- Bei Stopp Bedingung "Stoppe nach Abschlussstring", der Abschlussstring *)
+	i_t_stopCondition_receivePollingInterval	:= t#100ms,			(* <- Polling Intervall wenn nichts Empfangen wurde und die Stopp Bedingung noch nicht erfüllt ist *)
+	i_t_stopCondition_receiveTimeout				:= t#3s,				(* <- Timeout warten auf Stopp Bedingung wenn angewählt (Bei Ablauf wird 1861 Timeout Elapsed zurückgegeben) *)
+	i_b_autoConnectOnSendOrReceive				:= TRUE,				(* <- Automatisch Verbinden wenn senden oder empfangen angewählt wurde *)
+	i_b_autoDisconnectAfterSendOrReceive		:= FALSE,			(* <- Automatisch Verbindung trennen nachdem gesendet oder empfangen wurde *)
+	i_b_autoDisconnectOnSendOrReceiveErrors	:= TRUE,				(* <- Automatisch Verbindung trennen bei einem Übertragungsfehler *)
+	i_i_autoRetriesOnSocketConnect				:= 0,					(* <- Anzahl der Verbindungsversuche beim Verbinden *)
+	i_remoteIPv4Address								:= '10.91.x.x',	(* <- IP Adresse des remote TCP Servers *)
+	i_ui_remotePort									:= 666,				(* <- Remote Port des TCP Servers *)
+	(* Optional ->
+	i_netIdTcpIpServer								:= '',				(* <- NetID des TCP/IP Servers *)
+	i_t_timeoutSocketConnect						:= t#45s,			(* <- Timeout für TCP Verbindung aufbauen (Socket connect) *)
+	i_t_timeoutSocketClose							:= t#5s,				(* <- Timeout für TCP Verbindung schließen (Socket close) *)
+	i_t_timeoutReceive								:= t#5s,				(* <- Timeout für Daten empfangen (SocketReceive) *)
+	i_t_timeoutSend									:= t#5s				(* <- Timeout für Daten senden (SocketSend) *)
+	<- *)
+);
+
+(* Programmaufruf *)
+CASE l_i_stepCounter OF
+
+	0: (* Start Datenübertragung *)
+		l_fb_IPscSimpleRequestResponse(
+			i_b_execute						:= TRUE,
+			i_mode							:= IPscSrrMode_sendAndReceive,
+			i_pvo_sendBlock				:= ADR(l_sendData),
+			i_udi_sizeOfSendBlock		:= SIZEOF(l_sendData),
+			i_pvo_receiveBuffer			:= ADR(l_receiveBuffer),
+			i_udi_sizeOfreceiveBuffer	:= SIZEOF(l_receiveBuffer)
+		);
+		IF l_fb_IPscSimpleRequestResponse.o_b_busy THEN
+			l_i_stepCounter := 1;
+		END_IF
+
+	1: (* Warte übertragung fertig *)
+		l_fb_IPscSimpleRequestResponse(
+			i_b_execute						:= TRUE,
+			i_mode							:= IPscSrrMode_sendAndReceive,
+			i_pvo_sendBlock				:= ADR(l_sendData),
+			i_udi_sizeOfSendBlock		:= SIZEOF(l_sendData),
+			i_pvo_receiveBuffer			:= ADR(l_receiveBuffer),
+			i_udi_sizeOfreceiveBuffer	:= SIZEOF(l_receiveBuffer)
+		);
+		IF NOT l_fb_IPscSimpleRequestResponse.o_b_busy THEN
+			l_i_stepCounter := 2;
+		END_IF
+
+	2: (* Fertig *)
+		l_fb_IPscSimpleRequestResponse(
+			i_b_execute						:= FALSE,
+			i_mode							:= IPscSrrMode_sendAndReceive
+		);
+
+END_CASE
+
+*)]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_usi_iterationCounterMainSequence := 0 TO lc_usi_maximumNumberOfIterationsMainSequence DO l_b_loopCycleMainSequence := FALSE;
+
+	CASE l_stepCounterMainSequence OF
+
+		sc_waitForExecute:
+		(* Warten auf anforderung Befehl ausführen (i_b_execute) *)
+			IF i_b_execute THEN
+				o_b_busy 					:= TRUE;
+				o_b_error					:= FALSE;
+				o_udi_bytesReceived 		:= UDINT#0;
+				o_udi_adsErrorId 			:= UDINT#0;
+				l_i_connectRetryCount	:= INT#0;
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_checkIfConnect:
+		(* Prüfen ob eine Verbindung hergestellt werden muss *)
+			CASE i_mode OF
+				IPscSrrMode_connect,
+				IPscSrrMode_send,
+				IPscSrrMode_receive,
+				IPscSrrMode_sendAndReceive:
+
+					IF NOT o_b_connected AND
+						(i_b_autoConnectOnSendOrReceive OR
+						i_mode = IPscSrrMode_connect) THEN
+						(* Verbindung herstellen *)
+						a_nextStepMainSequence();
+					ELSE
+						(* Verbindung bereits hergestellt *)
+						l_stepCounterMainSequence	:= sc_checkIfSend;
+						l_b_loopCycleMainSequence	:= TRUE;
+					END_IF
+
+			ELSE
+				(* Keine Verbindung herstellen *)
+				l_stepCounterMainSequence	:= sc_checkIfSend;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_CASE
+
+
+		sc_connect:
+		(* Verbinden *)
+			l_fb_IPscTcpClientSocket(
+				i_b_connect					:= TRUE,
+				i_remoteIPv4Address		:= i_remoteIPv4Address,
+				i_ui_remotePort			:= i_ui_remotePort,
+				i_netIdTcpIpServer		:= i_netIdTcpIpServer,
+				i_t_timeoutSocketConnect:= i_t_timeoutSocketConnect,
+				o_b_connected				=> o_b_connected
+			);
+			IF l_fb_IPscTcpClientSocket.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_errorConnect;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_IPscTcpClientSocket.o_b_connected THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_waitUntilConnected:
+		(* Warten bis Verbunden *)
+			l_fb_IPscTcpClientSocket(
+				i_b_connect					:= TRUE,
+				i_t_timeoutSocketConnect:= i_t_timeoutSocketConnect,
+				o_b_connected				=> o_b_connected
+			);
+			IF l_fb_IPscTcpClientSocket.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_errorConnect;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_IPscTcpClientSocket.o_b_connected THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_checkIfSend:
+		(* Prüfen ob Daten gesendet werden *)
+			CASE i_mode OF
+				IPscSrrMode_send,
+				IPscSrrMode_sendAndReceive:
+					(* Daten senden *)
+					a_nextStepMainSequence();
+			ELSE
+				(* Keine Daten senden *)
+				l_stepCounterMainSequence	:= sc_checkIfReceive;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_CASE
+
+
+		sc_send:
+		(* Senden *)
+			l_fb_IPscTcpSocketSend(
+				i_b_execute				:= TRUE,
+				i_pvo_sendBlock		:= i_pvo_sendBlock,
+				i_udi_sizeOfSendBlock:= i_udi_sizeOfSendBlock,
+				i_pt_socket				:= ADR(l_fb_IPscTcpClientSocket.o_socket),
+				i_netIdTcpIpServer	:= i_netIdTcpIpServer,
+				i_t_timeout				:= i_t_timeoutSend
+			);
+			IF l_fb_IPscTcpSocketSend.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_errorSend;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_IPscTcpSocketSend.o_b_busy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_waitUntilSend:
+		(* Warten bis gesendet wurde *)
+			l_fb_IPscTcpSocketSend(
+				i_pvo_sendBlock		:= i_pvo_sendBlock,
+				i_udi_sizeOfSendBlock:= i_udi_sizeOfSendBlock,
+				i_pt_socket				:= ADR(l_fb_IPscTcpClientSocket.o_socket),
+				i_t_timeout				:= i_t_timeoutSend
+			);
+			IF l_fb_IPscTcpSocketSend.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_errorSend;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_IPscTcpSocketSend.o_b_busy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_terminateSend:
+		(* Senden abschließen *)
+			l_fb_IPscTcpSocketSend(
+				i_b_execute	:= FALSE
+			);
+			a_nextStepMainSequence();
+
+
+		sc_checkIfReceive:
+		(* Prüfen ob Daten empfangen werden *)
+			CASE i_mode OF
+				IPscSrrMode_receive,
+				IPscSrrMode_sendAndReceive:
+					(* Daten empfangen *)
+					a_nextStepMainSequence();
+			ELSE
+				(* Keine Daten empfangen *)
+				l_stepCounterMainSequence	:= sc_checkIfDisconnect;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_CASE
+
+
+		sc_startStopConditionReceiveTimeout:
+		(* Starte Timout warten auf Stopp Bedingung *)
+			l_fb_tonStopConditionReceiveTimeout(
+				IN := FALSE
+			);
+
+			CASE i_receiveStopCondition OF
+				IPscSrrStopCondition_stopAfterFirstPacketWithTimeout,
+				IPscSrrStopCondition_stopAfterNumberOfBytesWithTimeout,
+				IPscSrrStopCondition_stopAfterTerminationStringWithTimeout:
+
+					l_fb_tonStopConditionReceiveTimeout(
+						IN := TRUE,
+						PT:= i_t_stopCondition_receiveTimeout
+					);
+
+			END_CASE
+			a_nextStepMainSequence();
+
+
+		sc_receive:
+		(* Empfangen *)
+			l_fb_IPscTcpSocketReceive(
+				i_b_execute						:= TRUE,
+				i_pvo_receiveBuffer			:= i_pvo_receiveBuffer + o_udi_bytesReceived,
+				i_udi_sizeOfReceiveBuffer	:= i_udi_sizeOfreceiveBuffer - o_udi_bytesReceived,
+				i_pt_socket						:= ADR(l_fb_IPscTcpClientSocket.o_socket),
+				i_netIdTcpIpServer			:= i_netIdTcpIpServer,
+				i_t_timeout						:= i_t_timeoutReceive,
+			);
+			IF l_fb_IPscTcpSocketReceive.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_errorReceive;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_IPscTcpSocketReceive.o_b_busy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_waitUntilReceived:
+		(* Warten bis empfangen wurde *)
+			l_fb_IPscTcpSocketReceive(
+				i_pvo_receiveBuffer			:= i_pvo_receiveBuffer + o_udi_bytesReceived,
+				i_udi_sizeOfReceiveBuffer	:= i_udi_sizeOfreceiveBuffer - o_udi_bytesReceived,
+				i_pt_socket						:= ADR(l_fb_IPscTcpClientSocket.o_socket),
+				i_t_timeout						:= i_t_timeoutReceive,
+			);
+			IF l_fb_IPscTcpSocketReceive.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_errorReceive;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_IPscTcpSocketReceive.o_b_busy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_terminateReceive:
+		(* Daten empfangen abschließen *)
+			o_udi_bytesReceived := o_udi_bytesReceived + l_fb_IPscTcpSocketReceive.o_udi_bytesReceived;
+
+			l_fb_IPscTcpSocketReceive(
+				i_b_execute	:= FALSE
+			);
+			a_nextStepMainSequence();
+
+
+		sc_checkAllDataReceived:
+		(* Prüfen ob alle geforderten Daten empfangen wurden (Stopp Bedingung erfüllt *)
+			l_fb_tonStopConditionReceiveTimeout(
+				PT := i_t_stopCondition_receiveTimeout
+			);
+
+			CASE i_receiveStopCondition OF
+
+				IPscSrrStopCondition_stopAfterFirstPacket,
+				IPscSrrStopCondition_stopAfterFirstPacketWithTimeout:
+				(* Stopp nach einem Paket *)
+
+					IF o_udi_bytesReceived > UDINT#0 THEN
+						(* Ein Paket wurde empfangen. Stopp Bedingung erfüllt. *)
+						l_stepCounterMainSequence	:= sc_checkIfDisconnect;
+						l_b_loopCycleMainSequence	:= TRUE;
+					ELSIF l_fb_tonStopConditionReceiveTimeout.Q THEN
+						(* Timeout warten auf Stopp Bedingung. Fehler ausgeben. *)
+						o_udi_adsErrorId 				:= INT_TO_UDINT(IPscAdsError_timeoutElapsed);
+						l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+						l_b_loopCycleMainSequence	:= TRUE;
+					ELSE
+						(* Keine neuen Daten empfangen. Polling Intervall abwarten *)
+						l_stepCounterMainSequence	:= sc_waitReceivePollingInterval;
+						l_b_loopCycleMainSequence	:= TRUE;
+					END_IF
+
+				IPscSrrStopCondition_stopAfterNumberOfBytes,
+				IPscSrrStopCondition_stopAfterNumberOfBytesWithTimeout:
+				(* Stopp nach x Bytes *)
+
+					IF o_udi_bytesReceived >= i_udi_sizeOfreceiveBuffer THEN
+						(* Es wurden zu viele Daten empfangen. Empfangspuffer voll (Buffer overrun). Fehler ausgeben *)
+						o_udi_adsErrorId 				:= INT_TO_UDINT(IPscAdsError_outOfMemory);
+						l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+						l_b_loopCycleMainSequence	:= TRUE;
+					ELSIF o_udi_bytesReceived >= i_udi_stopCondition_numberOfBytes THEN
+						(* Es wurden x oder mehr Bytes empfangen. Stopp Bedingung erfüllt. *)
+						l_stepCounterMainSequence	:= sc_checkIfDisconnect;
+						l_b_loopCycleMainSequence	:= TRUE;
+					ELSIF l_fb_tonStopConditionReceiveTimeout.Q THEN
+						(* Timeout warten auf Stopp Bedingung. Fehler ausgeben. *)
+						o_udi_adsErrorId 				:= INT_TO_UDINT(IPscAdsError_timeoutElapsed);
+						l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+						l_b_loopCycleMainSequence	:= TRUE;
+					ELSE
+						(* Keine neuen Daten empfangen. Polling Intervall abwarten *)
+						l_stepCounterMainSequence	:= sc_waitReceivePollingInterval;
+						l_b_loopCycleMainSequence	:= TRUE;
+					END_IF
+
+				IPscSrrStopCondition_stopAfterTerminationString,
+				IPscSrrStopCondition_stopAfterTerminationStringWithTimeout:
+				(* Stopp nach Abschlussstring *)
+
+					IF o_udi_bytesReceived >= i_udi_sizeOfreceiveBuffer THEN
+						(* Es wurden zu viele Daten empfangen. Empfangspuffer voll (Buffer overrun). Fehler ausgeben *)
+						o_udi_adsErrorId 				:= INT_TO_UDINT(IPscAdsError_outOfMemory);
+						l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+						l_b_loopCycleMainSequence	:= TRUE;
+					ELSIF f_IPscCheckTerminationString(i_pvo_receiveBuffer, MIN(i_udi_sizeOfreceiveBuffer, o_udi_bytesReceived), ADR(i_str_stopCondition_terminationString)) THEN
+						(* Abschluss String gefunden. Stopp Bedingung erfüllt. *)
+						l_stepCounterMainSequence	:= sc_checkIfDisconnect;
+						l_b_loopCycleMainSequence	:= TRUE;
+					ELSIF l_fb_tonStopConditionReceiveTimeout.Q THEN
+						(* Timeout warten auf Stopp Bedingung. Fehler ausgeben. *)
+						o_udi_adsErrorId 				:= INT_TO_UDINT(IPscAdsError_timeoutElapsed);
+						l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+						l_b_loopCycleMainSequence	:= TRUE;
+					ELSE
+						(* Keine neuen Daten empfangen. Polling Intervall abwarten *)
+						l_stepCounterMainSequence	:= sc_waitReceivePollingInterval;
+						l_b_loopCycleMainSequence	:= TRUE;
+					END_IF
+
+			END_CASE
+
+
+		sc_waitReceivePollingInterval:
+		(* Polling Intervall abwarten *)
+			l_fb_tonReceivePollingInterval(
+				IN:= TRUE,
+				PT:= i_t_stopCondition_receivePollingInterval
+			);
+			l_fb_tonStopConditionReceiveTimeout(
+				PT := i_t_stopCondition_receiveTimeout
+			);
+			IF i_b_abortWaitingForStopCondition THEN
+				l_fb_tonReceivePollingInterval(IN:= FALSE);
+				o_udi_adsErrorId 				:= INT_TO_UDINT(IPscAdsError_requestIsAborted);
+				IF i_b_autoDisconnectOnSendOrReceiveErrors THEN
+					l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+				ELSE
+					l_stepCounterMainSequence	:= sc_error;
+				END_IF
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_tonStopConditionReceiveTimeout.Q THEN
+				(* Timeout warten auf Stopp Bedingung abgelaufen. Fehler ausgeben. *)
+				l_fb_tonReceivePollingInterval(IN:= FALSE);
+				o_udi_adsErrorId 				:= INT_TO_UDINT(IPscAdsError_timeoutElapsed);
+				IF i_b_autoDisconnectOnSendOrReceiveErrors THEN
+					l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+				ELSE
+					l_stepCounterMainSequence	:= sc_error;
+				END_IF
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_tonReceivePollingInterval.Q THEN
+				(* Polling Intervall abgelaufen. Erneut Daten abrufen *)
+				l_fb_tonReceivePollingInterval(IN:= FALSE);
+				l_stepCounterMainSequence	:= sc_receive;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_IF
+
+
+		sc_checkIfDisconnect:
+		(* Prüfen ob Verbindung getrennt werden muss *)
+			CASE i_mode OF
+				IPscSrrMode_disconnect,
+				IPscSrrMode_send,
+				IPscSrrMode_receive,
+				IPscSrrMode_sendAndReceive:
+
+					IF o_b_connected AND
+						(i_b_autoDisconnectAfterSendOrReceive OR
+						i_mode = IPscSrrMode_disconnect)	THEN
+						(* Verbindung ist noch offen und Trennen ist angewählt *)
+						a_nextStepMainSequence();
+					ELSE
+						(* Es ist keine Verbindung zum trennen mehr offen *)
+						l_stepCounterMainSequence	:= sc_commandCompletedSuccessfully;
+						l_b_loopCycleMainSequence	:= FALSE;
+					END_IF
+
+			ELSE
+				(* Verbindung nicht trennen *)
+				l_stepCounterMainSequence	:= sc_commandCompletedSuccessfully;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_CASE
+
+
+		sc_disconnect:
+		(* Trennen *)
+			l_fb_IPscTcpClientSocket(
+				i_b_connect					:= FALSE,
+				i_remoteIPv4Address		:= i_remoteIPv4Address,
+				i_ui_remotePort			:= i_ui_remotePort,
+				i_netIdTcpIpServer		:= i_netIdTcpIpServer,
+				i_t_timeoutSocketClose	:= i_t_timeoutSocketClose,
+				o_b_connected				=> o_b_connected
+			);
+
+			IF l_fb_IPscTcpClientSocket.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_errorDisconnect;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_IPscTcpClientSocket.o_b_connected THEN
+				l_stepCounterMainSequence	:= sc_commandCompletedSuccessfully;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSE
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_waitUntilDisconnected:
+		(* Warten bis Verbindung getrennt *)
+			l_fb_IPscTcpClientSocket(
+				i_t_timeoutSocketClose	:= i_t_timeoutSocketClose,
+				o_b_connected				=> o_b_connected
+			);
+			IF l_fb_IPscTcpClientSocket.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_errorDisconnect;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_IPscTcpClientSocket.o_b_connected THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_commandCompletedSuccessfully:
+		(* Kommandoausführung erfolgreich *)
+			o_b_busy := FALSE;
+
+			IF NOT i_b_execute THEN
+				l_stepCounterMainSequence 	:= sc_waitForExecute;
+			END_IF
+
+
+		sc_errorConnect:
+		(* Fehler beim verbinden *)
+			o_udi_adsErrorId := l_fb_IPscTcpClientSocket.o_udi_adsErrorId;
+			l_fb_IPscTcpClientSocket(
+				i_b_connect		:= FALSE,
+				o_b_connected	=> o_b_connected
+			);
+			IF NOT l_fb_IPscTcpClientSocket.o_b_connected THEN
+				l_i_connectRetryCount := l_i_connectRetryCount + INT#1;
+				IF l_i_connectRetryCount >= i_i_autoRetriesOnSocketConnect THEN
+					(* Es sind bereits x Verbindungsversuche gescheitert. Fehler ausgeben *)
+					l_stepCounterMainSequence	:= sc_error;
+					l_b_loopCycleMainSequence	:= TRUE;
+				ELSE
+					(* Es sind noch x Verbindungsversuche offen. Ein erneuten Verbindungsversuch unternehmen *)
+					l_stepCounterMainSequence	:= sc_connect;
+					l_b_loopCycleMainSequence	:= TRUE;
+				END_IF
+			END_IF
+
+
+		sc_errorDisconnect:
+		(* Fehler beim trennen *)
+			o_udi_adsErrorId := l_fb_IPscTcpClientSocket.o_udi_adsErrorId;
+			l_fb_IPscTcpClientSocket(
+				i_b_connect		:= FALSE,
+				o_b_connected	=> o_b_connected
+			);
+			IF NOT l_fb_IPscTcpClientSocket.o_b_connected THEN
+				(* Fehler werden ignoriert. Sinnvolle Fehlerbehandlung beim Trennen nicht möglich. *)
+				l_stepCounterMainSequence	:= sc_commandCompletedSuccessfully;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_IF
+
+
+		sc_errorSend:
+		(* Fehler beim senden *)
+			o_udi_adsErrorId := l_fb_IPscTcpSocketSend.o_udi_adsErrorId;
+			l_fb_IPscTcpSocketSend(
+				i_b_execute	:= FALSE
+			);
+			IF NOT l_fb_IPscTcpSocketSend.o_b_busy THEN
+				IF o_b_connected AND i_b_autoDisconnectOnSendOrReceiveErrors THEN
+					(* Verbindung Trennen bei Fehlern *)
+					l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+					l_b_loopCycleMainSequence	:= TRUE;
+				ELSE
+					(* Fehler ausgeben. Verbindung bleibt offen. *)
+					l_stepCounterMainSequence	:= sc_error;
+					l_b_loopCycleMainSequence	:= TRUE;
+				END_IF
+			END_IF
+
+
+		sc_errorReceive:
+		(* Fehler beim empfangen *)
+			o_udi_adsErrorId := l_fb_IPscTcpSocketReceive.o_udi_adsErrorId;
+			l_fb_IPscTcpSocketReceive(
+				i_b_execute	:= FALSE
+			);
+			IF NOT l_fb_IPscTcpSocketReceive.o_b_busy THEN
+				IF o_b_connected AND i_b_autoDisconnectOnSendOrReceiveErrors THEN
+					(* Verbindung Trennen bei Fehlern *)
+					l_stepCounterMainSequence	:= sc_disconnectOnSendOrReceiveError;
+					l_b_loopCycleMainSequence	:= TRUE;
+				ELSE
+					(* Fehler ausgeben. Verbindung bleibt offen. *)
+					l_stepCounterMainSequence	:= sc_error;
+					l_b_loopCycleMainSequence	:= TRUE;
+				END_IF
+			END_IF
+
+
+		sc_disconnectOnSendOrReceiveError:
+		(* Verbindung bei Sende-/Empfangsfehlern trennen *)
+			l_fb_IPscTcpClientSocket(
+				i_b_connect					:= FALSE,
+				i_remoteIPv4Address		:= i_remoteIPv4Address,
+				i_ui_remotePort			:= i_ui_remotePort,
+				i_netIdTcpIpServer		:= i_netIdTcpIpServer,
+				i_t_timeoutSocketClose	:= i_t_timeoutSocketClose,
+				o_b_connected				=> o_b_connected
+			);
+			IF l_fb_IPscTcpClientSocket.o_b_error THEN
+				l_stepCounterMainSequence	:= sc_error;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_IPscTcpClientSocket.o_b_connected THEN
+				l_stepCounterMainSequence	:= sc_error;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_IF
+
+
+		sc_error:
+		(* Fehler ausgeben *)
+			o_b_error := TRUE;
+			o_b_busy  := FALSE;
+
+			IF NOT i_b_execute THEN
+				l_stepCounterMainSequence 	:= sc_waitForExecute;
+			END_IF
+
+
+	END_CASE
+
+	IF NOT l_b_loopCycleMainSequence THEN
+		EXIT;
+	END_IF
+
+END_FOR]]></ST>
+    </Implementation>
+    <Action Name="a_nextStepMainSequence" Id="{0404bede-b53a-4128-b411-a85186e210ba}">
+      <Implementation>
+        <ST><![CDATA[(* Gehe zu nächstem Schritt Hauptschrittkette *)
+
+l_stepCounterMainSequence 	:= l_stepCounterMainSequence + INT#1;
+l_b_loopCycleMainSequence 	:= TRUE;]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,101 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_C" Id="{31ea451b-721f-4ad4-b117-d5a91b309dab}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Abstrakte Basisklasse für FlexConnect-IO-Device-Interfaces
+==========================================================
+Dieses Interface stellt die Controller-(Client-)Seite dar, zur Kommunikation mit dem unterlagerten Device(Server).
+
+Diese Basisklasse enthält die grundlegenden Verwaltungsfunktionen für die FlexConnect-Interfaces.
+Eine FlexConnect-IO-Interface ist immer einem FlexConnect-Gerät (Device) zugeordnet und wird von diesem verwaltet.
+Die Kommunikationsrichtugnen sind wie folgt definiert:
+	-C2S ("Client to Server"): Vom übergeordneten Bus-Client (Controller) zum FlexConnect-IO-Gerät (Device) 
+	-S2C ("Server to Client"): Vom FlexConnect-IO-Gerät (Device) zum übergeordneten Bus-Client (Controller)  
+
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.0_HG_180427:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FCIF_C
+VAR_INPUT
+	   i_ref_a_by_ServerInArr            :REFERENCE TO ARRAY [0..gvParam.gc_i_FcInterfaceIosizeMax-1] OF BYTE;	//Schnittstelle zum untergeordneten System
+	   i_ref_a_by_ServerOutArr           :REFERENCE TO ARRAY [0..gvParam.gc_i_FcInterfaceIosizeMax-1] OF BYTE; 	//Schnittstelle/Speicherbereich zum übergeordneten System
+	   i_ref_a_stc_SupportedInterfaces   :REFERENCE TO ARRAY [1..gvParam.gc_by_FcInterfaceCountMax] OF stc_FxInterface; //Liste der aktiven Interfaces
+	   i_i_InterfaceCount                :INT;
+	   i_b_FcDeviceActive                :BOOL;
+END_VAR
+VAR_OUTPUT
+	   o_b_Active                        :BOOL; 			//Interface/Datenaustausch aktiv 
+END_VAR
+
+VAR
+	   l_i_I                             :INT;
+	   l_i_IoOffsetC2S                   :INT;
+	   l_i_IoOffsetS2C                   :INT;
+	   l_i_IdxInterface                  :INT;
+	   l_i_InterfaceType                 :INT; 	//Eindeutige ID des Interfaces -> muss in der abgeleiteten Klasse definiert werden
+	   l_stc_IfPar                       :stc_FxInterface;	//Interface-Parameter
+
+	   l_fb_RTrigConnected               :R_TRIG;
+	   l_fb_TonActive                    :TON;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Method Name="M_Execute" Id="{3e70bcb7-006b-49f2-9dd3-1616700736d9}">
+      <Declaration><![CDATA[METHOD M_Execute : BOOL
+VAR_INPUT
+END_VAR
+
+
+
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* Ermitteln des relevanten Interfaces beim Verbindungsaufbau *)
+l_fb_RTrigConnected(CLK:=i_b_FcDeviceActive);
+IF l_fb_RTrigConnected.Q THEN
+	l_i_IdxInterface:=-1;
+	IF i_i_InterfaceCount>0 THEN
+		FOR l_i_I:=1 TO i_i_InterfaceCount DO
+			IF i_ref_a_stc_SupportedInterfaces[l_i_I].i_IfType=l_i_InterfaceType THEN
+				l_i_IdxInterface:=l_i_I; (* Interface erkannt *)
+				l_stc_IfPar := i_ref_a_stc_SupportedInterfaces[l_i_I];
+				EXIT;
+			END_IF;
+		END_FOR;
+	END_IF;
+
+END_IF;
+
+IF NOT i_b_FcDeviceActive THEN
+	l_i_IdxInterface:=-1;
+END_IF;
+
+(*-------------------------------------------------------*)
+(* Interface aktiv und bereit für Datenaustausch ? *)
+l_fb_TonActive(IN:=i_b_FcDeviceActive AND (l_i_IdxInterface>0) AND (l_stc_IfPar.i_StartAdress>0),PT:=T#200MS);
+o_b_Active :=l_fb_TonActive.Q;
+
+(*-------------------------------------------------------*)
+(* Ausgangsbereich zurücksetzen, wenn keine Verbindung aktiv *)
+IF NOT o_b_Active THEN
+
+	IF l_stc_IfPar.i_StartAdress>0 THEN
+		FOR l_i_I:=l_stc_IfPar.i_StartAdress TO (l_stc_IfPar.i_StartAdress+l_stc_IfPar.i_LenInC2S) DO
+			i_ref_a_by_ServerOutArr[l_i_I]:=BYTE#0;
+		END_FOR;
+	END_IF;
+
+END_IF;]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

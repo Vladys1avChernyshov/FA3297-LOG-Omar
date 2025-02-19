@@ -1,0 +1,190 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompMsgWrn_V2_mod" Id="{8a1651f2-7b41-481f-9062-613c74bdbc96}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FxCompMsgWrn_V2_mod EXTENDS FxCompMsgWrn_V2 IMPLEMENTS ICompMsgV2
+
+VAR_OUTPUT
+END_VAR
+VAR
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+SUPER^.l_stc_Type:=e_FxCompMsgType.e_Wrn; //Message-Typ "Warnung"
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+IF NOT l_b_DisplayErrorReportMessage THEN
+	l_fb_TpActive(IN:=l_b_Active, PT:=i_t_DurPulse);
+	IF i_stc_Mode=e_FxCompMsgMode.e_Pulse THEN
+		o_b_Active:=l_fb_TpActive.Q; //Meldung nur für einen begrenzten Zeitraum anzeigen
+	ELSE
+		o_b_Active:=l_b_Active;
+	END_IF
+	
+	//Signalisierung Wartezustand (für Ampelansteuerung)
+	IF l_b_Active THEN
+		o_stc_SignalState:=i_stc_SignalMode;
+	ELSE
+		o_stc_SignalState:=e_FxCompMsgSignalMode.e_None;
+	END_IF
+ELSE
+	o_b_Active:=l_b_Active;
+END_IF
+
+IF NOT l_b_InitDone THEN
+	o_b_Active:=l_b_QNoInit; //Meldung nicht initialisiert - blinken lassen
+END_IF
+]]></ST>
+    </Implementation>
+    <Property Name="P_Confirmed" Id="{9b712d69-fecd-4121-bc84-24a89cd7044a}">
+      <Declaration><![CDATA[PROPERTY P_Confirmed : BOOL
+]]></Declaration>
+      <Get Name="Get" Id="{ac999316-34df-4478-826c-42cf83a648ec}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Confirmed:= l_b_Confirmed;]]></ST>
+        </Implementation>
+      </Get>
+      <Set Name="Set" Id="{52adebf3-635f-429c-94ac-c8c179a4a901}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[l_b_Confirmed := P_Confirmed;]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Property Name="P_IsActive" Id="{3fb58f12-913e-4b57-832f-338027346b85}">
+      <Declaration><![CDATA[PROPERTY P_IsActive : BOOL
+]]></Declaration>
+      <Get Name="Get" Id="{38388e66-3e3b-4b85-96b5-b4d0d4f0b656}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_IsActive:=i_b_Activate;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_MsgNo" Id="{51978fcf-1e42-40e9-affd-0cc94d86701e}">
+      <Declaration><![CDATA[PROPERTY P_MsgNo : INT
+]]></Declaration>
+      <Get Name="Get" Id="{e86bcb89-33b3-497a-8a6f-195a2332bc73}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_MsgNo :=  i_i_MsgNo;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_QuitMode" Id="{038ac174-95c4-4178-97ce-f54a93b4b483}">
+      <Declaration><![CDATA[PROPERTY P_QuitMode : BYTE]]></Declaration>
+      <Get Name="Get" Id="{3be5a1d3-8ed2-46c4-a3ce-856852c9c81b}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_QuitMode:=TO_BYTE(i_QuitMode);]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_Wildcard1" Id="{30d20b88-b2d9-44e3-9cd7-c4f30e8e6c1e}">
+      <Declaration><![CDATA[PROPERTY P_Wildcard1 : STRING
+]]></Declaration>
+      <Get Name="Get" Id="{0e615301-4153-4ffe-8f01-747a45bb7bd9}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Wildcard1 := i_str_Wildcard1;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_Wildcard2" Id="{0ec586a2-42bc-4fa9-bc03-28699e0af89a}">
+      <Declaration><![CDATA[PROPERTY P_Wildcard2 : STRING
+]]></Declaration>
+      <Get Name="Get" Id="{a3bd8f39-26f0-4fef-bcd7-7f5a1952ef4f}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Wildcard2 := i_str_Wildcard2;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_Wildcard3" Id="{8717130d-329f-4705-b38f-0fa5a097c0d0}">
+      <Declaration><![CDATA[PROPERTY P_Wildcard3 : STRING
+]]></Declaration>
+      <Get Name="Get" Id="{635ffe4d-4eb5-45ed-bc01-dc8715e231ee}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Wildcard3 := i_str_Wildcard3;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_Wildcard4" Id="{abc40286-2c31-4540-92b0-5a384a154508}">
+      <Declaration><![CDATA[PROPERTY P_Wildcard4 : STRING
+]]></Declaration>
+      <Get Name="Get" Id="{b44e8da3-e1b1-4d97-b593-c005cbc59e27}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Wildcard4 := i_str_Wildcard4;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_Wildcard5" Id="{b7378805-10a1-4825-9c60-6b0fb5569e8c}">
+      <Declaration><![CDATA[PROPERTY P_Wildcard5 : STRING
+]]></Declaration>
+      <Get Name="Get" Id="{eee8c2ba-6ee0-45c3-a4a2-b16351a8e6a9}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Wildcard5 := i_str_Wildcard5;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxCompMsgWrn_V2_mod">
+      <LineId Id="3" Count="24" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_Confirmed.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_Confirmed.Set">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_IsActive.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_MsgNo.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_QuitMode.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_Wildcard1.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_Wildcard2.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_Wildcard3.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_Wildcard4.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgWrn_V2_mod.P_Wildcard5.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

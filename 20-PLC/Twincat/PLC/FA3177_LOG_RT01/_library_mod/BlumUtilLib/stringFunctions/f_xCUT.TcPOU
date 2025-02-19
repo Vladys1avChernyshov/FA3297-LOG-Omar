@@ -1,0 +1,53 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_xCUT" Id="{021c89cd-6add-4aa1-a8c6-297adde68c5c}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_xCUT : STRING(MAX_STRING_LENGTH)
+(*
+short description :  Zeichenketten extrahieren
+versionNo. 			:  2.00
+adaptationNo. 		:  1.00 <= for version control of system-dependent adjustments 
+date					:  2007-01-01
+programmer 			:  Gappmaier Michael
+TwinCAT support	:  TC2 / TC3
+
+(c) Julius Blum GmbH, 2007
+
+changes to version 		: 1.00 	on <2018-08-20> by <gap>: - TwinCAT3 / 64Bit
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+Funktionsbeschreibung:	aus langem String Zeichenketten extrahieren
+
+
+*)
+VAR_INPUT
+	i_pvo_adr_str											:PVOID;												(* Adresse des Sendepuffer *)
+	i_str_xmlstart											:STRING(MAX_STRING_LENGTH);					(* zu suchende Zeichenkette Beginn *)
+	i_str_xmlend											:STRING(MAX_STRING_LENGTH);					(* zu suchende Zeichenkette Ende *)
+END_VAR
+
+VAR
+	l_i_i														:INT;													(* Schleifenzähler *)
+	l_ui_pos_tag1											:UINT;												(* Position xmltag 1 *)
+	l_ui_pos_tag2											:UINT;												(* Position xmltag 2 *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	l_ui_pos_tag1:= f_xFIND(i_pvo_adr_str, i_str_xmlstart);
+	l_ui_pos_tag2:= f_xFIND(i_pvo_adr_str, i_str_xmlend);
+
+	IF l_ui_pos_tag1 > 0 AND l_ui_pos_tag2 > 0 THEN
+		l_ui_pos_tag1:= l_ui_pos_tag1 + INT_TO_UINT(LEN(i_str_xmlstart) - 1);
+		l_ui_pos_tag2:= l_ui_pos_tag2 - 1;
+		IF l_ui_pos_tag1 < l_ui_pos_tag2 THEN
+			IF (l_ui_pos_tag2 - l_ui_pos_tag1) <= MAX_STRING_LENGTH THEN
+				MEMSET(ADR(f_xCUT), 0, SIZEOF(f_xCUT));
+				MEMCPY(ADR(f_xCUT), i_pvo_adr_str + l_ui_pos_tag1, l_ui_pos_tag2 - l_ui_pos_tag1);
+			END_IF
+		END_IF
+	END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

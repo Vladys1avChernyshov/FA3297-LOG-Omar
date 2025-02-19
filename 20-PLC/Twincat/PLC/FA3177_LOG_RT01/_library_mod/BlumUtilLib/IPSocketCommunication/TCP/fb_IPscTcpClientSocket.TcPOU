@@ -1,0 +1,313 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_IPscTcpClientSocket" Id="{22e81f40-d72b-4caa-bffc-53def186bc8e}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_IPscTcpClientSocket
+(*
+short description : IP Socket Communication - TCP Client Socket
+versionNo. 			: 1.00
+adaptationNo. 		: 1.00 <= for version control of system-dependent adjustments 
+date					: 2019-11-11
+programmer 			: Mario Greisdorfer <grem>
+TwinCAT support	: TC2 / TC3
+
+(c) Julius Blum GmbH, 2019
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	TcpIP.lib, Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein stellt über TCP eine Socket Verbindung her und gibt diesen dann für Sende-/Empfangsbausteine weiter (o_socket).
+	INFO: Wenn die Verbindung getrennt wird, dann wird intern in diesem Baustein FB_SocketClose ausgeführt. Wenn diese aktion Fehlschlägt,
+	dann wird dieser Fehler ignoriert! Es gibt SPS intern keine vernünftige Fehlerbehandlung für dieses Problem.
+
+Anwendung:
+----------
+	Um eine Verbindung herzustellen den Eingang connect auf TRUE setzen und Zyklisch aufrufen. Wenn eine Verbindung hergestellt ist, wird der Ausgang
+	connected gesetzt. Ein Weiterer zyklischer aufruf ist nicht erforderlich. 
+	Um die Verbindung zu Trennen, den Eingang connect auf FALSE setzen und den Baustein zyklisch aufrufen. Wenn die Verbindung getrennt wurde wird der 
+	ausgang connected gelöscht.
+	Fehlerbehandling ist gleich wie beim Execute-Busy Muster.
+	Wenn der Befehl vor dem Ablauf der Timeout Zeit abgebrochen werden soll, kann das Timeout(s) während der Ausführung auf t#0ms gestellt werden - der
+	Baustein bricht dann intern mit dem Fehler "1861 Timeout elapsed" ab.	
+
+*)
+
+VAR_INPUT
+
+	i_b_connect								:BOOL;		(* TCP Socket verbinden *)
+
+	i_remoteIPv4Address					:T_IPv4Addr;(* IPv4 Adresse des remote TCP Host *)
+	i_ui_remotePort						:UINT;		(* TCP Port Adresse der remote Applikation *)
+	i_netIdTcpIpServer					:T_AmsNetId := c_IPscDefaultTcpIpServerNetId;	(* NetID des Beckhoff TCP/IP Servers *)
+	i_t_timeoutSocketConnect			:TIME := c_t_IPscDefaultSocketConnectTimeout;	(* Timeout Verbindung (socket) herstellen *)
+	i_t_timeoutSocketClose				:TIME := c_t_IPscDefaultSocketOperationTimeout;	(* Timeout socket schließen *)
+
+END_VAR
+
+VAR_OUTPUT
+
+	o_b_connected							:BOOL;		(* Socket verbunden *)
+	o_socket									:T_HSOCKET;	(* Socket (Nur gültig wenn o_b_connected TRUE ist) *)
+	o_b_error								:BOOL;		(* Fehler *)
+	o_udi_adsErrorId						:UDINT;		(* ADS Fehler ID *)
+
+END_VAR
+
+VAR
+
+	l_stepCounterMainSequence :(										(* Hauptschrittkette *)
+		sc_waitForConnect													:= 0,
+		sc_connect															,
+		sc_waitUntilConnected											,
+		sc_terminateConnect												,
+		sc_socketConnected												,
+		sc_close																,
+		sc_waitUntilClosed												,
+		sc_terminateCloseSocket											,
+		sc_socketClosed													,
+		sc_errorConnect													:= 100,
+		sc_errorClose														,
+		sc_error
+	) := 0;
+
+	l_usi_iterationCounterMainSequence		:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycleMainSequence					:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+
+	l_fb_socketConnect							:FB_SocketConnect;	(* Beckhoff Baustein Socket verbinden *)
+	l_fb_socketClose								:FB_SocketClose;		(* Beckhoff Baustein Socket schließen *)
+
+END_VAR
+
+VAR CONSTANT
+
+	lc_usi_maximumNumberOfIterationsMainSequence		:USINT := USINT#20;	(* Maximale Iterationen der Hauptschrittkette in einem Zyklus *)
+
+END_VAR
+(*
+Beispielaufruf:
+---------------
+
+(* Deklaration *)
+l_fb_IPscTcpClientSocket		:fb_IPscTcpClientSocket := (
+	i_remoteIPv4Address			:= '10.91.xx.xx',
+	i_ui_remotePort				:= 666,
+	(* Optional ->
+	i_netIdTcpIpServer			:= '',
+	i_t_timeoutSocketConnect	:= t#45s,
+	i_t_timeoutSocketClose		:= t#5s
+	<- *)
+);
+
+(* Programmaufruf *)
+CASE l_i_stepCounter OF
+
+	0: (* Socket öffnen *)
+		l_fb_IPscTcpClientSocket(
+			i_b_connect	:= TRUE,
+		 );
+		IF l_fb_IPscTcpClientSocket.o_b_connected THEN
+			l_i_stepCounter := 1;
+		END_IF
+
+	1: (* Socket ist offen *)
+		l_i_stepCounter := 2;
+
+	2: (* Socket schließen *)
+		l_fb_IPscTcpClientSocket(
+			i_b_connect	:= FALSE
+		 );
+		IF NOT l_fb_IPscTcpClientSocket.o_b_connected THEN
+			l_i_stepCounter := 3;
+		END_IF
+
+	3: (* Socket ist geschlossen *)
+
+END_CASE
+
+*)]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_usi_iterationCounterMainSequence := 0 TO lc_usi_maximumNumberOfIterationsMainSequence DO l_b_loopCycleMainSequence := FALSE;
+
+	CASE l_stepCounterMainSequence OF
+
+		sc_waitForConnect:
+		(* Warten auf anforderung Verbindung herstellen (i_b_connect) *)
+			IF i_b_connect THEN
+				o_b_error 			:= FALSE;
+				o_udi_adsErrorId 	:= UDINT#0;
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_connect:
+		(* Verbinden *)
+			l_fb_socketConnect(
+				sSrvNetId	:= i_netIdTcpIpServer,
+				sRemoteHost	:= i_remoteIPv4Address,
+				nRemotePort	:= i_ui_remotePort,
+				bExecute		:= TRUE,
+				tTimeout		:= i_t_timeoutSocketConnect
+			);
+
+			IF l_fb_socketConnect.bError THEN
+				l_stepCounterMainSequence 	:= sc_errorConnect;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_socketConnect.bBusy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_waitUntilConnected:
+		(* Warten bis Verbunden *)
+			l_fb_socketConnect(
+				tTimeout	:= i_t_timeoutSocketConnect
+			);
+
+			IF l_fb_socketConnect.bError THEN
+				l_stepCounterMainSequence	:= sc_errorConnect;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_socketConnect.bBusy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_terminateConnect:
+		(* Socket verbinden abschließen *)
+			o_socket := l_fb_socketConnect.hSocket;
+
+			l_fb_socketConnect(
+				bExecute := FALSE
+			);
+
+			a_nextStepMainSequence();
+
+
+		sc_socketConnected:
+		(* Socket verbunden / Warten auf Verbindung trennen *)
+			o_b_connected 	:= TRUE;
+
+			IF NOT i_b_connect THEN
+				o_socket := TCPADS_NULL_HSOCKET;
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_close:
+		(* Socket schließen *)
+			l_fb_socketClose(
+				sSrvNetId	:= i_netIdTcpIpServer,
+				hSocket		:= l_fb_socketConnect.hSocket,
+				bExecute		:= TRUE,
+				tTimeout		:= i_t_timeoutSocketClose
+			);
+
+			IF l_fb_socketClose.bError THEN
+				l_stepCounterMainSequence	:= sc_errorClose;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_socketClose.bBusy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_waitUntilClosed:
+		(* Warten bis Socket geschlossen *)
+			l_fb_socketClose(
+				tTimeout	:= i_t_timeoutSocketClose
+			);
+
+			IF l_fb_socketClose.bError THEN
+				l_stepCounterMainSequence	:= sc_errorClose;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_socketClose.bBusy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_terminateCloseSocket:
+		(* Socket schließen abschließen *)
+			l_fb_socketClose(
+				bExecute	:= FALSE
+			);
+
+			a_nextStepMainSequence();
+
+
+		sc_socketClosed:
+		(* Socket wurde geschlossen *)
+			o_b_connected 	:= FALSE;
+
+			l_stepCounterMainSequence := sc_waitForConnect;
+
+
+		sc_errorConnect:
+		(* Fehler beim verbinden *)
+			o_udi_adsErrorId 	:= l_fb_socketConnect.nErrId;
+
+			l_fb_socketConnect(
+				bExecute := FALSE
+			);
+
+			IF NOT l_fb_socketConnect.bBusy THEN
+				l_stepCounterMainSequence 	:= sc_error;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_IF
+
+
+		sc_errorClose:
+		(* Fehler socket schließen *)
+			o_udi_adsErrorId 	:= l_fb_socketClose.nErrId;
+
+			l_fb_socketClose(
+				bExecute	:= FALSE
+			);
+
+			IF NOT l_fb_socketClose.bBusy THEN
+
+				(* Fehler loggen und ignorieren. Wenn der Socket nicht geschlossen werden kann gibt es keine vernünftige Fehlerbehandlung *)
+				IF c_b_IPscLogLeakedSocketsToTwinCatLog THEN
+					ADSLOGSTR(
+						msgCtrlMask := ADSLOG_MSGTYPE_HINT OR ADSLOG_MSGTYPE_LOG,
+						msgFmtStr 	:= 'fb_IPscTcpClientSocket: Socket close Error (leaked): %s',
+						strArg 		:= CONCAT(CONCAT(l_fb_socketConnect.hSocket.remoteAddr.sAddr, '-'), UDINT_TO_STRING(l_fb_socketConnect.hSocket.remoteAddr.nPort))
+					);
+				END_IF
+
+				l_stepCounterMainSequence 	:= sc_socketClosed;
+				l_b_loopCycleMainSequence	:= TRUE;
+
+			END_IF
+
+
+		sc_error:
+		(* Fehler ausgeben *)
+			o_b_error := TRUE;
+
+			IF NOT i_b_connect THEN
+				l_stepCounterMainSequence 	:= sc_waitForConnect;
+			END_IF
+
+
+	END_CASE
+
+	IF NOT l_b_loopCycleMainSequence THEN
+		EXIT;
+	END_IF
+
+END_FOR]]></ST>
+    </Implementation>
+    <Action Name="a_nextStepMainSequence" Id="{64b4fe73-2f8b-4021-a3eb-18256308f9ba}">
+      <Implementation>
+        <ST><![CDATA[(* Gehe zu nächstem Schritt Hauptschrittkette *)
+
+l_stepCounterMainSequence 	:= l_stepCounterMainSequence + INT#1;
+l_b_loopCycleMainSequence 	:= TRUE;]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

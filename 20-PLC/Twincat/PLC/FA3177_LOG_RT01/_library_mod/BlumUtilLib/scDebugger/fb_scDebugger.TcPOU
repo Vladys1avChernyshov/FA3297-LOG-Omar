@@ -1,0 +1,171 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_scDebugger" Id="{0693617d-d528-4a36-9c72-a02bd462b680}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_scDebugger
+
+(*
+short description :  Stepcounter Debugger
+versionNo.        :  3.01
+adaptationNo.     :  1.00 <= for version control of system-dependent adjustments 
+date              :  2015-07-13
+programmer        :  Alge Thomas 
+
+(c) BLUM, 2015 
+
+changes to version      :  1.00     on <2019-06-11> by <fste>: - Laufzeitoptimierung
+																					- Fehler Zeitmessung bei Überlauf von dwLowPart (T_ULARGE_INTEGER) behoben
+changes to version      :  1.01     on <2020-09-24> by <alt>:	- "i_str_stepcounterDescription" hinzugefügt
+																					  Beschreibung für den Schrittkettenzähler. Hilfreich wenn mehrere Schrittketten in das gleiche Log schreiben.
+																					- Text für Beschreibung von 35 auf 50 erhöht
+																					- Code zur Generierung von neuen Einträgen in die Funktion "f_scDebugger_createNewEntry" ausgelagert.
+																					- Pointer für alle Ein- und Ein/Ausgangsvariablen für den Zugriff mit den Funktionen "f_scDebugger_createNewEntry" und
+																					  "f_scDebugger_updateDescription" erstellt. 
+changes to version      :  1.02     on <2021-05-25> by <alt>: -  Für die Arraygröße die Globale Variable "c_i_scDbg_maxLogEntrys" statt dem Fixwert 100 verwendet
+changes to version      :  3.00     on <2022-08-31> by <alt>: 	- 	Beispiel für Implementierung im Kommentar korrigiert
+changes to version      :  ?.??     on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation   :  ?.??     on <yyyy-mm-dd> by <name>: - .... 
+*)
+
+
+(* Schrittkette debuggen
+		i_b_debug 				= TRUE 		-> Schrittänderungen werden im "io_logArray" protokolliert
+		i_str_description						-> Beschreibung fürs Loggen 
+		io_i_step								-> aktueller Schrittzähler
+		i_b_singleStepMode 	= TRUE 		-> Schrittkette bleibt im Schritt stehen bis "i_b_stepFw" TRUE ist
+		i_b_stepFw     		= TRUE 		-> Schrittänderung im Einzelschrittmodus, kann auch direkt im Schritt gesetzt
+														 werden falls der Schritt auch im Einzelschrittmodus sofort verlassen werden soll. *)
+
+(* Beispieldeklaration im aufrufenden Baustein :
+	(* debug *)
+	l_b_debug										:BOOL;						(* Fehlersuche aktivieren *)
+	l_b_dbgStepFw									:BOOL;						(* Einzelschritt ausführen *)
+	l_dbg_startRecTime							:T_ULARGE_INTEGER;		(* LDINT - Zyklusticks beim Start der Messung *)
+	l_dbg_scLog										:ARRAY [1..c_i_scDbg_maxLogEntrys] OF STRING (c_i_scDbg_nrOfCharLogEntry); (* Array zum Mitloggen der Schrittzähler *)
+
+	l_fb_scDebugger_sc							:fb_scDebugger:=(i_str_stepcounterDescription:='l_i_sc');
+
+*)
+
+
+(* Beispielaufruf:
+
+
+
+REPEAT
+	l_b_repeat := FALSE;	(* repeat Bit	 *)
+
+	CASE l_i_sc OF
+
+	0:
+	f_scDebugger_updateDescription('init', ADR(l_fb_scDebugger_sc));	
+	;
+
+	10:
+	f_scDebugger_updateDescription('do something', ADR(l_fb_scDebugger_sc));	
+	;
+
+	ELSE
+
+	END_CASE
+	
+	(* Schrittkettendebugging *)
+	l_fb_scDebugger_sc(
+							i_b_debug							:= i_b_debug,
+							io_i_step							:= l_i_sc_connect ,
+							io_b_stepFw							:= l_b_dbgStepFw ,
+							io_b_repeat							:= l_b_repeat ,
+							io_startRecTime					:= l_dbg_startRecTime,
+							io_logArray							:= l_dbg_scLog 
+	);
+	
+	UNTIL l_b_repeat = FALSE
+END_REPEAT;
+
+*)
+
+
+VAR
+	l_i_i													:INT;												(* Zeiger für Logarray *)
+	l_fb_rtrig_clear									:R_TRIG;											(* alle Logeinträge löschen *)
+	l_i_lastStep										:INT;												(* letzter aktiver Schritt *)
+	l_udi_occ											:UDINT:=4294967295;							(* OnlineChangeCounter *)
+
+	(* Pointer für den externen Zugriff druch "f_scDebugger_updateDescription" und "f_scDebugger_createNewEntry" *)
+	l_ptr_str_LogArray								:POINTER TO ARRAY [1..c_i_scDbg_maxLogEntrys] OF STRING (c_i_scDbg_nrOfCharLogEntry);
+	l_ptr_startRecTime								:POINTER TO T_ULARGE_INTEGER;
+	l_ptr_i_step										:POINTER TO INT;
+	l_ptr_str_description							:POINTER TO STRING(c_i_scDbg_nrOfCharDescription);
+	l_ptr_str_stepcounterDescription				:POINTER TO STRING(16);
+END_VAR
+
+VAR_IN_OUT
+	io_i_step											:INT;													(* aktiver Schritt *)
+	io_b_stepFw											:BOOL;												(* Einzelschritt ausführen *)
+	io_b_repeat											:BOOL;												(* repeat Bit der Schrittkette, muss im singleStepMode manipuliert werden *)
+	io_startRecTime									:T_ULARGE_INTEGER;								(* LDINT - Zyklusticks beim Start der Messung *)
+	io_logArray											:ARRAY [1..c_i_scDbg_maxLogEntrys] OF STRING (c_i_scDbg_nrOfCharLogEntry); (* Array zum Mitloggen der Schrittzähler *)
+END_VAR
+
+VAR_INPUT
+	i_b_debug											:BOOL;												(* Fehlersuche aktivieren *)
+	i_b_clear											:BOOL;												(* Positive Flanke an diesem Eingang löscht das LogArray *)
+	i_b_singleStepMode								:BOOL;												(* Debuggen im Einzelschritt Modus *)
+	i_str_description									:STRING(c_i_scDbg_nrOfCharDescription);	(* Beschreibung *)
+	i_str_stepcounterDescription					:STRING(16);										(* Beschreibung des Schrittcounters *)
+END_VAR
+VAR CONSTANT
+	lc_str_template									:STRING(c_i_scDbg_nrOfCharLogEntry):= 'TimeStamp:                Step:                  Descr: ';
+	lc_str_fill											:STRING(50) := '                                                  ';
+	lc_i_lenStepCounterDescription				:INT:=17;					(* Anzahl der Zeichen die für die Schrittkettenzählerbezeichnung verwendet werden dürfen *)
+	lc_i_lenDescription								:INT:=50;					(* bis zu dieser Zeichenlänge wird mit Leerzeichen aufgefüllt *)
+	lc_i_startPositionTimeStamp					:INT:=12;					(* Startposition im Template für den Zeitstempel *)
+	lc_i_startPositionStepCounterDescription	:INT:=27;					(* Startposition im Template für die Schrittkettenzählerbezeichnung *)
+	lc_i_startPositionDescription					:INT:=57;					(* Startposition im Template für die Beschreibung *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF NOT i_b_debug THEN
+	RETURN;
+END_IF
+
+(* lokaler OnlineChangeCounter aktualisieren *)
+l_udi_occ := _AppInfo.OnlineChangeCnt;
+
+(*Pointer für "f_scDebugger_updateDescription" und "f_scDebugger_createNewEntry" bilden *)
+l_ptr_str_LogArray 					:= ADR(io_logArray);
+l_ptr_startRecTime 					:= ADR(io_startRecTime);
+l_ptr_i_step							:= ADR(io_i_step);
+l_ptr_str_description 				:= ADR(i_str_description);
+l_ptr_str_stepcounterDescription := ADR(i_str_stepcounterDescription);
+
+
+(* alle Logeinträge löschen *)
+l_fb_rtrig_clear(clk:= i_b_clear);
+IF l_fb_rtrig_clear.Q THEN
+	FOR l_i_i := 1 TO c_i_scDbg_maxLogEntrys DO
+		io_logArray[l_i_i]:= '';
+	END_FOR
+END_IF
+
+IF l_i_lastStep <> io_i_step THEN
+
+	IF i_b_singleStepMode AND io_b_stepFw 	(* Im Einzelschrittmodus, Schrittkette weiterschalten *)
+		OR NOT i_b_singleStepMode   			(* kein Einzelschrittmodus, Schrittkette weiterschalten *)
+		OR io_i_step = 0 THEN					(* Schrittkette zurückgesetzt *)
+
+		io_b_stepFw:=FALSE;
+
+		f_scDebugger_createNewEntry(THIS);
+		(* Stepcounter speichern *)
+		l_i_lastStep := io_i_step;
+
+	ELSIF i_b_singleStepMode AND NOT  io_b_stepFw THEN(* Im Einzelschrittmodus, Schrittkette weiterschalten *)
+		(* Einzelschritt-Bit fehlt, Schrittkette im aktuellen Schritt halten *)
+		io_b_repeat:=FALSE;
+		io_i_step:=	l_i_lastStep;
+	END_IF
+
+END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

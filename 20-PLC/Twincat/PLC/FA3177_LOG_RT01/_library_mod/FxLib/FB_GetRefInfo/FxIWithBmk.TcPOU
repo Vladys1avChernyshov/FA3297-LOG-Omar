@@ -1,0 +1,56 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxIWithBmk" Id="{8ca976ef-7065-480d-8f46-0d0ed9363bc2}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FxIWithBmk EXTENDS FxIOWithBmk
+(* Dieser Baustein ist eine Erweiterung des Bausteins "FxIOWithBmk"
+Funktionsbeschreibung:
+Abfrage von Eingängen. Der Eingang wird via "i_ref_b_Signal" angehängt. Damit ist es möglich, die BMK aus dem Kommentar der Variablendeklaration zu lesen (siehe FxIOWithBmk)
+Um den Eingang abzufragen, kann der Ausgang "o_b_Signal" verwendet werden. 
+Die Logik des Ausgangs kann bei Bedarf mit Beschaltung des Eingangs "i_b_SignalNegation" umgedreht werden.
+Zusätzlich kann über den Eingang "i_t_DebounceTime" eine Entprellzeit eingestellt werden.
+Beispiel:
+Aufruf FB:
+l_fb_FxIWithBmk(
+				i_ref_b_Signal		:= gvIO.i_b_70_111_B1_AbfNiederhalter1Oben, 
+				i_b_SignalNegation	:= FALSE, 
+				i_t_DebounceTime	:= t#20ms
+				);
+
+Abfrage des Signals:
+	IF l_fb_FxIWithBmk.o_b_Signal THEN 
+		...
+	END_IF
+
+
+*)
+VAR_INPUT
+	i_b_SignalNegation			:BOOL;								//Eingangssignal negieren
+	i_t_DebounceTime            :TIME:=lc_t_DefaultDebounceTime;    //Entprellzeit Signal
+END_VAR
+VAR_OUTPUT
+	o_b_Signal					:BOOL;	//Entprelltes Signal im Bedarfsfall via "i_b_SignalNegation" negiert
+END_VAR
+VAR
+    l_fb_TonDebounceTime        :TON;    //Entprellzeit für Eingangssignal 
+ 
+END_VAR
+
+VAR CONSTANT
+	lc_t_DefaultDebounceTime               :TIME:=T#0MS;          //Entprellzeit Signal
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[SUPER^();
+IF __ISVALIDREF(i_ref_b_Signal) THEN
+   //Entprellung Eingangssignal
+	IF i_b_SignalNegation THEN
+		l_fb_TonDebounceTime(IN:=NOT i_ref_b_Signal,PT:=i_t_DebounceTime,Q=> o_b_Signal);
+	ELSE
+		l_fb_TonDebounceTime(IN:=i_ref_b_Signal,PT:=i_t_DebounceTime,Q=> o_b_Signal);	
+	END_IF
+ELSE
+	o_b_Signal 		:= FALSE;
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

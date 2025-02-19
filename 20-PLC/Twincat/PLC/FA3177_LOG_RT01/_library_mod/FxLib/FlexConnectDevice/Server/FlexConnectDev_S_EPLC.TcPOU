@@ -1,0 +1,468 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FlexConnectDev_S_EPLC" Id="{74937751-1be3-4689-858e-256c96788346}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+FlexConnect-Device "Embedded PLC"
+==========================================================
+Basisinterface mit Status- und Kontrollschnittstelle, sowie grundlegenden Informationen, welche 
+weiteren Dienste/Interfaces unterstützt werden.
+Dieses Gerät dient dazu, eine KUKA-Steuerung mit KUKA-SPS mit den Funktionalitäten einer
+TwinCAT-Steuerung zu erweitern. Peripheriebaugruppen können hiermit einfach auf diese Steuerung 
+ausgelagert werden. Ebenfalls ist die komplette EtherCAT-Busansteuerung über dieses Device möglich.
+Je nach Ausführung und Anwendungsfall können unterschiedliche Interfaces unterstützt werden.
+
+:V1.3.0_DH_200415 (Library-Grundentwicklung):
+	- direkte Auswertung von Ethercat Fehlern entfernt und verallgemeinert in Input errFieldbus und nFieldbusErrDetail
+	- Bugfix: Anzeige von FIP Byteoffsets auf -1 wenn garnicht verwendet
+	
+:V1.2.0_DH_200415 (Library-Grundentwicklung):
+	- Workvisual Startadresse (für FIP) als VAR_INPUT statt globaler Variable
+	- Ausgang noFIP_STD_IN550 als WoV-Mappinghilfe hinzugefügt (Outputs ergänzt um STD Input)
+	
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	- Benennung SRI/Selogica verallgemeinert in FlexIconProg (FIP)
+	
+:V1.0.1_SW_181106:
+	- Erweiterung auf 22 Byte um die Supportet Interfaces zu verschieben
+	- Neue Eingangsparameter für die SRI Interfaces um die Startadresse für die Supported Interfaces zu verschieben, wenn SRI verwendet wird
+	- Ausgabe und Berechnung der Ausgangsbytesegmente für SRI/Selogica
+
+:V1.0.0_HG_180427:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FlexConnectDev_S_EPLC
+VAR_INPUT
+	   i_ref_a_by_ServerInArr            :REFERENCE TO ARRAY [0..gvParam.gc_i_FcInterfaceIosizeMax-1] OF BYTE;	//Schnittstelle zum übergeordneten System
+	   i_ref_a_by_ServerOutArr           :REFERENCE TO ARRAY [0..gvParam.gc_i_FcInterfaceIosizeMax-1] OF BYTE; //Schnittstelle zum übergeordneten System
+	   i_ref_a_stc_SupportedInterfaces   :REFERENCE TO ARRAY [1..gvParam.gc_by_FcInterfaceCountMax] OF stc_FxInterface; //Liste der aktiven Interfaces
+	   i_i_MaxIoSize                     :INT;			//Maximal zulässsige Größe des Gesamt-Bereichs
+	   i_i_InterfaceCount                :INT;		//Anzahl der aktiven Interfaces
+	   i_i_FipIoOffsetS2C                :INT;		//Verschiebung Startadresse für die Supported Interfaces bei einem Flex Icon Programm
+	   i_i_FipIoOffsetC2S                :INT;		//Verschiebung Startadresse für die Supported Interfaces bei einem Flex Icon Programm
+END_VAR
+VAR_INPUT PERSISTENT 
+	   ip_i_FipMappingOffsetInputs       :INT := 512;		 //Gibt die Startadresse aus Workvisual als Offset an um die Werte an den Bausteinen direkt auslesen zu können (einfacheres Mapping)
+	   ip_i_FipMappingOffsetOutputs      :INT := 1572;	 //Gibt die Startadresse aus Workvisual als Offset an um die Werte an den Bausteinen direkt auslesen zu können (einfacheres Mapping)
+END_VAR
+VAR_INPUT
+	   i_w_Serial1                       :WORD;				//Seriennummer, Teil 1 (Auftragsnummer) 
+	   i_by_Serial2                      :BYTE;				//Seriennummer, Teil 2 (Gerätenr. innerhalb des Auftrags) 
+	   i_b_ErrFieldbus                   :BOOL;			//Fehler am Feldbus liegt an
+	   i_ui_FieldbusErrDetail            :UINT;	//detaillierte Ausgabe des Feldbus Fehlers (z.B. Working Counter State des Ethercat-Masters 'Frm0WcState')
+END_VAR
+VAR_OUTPUT
+	   o_str_Diag                        :STRING;
+	   o_b_StateChanged                  :BOOL;
+	   o_i_IoOffsetEnd                   :INT;		//Offset des nächsten freien Bytes im  EA-Bereichs
+	   o_b_ClientConnected               :BOOL; 	//Verbindung zum Client aktiv
+	(*Diese Ausgänge geben die Byteoffsets für die Proconos_IO.xml für SRI/Selogica an, Der Wert -1 bedeutet, dass der Bereich nicht verwendet wird und auf dem VIO_USER_BUS bleiben muss*)
+	   o_i_FipStdIn550                   :INT;; //Gibt den ByteOffset für die Standardschnittstelle zum FIP (z.B. SRI) an
+	   o_i_FipStd_Out550                 :INT; //Gibt den ByteOffset für die Standardschnittstelle zum FIP (z.B. SRI) an
+	   o_i_Fip256Out570                  :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 256 Byte zum FIP (z.B. SRI) an
+	   o_i_Fip128Out826                  :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 128 Byte zum FIP (z.B. SRI) an
+	   o_i_Fip64Out954                   :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 64 Byte zum FIP (z.B. SRI) an
+	   o_i_Fip32Out1018                  :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 32 Byte zum FIP (z.B. SRI) an
+	   o_i_Fip16Out1050                  :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 16 Byte zum FIP (z.B. SRI) an
+	   o_i_Fip8Out1066                   :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 8 Byte zum FIP (z.B. SRI) an
+	   o_i_Fip4Out1074                   :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 4 Byte zum FIP (z.B. SRI) an
+	   o_i_Fip2Out1078                   :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 2 Byte zum FIP (z.B. SRI) an
+	   o_i_Fip1Out1080                   :INT;  //Gibt den ByteOffset für die Schnittstellesegmentgröße 1 Byte zum FIP (z.B. SRI) an
+END_VAR
+
+VAR
+	   l_fb_PulseLifebit                 :FxPulse_V2;
+	   l_fb_FxWordToMultiByte01          :FxWordToMultiByte_V2;
+	   l_stc_BasicClientInfo             :stc_FxBasicClientInfo;
+	   l_stc_BasicDeviceState            :stc_FxBasicDeviceState;
+	   l_stc_BasicDeviceInfo             :stc_FxBasicDeviceInfo;
+	   l_stc_BasicAdditionalInfo         :stc_FxBasicAdditionalInfo;
+	   l_fb_TonRun                       :TON;
+	   l_fb_TonInputNoToggle             :TON;
+	   l_fb_TonConnected                 :TON;
+	   l_fb_TpChanged                    :TP;
+
+	   l_i_I                             :INT;
+	   l_by_ErrCode                      :BYTE;
+	   l_by_ErrDetails1                  :BYTE;
+	   l_by_ErrDetails2                  :BYTE;
+	   l_i_IoOffsetC2S                   :INT;
+	   l_i_IoOffsetS2C                   :INT;
+	   l_b_InputToggleLast               :BOOL;
+	   l_b_IfHasError                    :BOOL;
+	   l_b_ConnectedLast                 :BOOL;
+	   l_i_SupIntercacesStart            :INT;
+	   l_i_SupIntercacesStartOhne20      :INT;
+	   l_i_SuppIntGroesse                :INT;
+	   l_i_ActByteOffset                 :INT;
+END_VAR
+VAR CONSTANT
+	// Übersicht Fehlercodes 
+	   lc_by_FcErrFieldbus               :BYTE:= 11;			// Feldbus-Fehler vom Diagnosebaustein
+END_VAR
+
+(*----------------------------------------------------------*)
+(*Applikationsspezifische Einstellungen *)
+VAR CONSTANT
+	   lc_w_FlexConnectId                :WORD	:=2001;	//Eindeutige Gerätetyp-ID (siehe Geräteübersicht)
+	   lc_by_VersionMajor                :BYTE	:=01;	//Hauptversion (Erhöhung bei inkompatiblen Änderungen)
+	   lc_by_VersionMinor                :BYTE	:=00;	//Unterversion (Erhöhung bei abwärtskompatiblen Funktionserweiterungen )
+	   lc_by_VersionPatch                :BYTE	:=00;	//Patchversion (Erhöhung bei abwärtskompatiblen Bugfixes)
+
+	   lc_w_DeviceOptions                :WORD :=0;	//Gerätespezifische Ausführungsoptionen (z.B. Ausstattungsvarianten der angeschlossenen Baugruppe) 
+	   lc_w_Licenceid                    :WORD 		:=0;	//Reservefeld für zusätzliche Lizenzinfos 
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_i_IoOffsetC2S:=0;
+l_i_IoOffsetS2C:=0;
+
+//Startadresse für die Supported Interfaces
+//Wenn ein FIP (z.B. SRI) eingesetzt wird, ist es zwinged erforderlich, dass diese Bausteine zuerst aufgerufen werden, um die Adresse sinnvoll zu ermitteln
+l_i_SupIntercacesStart :=  MAX(i_i_FipIoOffsetS2C, i_i_FipIoOffsetC2S);
+
+A_B1_FlexConnectDevice();
+A_B2_SupportedInterfaces();
+A_SetFIPAdresses();
+
+o_i_IoOffsetEnd :=  MAX(l_i_IoOffsetS2C, l_i_IoOffsetC2S); 
+
+//Signalisierung Statusänderung -> z.B. zur Resetüberwachung
+l_fb_TpChanged(IN:=(o_b_ClientConnected<>l_b_ConnectedLast), PT:=T#1S, Q=> , ET=> );
+o_b_StateChanged:=l_fb_TpChanged.Q;
+l_b_ConnectedLast:=o_b_ClientConnected;
+
+
+o_str_Diag:='';
+IF l_b_IfHasError THEN
+	o_str_Diag:=CONCAT(o_str_Diag,'ErrIF|');
+END_IF
+IF l_stc_BasicClientInfo.b_ClientError THEN
+	o_str_Diag:=CONCAT(o_str_Diag,'ErrClient|');
+END_IF
+IF NOT o_b_ClientConnected THEN
+	o_str_Diag:=CONCAT(o_str_Diag,'NoConn|');
+END_IF
+
+//alles paletti?
+IF (o_str_Diag='') AND o_b_ClientConnected THEN
+	o_str_Diag:=CONCAT(o_str_Diag,'Connected|');
+END_IF]]></ST>
+    </Implementation>
+    <Action Name="A_B1_FlexConnectDevice" Id="{75845b1b-398f-40bc-acf5-331f60f96cbd}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* ClientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+
+// ClientInfo
+l_stc_BasicClientInfo.b_LifeBit			:=i_ref_a_by_ServerInArr[0].0;
+l_stc_BasicClientInfo.b_ClientRun		:=i_ref_a_by_ServerInArr[0].1;
+l_stc_BasicClientInfo.b_ClientError		:=i_ref_a_by_ServerInArr[0].2;
+l_stc_BasicClientInfo.b_LicenceCheckOK	:=i_ref_a_by_ServerInArr[0].3;
+
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+// Verbindungsüberprüfung: Ethercat-Server angesteckt? Wird über Lifebit erkannt
+l_fb_TonInputNoToggle(IN:=l_stc_BasicClientInfo.b_LifeBit=l_b_InputToggleLast, PT:=T#2S);
+l_b_InputToggleLast:=l_stc_BasicClientInfo.b_LifeBit;
+l_fb_TonConnected(IN:=NOT l_fb_TonInputNoToggle.Q, PT:=T#3S);
+o_b_ClientConnected:=l_fb_TonConnected.Q;	
+
+(*-------------------------------------------------------*)
+(* ClientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+
+// DeviceState
+l_fb_PulseLifebit(i_t_Time:=T#500MS,o_b_Out=>);
+l_stc_BasicDeviceState.b_LifeBit	:=l_fb_PulseLifebit.o_b_Out;
+l_fb_TonRun(IN:=TRUE,PT:=T#1S);
+l_stc_BasicDeviceState.b_PlcRun :=l_fb_TonRun.Q;
+
+l_by_ErrCode:=0;
+l_by_ErrDetails1:=0;
+l_by_ErrDetails2:=0;
+IF i_b_ErrFieldbus THEN
+	(* Busfehler erkannt *)
+	l_by_ErrCode:=lc_by_FcErrFieldbus;
+	l_fb_FxWordToMultiByte01(i_w_Word:=i_ui_FieldbusErrDetail, o_by_Byte0=>l_by_ErrDetails1, o_by_Byte1=>l_by_ErrDetails2);
+END_IF
+l_stc_BasicDeviceState.b_PlcError 	:=l_by_ErrCode<>0;
+
+i_ref_a_by_ServerOutArr[0].0 	:=l_stc_BasicDeviceState.b_LifeBit;
+i_ref_a_by_ServerOutArr[0].1 	:=l_stc_BasicDeviceState.b_PlcRun;
+i_ref_a_by_ServerOutArr[0].2 	:=l_stc_BasicDeviceState.b_PlcError;
+
+// DeviceInfo
+l_stc_BasicDeviceInfo.w_FlexConnectID:=lc_w_FlexConnectId;
+l_stc_BasicDeviceInfo.by_VersionMajor	:=lc_by_VersionMajor;
+l_stc_BasicDeviceInfo.by_VersionMinor	:=lc_by_VersionMinor;
+l_stc_BasicDeviceInfo.by_VersionPatch	:=lc_by_VersionPatch;
+l_stc_BasicDeviceInfo.w_Serial1		:= i_w_Serial1;
+l_stc_BasicDeviceInfo.by_Serial2		:= i_by_Serial2;
+
+l_fb_FxWordToMultiByte01(i_w_Word:=l_stc_BasicDeviceInfo.w_FlexConnectID, o_by_Byte0=>, o_by_Byte1=>);
+i_ref_a_by_ServerOutArr[2] 	:=l_fb_FxWordToMultiByte01.o_by_Byte0;
+i_ref_a_by_ServerOutArr[3] 	:=l_fb_FxWordToMultiByte01.o_by_Byte1;
+i_ref_a_by_ServerOutArr[4] 	:=l_stc_BasicDeviceInfo.by_VersionMajor;
+i_ref_a_by_ServerOutArr[5] 	:=l_stc_BasicDeviceInfo.by_VersionMinor;
+i_ref_a_by_ServerOutArr[6] 	:=l_stc_BasicDeviceInfo.by_VersionPatch;
+l_fb_FxWordToMultiByte01(i_w_Word:=l_stc_BasicDeviceInfo.w_Serial1, o_by_Byte0=>, o_by_Byte1=>);
+i_ref_a_by_ServerOutArr[7] 	:=l_fb_FxWordToMultiByte01.o_by_Byte0;
+i_ref_a_by_ServerOutArr[8] 	:=l_fb_FxWordToMultiByte01.o_by_Byte1;
+i_ref_a_by_ServerOutArr[9] 	:=l_stc_BasicDeviceInfo.by_Serial2;
+
+// AdditionalInfo
+l_stc_BasicAdditionalInfo.w_DeviceOptions	:=lc_w_DeviceOptions;
+l_stc_BasicAdditionalInfo.w_LicenceId		:=lc_w_Licenceid;
+l_stc_BasicAdditionalInfo.by_ErrCode			:=l_by_ErrCode;
+l_stc_BasicAdditionalInfo.by_ErrDetails1		:=l_by_ErrDetails1;
+l_stc_BasicAdditionalInfo.by_ErrDetails2		:=l_by_ErrDetails2;
+
+l_fb_FxWordToMultiByte01(i_w_Word:=l_stc_BasicAdditionalInfo.w_DeviceOptions, o_by_Byte0=>, o_by_Byte1=>);
+i_ref_a_by_ServerOutArr[10] 	:=l_fb_FxWordToMultiByte01.o_by_Byte0;
+i_ref_a_by_ServerOutArr[11] 	:=l_fb_FxWordToMultiByte01.o_by_Byte1;
+l_fb_FxWordToMultiByte01(i_w_Word:=l_stc_BasicAdditionalInfo.w_LicenceId, o_by_Byte0=>, o_by_Byte1=>);
+i_ref_a_by_ServerOutArr[12] 	:=l_fb_FxWordToMultiByte01.o_by_Byte0;
+i_ref_a_by_ServerOutArr[13] 	:=l_fb_FxWordToMultiByte01.o_by_Byte1;
+i_ref_a_by_ServerOutArr[14] 	:=l_stc_BasicAdditionalInfo.by_ErrCode;
+i_ref_a_by_ServerOutArr[15] 	:=l_stc_BasicAdditionalInfo.by_ErrDetails1;
+i_ref_a_by_ServerOutArr[16] 	:=l_stc_BasicAdditionalInfo.by_ErrDetails2;
+
+i_ref_a_by_ServerOutArr[17] 	:= 0;
+
+//Startadresse für die Supported Interfaces, aus Kompatiubilität zu älteren Anlagen wird der fest Versatz von 20Byte nicht mit übergeben
+l_i_SupIntercacesStartOhne20 := l_i_SupIntercacesStart;
+IF l_i_SupIntercacesStartOhne20 >= gvParam.gc_by_FcIolenBasicinterface THEN 
+	l_i_SupIntercacesStartOhne20 := l_i_SupIntercacesStartOhne20 - gvParam.gc_by_FcIolenBasicinterface;
+ELSIF l_i_SupIntercacesStartOhne20 = 0 THEN
+	l_i_SupIntercacesStart := gvParam.gc_by_FcIolenBasicinterface;
+END_IF
+
+i_ref_a_by_ServerOutArr[18].0 := 0;
+i_ref_a_by_ServerOutArr[18].1 := 0;
+i_ref_a_by_ServerOutArr[18].2 := 0;
+i_ref_a_by_ServerOutArr[18].3 := 0;
+i_ref_a_by_ServerOutArr[18].4 := 0;
+i_ref_a_by_ServerOutArr[18].5 := 0;
+i_ref_a_by_ServerOutArr[18].6 := 0;
+i_ref_a_by_ServerOutArr[18].7 := l_i_SupIntercacesStartOhne20.8;
+i_ref_a_by_ServerOutArr[19] 	 := INT_TO_BYTE(l_i_SupIntercacesStartOhne20);
+
+l_i_IoOffsetS2C := l_i_SupIntercacesStart;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_B2_SupportedInterfaces" Id="{3a0bce71-e04e-4ddd-bc91-2e0b1193257c}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* Liste der vom Gerät unterstützten Dienste *)
+
+(*-------------------------------------------------------*)
+(* CientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+//-n.v.-
+
+(*-------------------------------------------------------*)
+(* ServerOut -> ClientIn *)						
+(*-------------------------------------------------------*)
+
+//InterfaceInfo
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C]:=INT_TO_BYTE(i_i_InterfaceCount);
+l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+//Mapping der Interface-Infos in den EA-Bereich
+l_b_IfHasError := FALSE;
+FOR l_i_I:=1 TO i_i_InterfaceCount DO
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C]:=INT_TO_BYTE(i_ref_a_stc_SupportedInterfaces[l_i_I].i_IfType);
+	//maskieren des 9.Bits der Startadresse in das oberste Bit (falls Startadresse > 255) 
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].7:= i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress.8;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C]:=i_ref_a_stc_SupportedInterfaces[l_i_I].by_IfParam;
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C]:=INT_TO_BYTE(i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress);
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C]:=INT_TO_BYTE(i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenInC2S);
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C]:=INT_TO_BYTE(i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenOutS2C);
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C]:=0; (* Reserve *)
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+	//Überwachung auf ungültige Parameter
+	IF 	(i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress <0) OR (i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress > 511) THEN
+		i_ref_a_stc_SupportedInterfaces[l_i_I].i_ErrCode := gvParam.gc_i_FcInterfaceErrInvsize;
+		l_b_IfHasError := TRUE;
+	END_IF
+	IF 	(i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenInC2S < 0) OR (i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenInC2S > 255) THEN
+		i_ref_a_stc_SupportedInterfaces[l_i_I].i_ErrCode := gvParam.gc_i_FcInterfaceErrInvsize;
+		l_b_IfHasError := TRUE;
+	END_IF
+	IF 	(i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenOutS2C < 0) OR (i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenOutS2C > 255) THEN
+		i_ref_a_stc_SupportedInterfaces[l_i_I].i_ErrCode := gvParam.gc_i_FcInterfaceErrInvsize;
+		l_b_IfHasError := TRUE;
+	END_IF
+	
+	//Überwachung auf überschreitung des zulässigen EA-Bereichs
+	IF (i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress + (MAX (i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenInC2S,i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenOutS2C))) > i_i_MaxIoSize THEN
+		l_b_IfHasError := TRUE;
+		i_ref_a_stc_SupportedInterfaces[l_i_I].i_ErrCode := gvParam.gc_i_FcInterfaceErrMaxiosize;
+	END_IF
+END_FOR
+
+//Interfaces zentral aktivieren 
+FOR l_i_I:=1 TO i_i_InterfaceCount DO
+	i_ref_a_stc_SupportedInterfaces[l_i_I].b_Active := 
+				(NOT l_b_IfHasError) AND 
+				(i_ref_a_stc_SupportedInterfaces[l_i_I].i_StartAdress>0) AND 
+				((i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenInC2S > 0) OR (i_ref_a_stc_SupportedInterfaces[l_i_I].i_LenOutS2C > 0));
+
+END_FOR
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SetFIPAdresses" Id="{a67a9c27-9303-401a-8bf8-c4b3a9e4af04}">
+      <Implementation>
+        <ST><![CDATA[(* Hier werden die Byteoffsets für das FlexIconProg (z.B. SRI) angegeben. Es ist wichtig folgende Variablen mit den 
+korrekten Adressen von Workvisual beschrieben werden um eine korrekte Auswertugn zu erhalten:
+
+ip_i_FIP_MappingOffset_Inputs: INT; 
+ip_i_FIP_MappingOffset_Outputs: INT;
+ *)
+ 
+(* Wenn die Verschiebung durch ein FIP nicht vorhanden ist und es keine explizite Forderung gibt diese zu berechnen, werden alle Wert auf -1 gesetzt *)
+IF ((i_i_FipIoOffsetS2C = gvParam.gc_by_FcIolenBasicinterface) AND (i_i_FipIoOffsetC2S = gvParam.gc_by_FcIolenBasicinterface)) OR 
+	((i_i_FipIoOffsetS2C = 0) AND (i_i_FipIoOffsetC2S = 0)) THEN
+	
+	o_i_FipStdIn550  := -1;	
+	
+	o_i_FipStd_Out550 := -1;	
+    o_i_Fip256Out570 := -1;	 
+    o_i_Fip128Out826 := -1;	 
+    o_i_Fip64Out954  := -1;	
+    o_i_Fip32Out1018 := -1;	 
+    o_i_Fip16Out1050 := -1;	 
+    o_i_Fip8Out1066  := -1;	
+    o_i_Fip4Out1074  := -1;	
+    o_i_Fip2Out1078  := -1;	
+    o_i_Fip1Out1080  := -1;	
+	
+ELSE
+	
+	o_i_FipStdIn550 := ip_i_FipMappingOffsetInputs;
+
+	l_i_ActByteOffset := ip_i_FipMappingOffsetOutputs;
+
+	//FIP Byteoffset für den Standardbereich der Schnittstelle
+	o_i_FipStd_Out550 := l_i_ActByteOffset;
+	l_i_ActByteOffset := l_i_ActByteOffset + l_i_SupIntercacesStart;
+	
+	//Ermitteln der Größe für die supportet Interfaces
+	l_i_SuppIntGroesse := i_i_MaxIoSize - l_i_SupIntercacesStart;
+	
+	//Prüfen ob das Segement mit der Größe 256 verwendet wird
+	IF l_i_SuppIntGroesse >= 256 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -256;
+		o_i_Fip256Out570 := l_i_ActByteOffset;
+		l_i_ActByteOffset := l_i_ActByteOffset + 256;
+	ELSE
+		o_i_Fip256Out570 := -1;
+	END_IF
+	
+	//Prüfen ob das Segement mit der Größe 128 verwendet wird
+	IF l_i_SuppIntGroesse >= 128 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -128;
+		o_i_Fip128Out826:= l_i_ActByteOffset;
+		l_i_ActByteOffset := l_i_ActByteOffset + 128;
+	ELSE
+		o_i_Fip128Out826 := -1;
+	END_IF
+	
+	//Prüfen ob das Segement mit der Größe 64 verwendet wird
+	IF l_i_SuppIntGroesse >= 64 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -64;
+		o_i_Fip64Out954 := l_i_ActByteOffset;
+		l_i_ActByteOffset := l_i_ActByteOffset + 64;
+	ELSE
+		o_i_Fip64Out954 := -1;
+	END_IF
+	
+	//Prüfen ob das Segement mit der Größe 32 verwendet wird
+	IF l_i_SuppIntGroesse >= 32 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -32;
+		o_i_Fip32Out1018 := l_i_ActByteOffset;
+		l_i_ActByteOffset := l_i_ActByteOffset + 32;
+	ELSE
+		o_i_Fip32Out1018 := -1;
+	END_IF
+	
+	//Prüfen ob das Segement mit der Größe 16 verwendet wird
+	IF l_i_SuppIntGroesse >= 16 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -16;
+		o_i_Fip16Out1050 := l_i_ActByteOffset;
+		l_i_ActByteOffset := l_i_ActByteOffset + 16;
+	ELSE
+		o_i_Fip16Out1050 := -1;
+	END_IF
+	
+	//Prüfen ob das Segement mit der Größe 8 verwendet wird
+	IF l_i_SuppIntGroesse >= 8 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -8;
+		o_i_Fip8Out1066 := l_i_ActByteOffset;
+		l_i_ActByteOffset := l_i_ActByteOffset + 8;
+	ELSE
+		o_i_Fip8Out1066 := -1;
+	END_IF
+	
+	//Prüfen ob das Segement mit der Größe 4 verwendet wird
+	IF l_i_SuppIntGroesse >= 4 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -4;
+		o_i_Fip4Out1074 := l_i_ActByteOffset;
+		l_i_ActByteOffset := l_i_ActByteOffset + 4;
+	ELSE
+		o_i_Fip4Out1074 := -1;
+	END_IF
+	
+		//Prüfen ob das Segement mit der Größe 2 verwendet wird
+	IF l_i_SuppIntGroesse >= 2 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -2;
+		o_i_Fip2Out1078 := l_i_ActByteOffset;
+		l_i_ActByteOffset := l_i_ActByteOffset + 2;
+	ELSE
+		o_i_Fip2Out1078 := -1;
+	END_IF
+	
+		//Prüfen ob das Segement mit der Größe 1 verwendet wird
+	IF l_i_SuppIntGroesse >= 1 THEN
+		l_i_SuppIntGroesse := l_i_SuppIntGroesse -1;
+		o_i_Fip1Out1080 := l_i_ActByteOffset;
+	ELSE
+		o_i_Fip1Out1080 := -1;
+	END_IF
+END_IF
+
+ ]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="FlexConnectDev_S_EPLC">
+      <LineId Id="3" Count="32" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FlexConnectDev_S_EPLC.A_B1_FlexConnectDevice">
+      <LineId Id="2" Count="99" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FlexConnectDev_S_EPLC.A_B2_SupportedInterfaces">
+      <LineId Id="2" Count="62" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FlexConnectDev_S_EPLC.A_SetFIPAdresses">
+      <LineId Id="2" Count="117" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

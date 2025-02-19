@@ -1,0 +1,79 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <DUT Name="enJsonError" Id="{c0df80ad-f1d7-4a28-9b1f-d1a2e0678bc3}">
+    <Declaration><![CDATA[(*
+short description	:	JSON errors
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+*)
+{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE enJsonError :
+(
+	jsonErr_noError 	:= 0,
+	
+	jsonErr_BEGIN_LEXER_ERRORS										:= 100,
+	jsonErrLexer_unknownOrUnassociatedCharFound				,	(* Unbekanntes oder nicht zugehöriges Zeichen gefunden (Error info: offset to char) *)
+	jsonErrLexer_unknownOrUnassociatedExpressionFound		,	(* Unbekannter oder nicht zugehöriger Ausdruck gefunden (Error info: offset to expression) *)
+	jsonErrLexer_unexpectedEndOfJsonString						,	(* Unerwartetes Ende des JSON Eingangsstrings (Error info: offset to char) *)
+	jsonErrLexer_unexpectedEndOfStringWhileLexingTrue		,	(* Unerwartetes Ende des JSON Eingangsstrings während des lexens von true (Error info: offset to char) *)
+	jsonErrLexer_unexpectedEndOfStringWhileLexingFalse		,	(* Unerwartetes Ende des JSON Eingangsstrings während des lexens von false (Error info: offset to char) *)
+	jsonErrLexer_unexpectedEndOfStringWhileLexingNull		,	(* Unerwartetes Ende des JSON Eingangsstrings während des lexens von null (Error info: offset to char) *)
+	jsonErrLexer_unexpectedEndOfStringWhileLexingString	,	(* Unerwartetes Ende des JSON Eingangsstrings während des lexens eines Strings (Error info: offset to char) *)	
+	jsonErrLexer_lexTokenListOutOfMemory						,	(* Kein Speicher mehr frei in der Lexikalischen Token Liste (Error info: offset to char) *)	
+	jsonErrLexer_noJsonInInputString								,	(* Kein JSON Objekt im Eingangsstring gefunden *)
+	jsonErr_END_LEXER_ERRORS										,
+
+	jsonErr_BEGIN_PARSER_ERRORS								:= 200,
+	jsonErrParser_asymmetricObjectIndentation_tooManyOpenCurlyBraces	,	(* Asymmetrische Einrückung (Zu viele offene Klammern) *)
+	jsonErrParser_asymmetricObjectIndentation_tooManyCloseCurlyBraces	,			(* Asymmetrische Einrückung (Zu viele geschlossene Klammern) (Error info: Lex List index) *)
+	jsonErrParser_commaWithoutParent							,	(* Komma ohne übergeordnetes Objekt (Error info: Lex List index) *)
+	jsonErrParser_commaWithoutObjectOrArray				,	(* Komma ohne Objekt / Array (Error info: Lex List index) *)
+	jsonErrParser_colonWithoutParent							,	(* Doppelpunkt ohne übergeordnetes Objekt (Error info: Lex List index) *)
+	jsonErrParser_colonWithoutNeighbours					,	(* Doppelpunkt ohne benachbarte Token (Error info: Lex List index) *)
+	jsonErrParser_abstractSyntaxTreeOutOfMemory			,	(* Kein Speicher mehr frei im AST (Error info: Lex List index) *)	
+	jsonErrParser_noSignificantTokensInLexListFound		,	(* Keine für die Verarbeitung signifikanten Token in der Lexikalischen Token Liste gefunden (Error info: Lex List index) *)
+	jsonErr_END_PARSER_ERRORS									,
+	
+	jsonErr_BEGIN_GET_SUBRANGE_ERRORS						:= 300,
+	jasonErrGetSubrange_containerNameNotFound				,	(* Container Name im AST nicht gefunden *)
+	jasonErrGetSubrange_invalidIndexIntoLexTokenList	,	(* Ungültiger Index in die Lexikalische Token Liste (Error info: AST index) *)
+	jasonErrGetSubrange_subrangeBuffersOutOfMemory		,	(* Kein Speicher mehr frei im Subrange Puffer *)
+	jasonErrGetSubrange_noKvpFound							,	(* Kein Key Value Pair gefunden *)
+	jasonErrGetSubrange_noElementInAST						,	(* Kein Element im AST gefunden *)
+	jsonErr_END_GET_SUBRANGE_ERRORS							,
+
+	jsonErr_BEGIN_INTERPRETER_ERRORS									:= 400,
+	jsonErrInterpreter_invalidAstSubrange							,	(* Ungültige Subrange in den AST *)
+	jsonErrInterpreter_invalidIndexIntoLexTokenList				,	(* Ungültiger Index in die Lexikalische Token Liste (Error info: AST Index) *)
+	jsonErrInterpreter_typeMismatch									,	(* Typen zwischen JSON Eingangsstring und Datentyp Reflexions Tabelle unverträglich (Error info: offset to char) *)
+	jsonErrInterpreter_tooManyCharactersForNumericConversion	,	(* Zu viele Zeichen für Numerische Umwandlung String -> Binärzahl (Error info: offset to char) *)
+	jsonErrInterpreter_typeFloatButIncorrectSize					,	(* In der Datentyp Reflexions Tabelle ist float angegeben, aber die größe des Elements ist ungültig (Error info: reflection table index) *)
+	jsonErrInterpreter_typeIntegerButIncorrectSize				,	(* In der Datentyp Reflexions Tabelle ist integer angegeben, aber die größe des Elements ist ungültig (Error info: reflection table index) *)
+	jsonErrInterpreter_errorDuringNumericConversionFromString,	(* Bei der Numerischen Umwandlung der Zahl von einem String ist ein Fehler aufgetreten (Error info: offset to char) *)
+	jsonErrInterpreter_stringTooLong									,	(* String in dem JSON Eingangsstring ist länger als die Länge des Strings in der Datentyp Reflexions Tabelle (Error info: offset to char) *)
+	jsonErrInterpreter_addressFromReflectionOutOfBoundsOfDestinationData	, (* Der Offset in der Datentyp Reflexions Tabelle liegt außerhalb des Speicherbereichs der Zieldaten (Error info: reflection table index) *)
+	jsonErr_END_INTERPTRETER_ERRORS									,	
+	
+	jsonErr_BEGIN_GENERATOR_ERRORS								:= 500,
+	jsonErrGenerator_jsonOutputDataOutOfMemory				,	(* Kein Speicher mehr frei im JSON Ausgangsstring *)	
+	jsonErrGenerator_invalidIdentationLevel					,	(* Ungültige Einrückungstiefe (Error info: Indentation level) *)
+	jsonErrGenerator_numericConversionResultsInEmptyString,	(* Numerische Umwandlung resultiert in einen leeren String (Error info: reflection table index) *)
+	jsonErrGenerator_typeFloatButIncorrectSize				,	(* In der Datentyp Reflexions Tabelle ist float angegeben, aber die größe des Elements ist ungültig (Error info: reflection table index) *)
+	jsonErrGenerator_typeIntegerButIncorrectSize				,	(* In der Datentyp Reflexions Tabelle ist integer angegeben, aber die größe des Elements ist ungültig (Error info: reflection table index) *)
+	jsonErr_END_GENERATOR_ERRORS
+
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

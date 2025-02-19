@@ -1,0 +1,292 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_runTimeMeasAbsTask" Id="{138f9617-f798-4d4f-a868-ffdb11a80163}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_runTimeMeasAbsTask
+(*
+short description	:	running time (absolute and task) measurement
+versionNo.			:	1.02
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2020-12-17
+programmer			:	Grieshofer Manfred
+
+(c) STIWA, 2020
+
+changes to version 		:	1.00 		on <2021-08-20> by <GriM>: - a_stopAbs, a_stopTask: Only perform average calculation 
+																					  if 'o_usi_nbOfValuesUsedForCalcAverage' is greater than zero.
+																					  Otherwise an page fault is possible if 'm_stop' is executed 
+																					  before 'm_reset' or 'm_start'.																					  
+changes to version 		:	1.01 		on <2021-09-08> by <GriM>: - 'o_udi_taskTime_100ns' added
+																					  Entwicklerhinweis: für Messung von kurzen Codebereichen notwendig
+changes to version 		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+Notes on measurements:
+----------------------
+	Difference between absolute time and task time?
+	=> Task time only runs when the program is actually being processed.
+		Can therefore be less than absolute time.
+		Namely when an interruption occurs by a task with a higher priority.
+	
+
+application notes:
+------------------
+	declaration:
+		l_fb_runTimeMeasAbsTask :fb_runTimeMeasAbsTask;
+
+	code:
+		l_fb_runTimeMeasAbsTask.m_reset(); // optional
+	
+		l_fb_runTimeMeasAbsTask.m_start();
+			// program part to be measured
+		l_fb_runTimeMeasAbsTask.m_stop();
+	
+*)
+
+VAR_INPUT
+	
+	 i_b_Reset                                             :BOOL;	(* reset outputs, internal buffer
+															*) 
+	 i_usi_NbOfValuesForCalcAverage                        :USINT := 20;
+															(* number of values ​​for calculating the average value (max. 100)
+																note: change causes reset, like 'i_b_reset'
+															*)
+END_VAR
+
+VAR_OUTPUT
+	
+	 o_str_Wwwwwwwwww_absolute_time_wwwwwwwwww             :STRING(1);
+
+	 o_udi_AbsTime_max                                     :UDINT;	(* maximum absolute time in us
+																	*) 
+	 o_udi_AbsTime                                         :UDINT;	(* absolute time in us
+																	*) 
+	 o_udi_AbsTime_average                                 :UDINT;	(* average absolute time in us
+																		note: depending on 'i_usi_nbOfValuesForCalcAverage'
+																	*) 
+	 o_udi_AbsTime_min                                     :UDINT;	(* maximum absolute time in us
+																	*) 
+
+	 o_str_Wwwwwwwwww_task_time_wwwwwwwwww                 :STRING(1);
+
+	 o_udi_TaskTime_max                                    :UDINT;	(* maximum task time in us
+																	*) 
+	 o_udi_TaskTime                                        :UDINT;	(* task time in us
+																	*) 
+	 o_udi_TaskTime_100ns                                  :UDINT;	(* task time in 100ns
+																	*) 
+	 o_udi_TaskTime_average                                :UDINT;	(* average task time in us
+																		note: depending on 'i_usi_nbOfValuesForCalcAverage'
+																	*) 
+	 o_udi_TaskTime_min                                    :UDINT;	(* maximum task time in us
+																	*) 
+															
+	 o_str_Wwwwwww_info_to_average_wwwwwww                 :STRING(1);
+	
+	 o_usi_NbOfValuesUsedForCalcAverage                    :USINT;	(* number of values ​​used for calculating the average value 
+																	*) 
+END_VAR
+
+VAR
+	 l_fb_AbsTime                                          :FW_GetCpuCounter;
+													(*
+													FUNCTION_BLOCK GETCPUCOUNTER
+													Mit diesem Funktionsbaustein kann der Zyklusticker der CPU ausgelesen werden. 
+													Der Zählwert ist ein relativer, 64-bit Integer Wert, der, unabhängig von der internen Taktrate der CPU, 
+													in 100ns-Ticks umgerechnet ausgegeben wird. 
+													Der Zählwert wird, auf 100ns genau, bei jedem Aufruf durch das SPS System aufgefrischt und kann z.B. für Timing-Aufgaben eingesetzt werden. 
+													Eine Einheit entspricht 100ns. 
+													*)
+													
+	 l_fb_TaskTime                                         :FW_GetCpuAccount;
+													(*
+													FUNCTION_BLOCK GETCPUACCOUNT
+													Mit diesem Funktionsbaustein kann der Zyklusticker einer SPS-Task ausgelesen werden. 
+													Der Zyklusticker der SPS-Task wird nur während der Ausführungszeit der Task inkrementiert. 
+													Der Zählwert ist ein 32-bit Integer Wert, der, unabhängig von internen Taktrate der CPU, in 100ns-Ticks umgerechnet ausgegeben wird. 
+													Der Zählwert wird, auf 100ns genau, bei jedem Aufruf der SPS-Task aufgefrischt und kann z.B. für Timing-Aufgaben eingesetzt werden. 
+													Eine Einheit entspricht 100ns.
+													*)
+													
+	 l_b_FiSc                                              :BOOL := TRUE;
+
+	 l_usi_NbOfValuesForCalcAverage                        :USINT;
+	 l_usi_PtInBuffer                                      :USINT;
+	
+	 l_udi_AbsTime_start                                   :UDINT;
+	 l_udi_TaskTime_start                                  :UDINT;
+
+	 l_udi_Time_temp                                       :UDINT;
+
+	 l_a_udi_AbsTime_buffer                                :ARRAY[1..100] OF UDINT;
+	 l_a_udi_TaskTime_buffer                               :ARRAY[1..100] OF UDINT;
+
+	 l_i_I                                                 :INT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Action Name="a_stopAbs" Id="{d29f3f83-44af-4dbb-9a36-8d98d2c4048d}">
+      <Implementation>
+        <ST><![CDATA[l_fb_AbsTime();
+l_fb_TaskTime();
+
+IF (o_usi_NbOfValuesUsedForCalcAverage < l_usi_NbOfValuesForCalcAverage) THEN		
+	o_usi_NbOfValuesUsedForCalcAverage := o_usi_NbOfValuesUsedForCalcAverage + 1;
+END_IF	
+
+IF (l_usi_PtInBuffer < l_usi_NbOfValuesForCalcAverage) THEN
+	l_usi_PtInBuffer := l_usi_PtInBuffer + 1;
+ELSE
+	l_usi_PtInBuffer := 1;
+END_IF
+
+
+// abs
+o_udi_AbsTime := (l_fb_AbsTime.dwCpuCntLo - l_udi_AbsTime_start) / 10;
+
+IF o_udi_AbsTime_max < o_udi_AbsTime THEN
+	o_udi_AbsTime_max := o_udi_AbsTime;
+
+ELSIF o_udi_AbsTime_min > o_udi_AbsTime THEN
+	o_udi_AbsTime_min := o_udi_AbsTime;
+END_IF
+
+l_a_udi_AbsTime_buffer[l_usi_PtInBuffer] := o_udi_AbsTime;
+
+l_i_I := 1;
+l_udi_Time_temp := 0;
+
+REPEAT
+	l_udi_Time_temp := l_udi_Time_temp + l_a_udi_AbsTime_buffer[l_i_I];
+	l_i_I := l_i_I + 1;
+UNTIL
+	l_i_I > o_usi_NbOfValuesUsedForCalcAverage
+END_REPEAT
+
+(*
+V1.01 - beginning
+o_udi_absTime_average := l_udi_Time_temp / o_usi_NbOfValuesUsedForCalcAverage; *)
+IF (o_usi_NbOfValuesUsedForCalcAverage > 0) THEN
+	o_udi_AbsTime_average := l_udi_Time_temp / o_usi_NbOfValuesUsedForCalcAverage;
+END_IF
+(*
+V1.01 - end
+*)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_stopTask" Id="{f11ff466-ae4b-458d-a948-7d2b39e833a2}">
+      <Implementation>
+        <ST><![CDATA[IF o_udi_TaskTime_max < o_udi_TaskTime THEN
+	o_udi_TaskTime_max := o_udi_TaskTime;
+
+ELSIF o_udi_TaskTime_min > o_udi_TaskTime THEN
+	o_udi_TaskTime_min := o_udi_TaskTime;
+END_IF
+
+l_a_udi_TaskTime_buffer[l_usi_PtInBuffer] := o_udi_TaskTime;
+
+l_i_I := 1;
+l_udi_Time_temp := 0;
+
+REPEAT
+	l_udi_Time_temp := l_udi_Time_temp + l_a_udi_TaskTime_buffer[l_i_I];
+	l_i_I := l_i_I + 1;
+UNTIL
+	l_i_I > o_usi_NbOfValuesUsedForCalcAverage
+END_REPEAT
+
+(*
+V1.01 - beginning
+o_udi_taskTime_average := l_udi_Time_temp / o_usi_NbOfValuesUsedForCalcAverage; *)
+IF (o_usi_NbOfValuesUsedForCalcAverage > 0) THEN
+	o_udi_TaskTime_average := l_udi_Time_temp / o_usi_NbOfValuesUsedForCalcAverage;
+END_IF
+(*
+V1.01 - end
+*)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="m_reset" Id="{072f5e4e-1d25-4631-8e95-5112cd16e23a}">
+      <Declaration><![CDATA[METHOD PUBLIC m_reset : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[o_udi_AbsTime_max			:= 0;
+o_udi_AbsTime				:= 0;
+o_udi_AbsTime_average	:= 0;
+o_udi_AbsTime_min			:= 4000000000; 
+
+o_udi_TaskTime_max		:= 0;
+o_udi_TaskTime				:= 0;
+o_udi_TaskTime_100ns		:= 0; (* V1.02 *)
+o_udi_TaskTime_average	:= 0;
+o_udi_TaskTime_min		:= 4000000000;
+														
+o_usi_NbOfValuesUsedForCalcAverage := 0;
+
+IF (i_usi_NbOfValuesForCalcAverage > 100) THEN
+	l_usi_NbOfValuesForCalcAverage := 100;
+ELSIF (i_usi_NbOfValuesForCalcAverage < 1) THEN
+	l_usi_NbOfValuesForCalcAverage := 1;
+ELSE	
+	l_usi_NbOfValuesForCalcAverage := i_usi_NbOfValuesForCalcAverage;
+END_IF
+
+l_udi_AbsTime_start := 0;
+l_udi_TaskTime_start := 0;
+
+FOR l_i_I := 1 TO 100 DO
+	l_a_udi_AbsTime_buffer[l_i_I] := 0;
+	l_a_udi_TaskTime_buffer[l_i_I] := 0;
+END_FOR
+
+l_usi_PtInBuffer := 0;
+
+l_b_FiSc := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="m_start" Id="{b4d9aeac-f647-4920-8746-ac59508ba22d}">
+      <Declaration><![CDATA[METHOD PUBLIC m_start : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF i_b_Reset OR
+	l_b_FiSc OR
+	(i_usi_NbOfValuesForCalcAverage <> l_usi_NbOfValuesForCalcAverage) THEN
+
+	m_reset();
+	
+END_IF
+
+l_fb_AbsTime(dwCpuCntLo => l_udi_AbsTime_start);
+l_fb_TaskTime(dwCpuAccount => l_udi_TaskTime_start);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="m_stop" Id="{e455270a-eae6-42e3-8af8-564936c67fa3}">
+      <Declaration><![CDATA[METHOD PUBLIC m_stop : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[a_stopAbs();
+
+//task
+o_udi_TaskTime_100ns := l_fb_TaskTime.dwCpuAccount - l_udi_taskTime_start; (* V1.02
+o_udi_taskTime := (l_fb_TaskTime.dwCpuAccount - l_udi_TaskTime_start) / 10; *)
+o_udi_TaskTime := o_udi_TaskTime_100ns / 10; (* V1.02 *)
+
+a_stopTask();
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

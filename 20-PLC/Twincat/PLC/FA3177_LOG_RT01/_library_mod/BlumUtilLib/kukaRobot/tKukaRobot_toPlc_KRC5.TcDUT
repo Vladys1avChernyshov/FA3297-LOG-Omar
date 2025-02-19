@@ -1,0 +1,148 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <DUT Name="tKukaRobot_toPlc_KRC5" Id="{8a119a24-842f-4b12-b1e1-5cfaa6b6e780}">
+    <Declaration><![CDATA[ {attribute 'pack_mode' := '0'}
+TYPE tKukaRobot_toPlc_KRC5 :
+(*
+short description	:	Kommunikation KUKA Roboter -> PLC
+versionNo.			:	1.01
+adaptationNo. 		:	1.00  
+date					:	2022-05-16
+programmer			:	Alge Thomas
+TwinCAT support	:  TC3
+
+(c) BLUM 2022
+changes to version      :  1.00     on <2024-05-16> by <davs>:	 	- Versionierung hinzugefügt.
+changes to version      :  1.01     on <2024-09-24> by <alt>:	 	- "b_RobCal" hinzugefügt
+changes to version      :  ?.??     on <yyyy-mm-dd> by <name>:	 	- ....
+------------------------------------------------------------------------------------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: 	- ....
+
+
+Größe = 8byte
+
+*)
+STRUCT
+by_Major                :BYTE;              (* $OUT[4000] TO $OUT[4007]  _o_by_Major - Major Version *)
+by_Minor                :BYTE;              (* $OUT[4008] TO $OUT[4015]  _o_by_Minor - Minor Version *)
+by_Patch                :BYTE;              (* $OUT[4016] TO $OUT[4023]  _o_By_Patch - Patch Version *)
+by_HsTypeCode           :BYTE;              (* $OUT[4024] TO $OUT[4031]  _o_by_HsTypeCode - HS Type Code *)
+by_HsJobCode            :BYTE;              (* $OUT[4032] TO $OUT[4039]  _o_by_HsJobCode - HS Job Code *)
+by_HsStepCode           :BYTE;              (* $OUT[4040] TO $OUT[4047]  _o_by_HsStepCode - HS Step Code *)
+b_HsJobComplete         :BIT;               (* $OUT[4048]                _o_b_HsJobComplete - HS Job erledigt *)
+b_ReadyForJob           :BIT;               (* $OUT[4049]                _o_b_ReadyForJob - Bereit für Auftragsannahme *)
+b_Override_100          :BIT;               (* $OUT[4050]                _o_b_Override_100 - Override auf 100% *)
+b_GeneralError          :BIT;               (* $OUT[4051]                $STOPMESS - Sammelstoerung *)
+b_DrivesOn              :BIT;               (* $OUT[4052]                $PERI_RDY - Roboter Antriebe sind EIN *)
+b_NoEmergencyStop       :BIT;               (* $OUT[4053]                $ALARM_STOP_INTERN - NOT HALT *)
+b_SafetyOk              :BIT;               (* $OUT[4054]                $USER_SAF - Schutzkreis geschlossen *)
+b_T1                    :BIT;               (* $OUT[4055]                $T1 - Betriebsart Test 1 "T1" *)
+b_T2                    :BIT;               (* $OUT[4056]                $T2 - Betriebsart Test 2 "T2" *)
+b_Automatic             :BIT;               (* $OUT[4057]                $AUT - Betriebsart Automatik *)
+b_AutoExtern            :BIT;               (* $OUT[4058]                $EXT - Betriebsart Automatik extern *)
+b_OnPath                :BIT;               (* $OUT[4059]                $ON_PATH - Roboter auf Bahntoleranz *)
+b_ProgramActive         :BIT;               (* $OUT[4060]                $PRO_ACT - Programm aktiv *)
+b_InHome                :BIT;               (* $OUT[4061]                $IN_HOME - Roboter in Home Position *)
+b_ProgramMoving         :BIT;               (* $OUT[4062]                $PRO_MOVE - Programmbewegung aktiv *)
+b_RobStopped            :BIT;               (* $OUT[4063]                _o_b_robStopped - Roboter steht *)
+b_NearPath              :BIT;               (* $OUT[4064]                $NEAR_POSRET - Roboter nahe der Bahn *)
+b_BrakeTest_atWork      :BIT;               (* $OUT[4065]                $BRAKETEST_WORK - Bremstest wird gerade ausgefuert *)
+b_Brakes_ok             :BIT;               (* $OUT[4066]                $BRAKES_OK - Bremsen sind OK *)
+b_BrakeTest_warn        :BIT;               (* $OUT[4067]                $BRAKETEST_WARN - Bremstest Warnung (mind. eine Bremse hat die Verschleißgrenze erreicht) *)
+b_collDetect            :BIT;               (* $OUT[4068]                _o_b_collDetect - Kollision erkannt *)
+b_RobCal                :BIT;               (* $OUT[4069]                $ROB_CAL - Roboter ist Kalibriert *)
+b_BCORunByPlc           :BIT;               (* $OUT[4070]                _o_b_BCORunByPlc - SAK Fahrt wird durch die PLC ausgeloest *)
+b_reserve_1             :BIT;               (* $OUT[4071]                _o_b_reserve_1 - Reserve 1 *)
+by_Pro_State_R          :BYTE;              (* $OUT[4072] TO $OUT[4079]  _o_by_Pro_State_R - Status vom Roboterinterpreter *)
+by_Submit_Cycle         :BYTE;              (* $OUT[4080] TO $OUT[4087]  _o_by_Submit_Cycle - Zaehler wird im SPS.sub erhoeht *)
+by_Override_Pro         :BYTE;              (* $OUT[4088] TO $OUT[4095]  _o_by_Ov_Pro - aktueller Programmoverride *)
+by_ActTool              :BYTE;              (* $OUT[4096] TO $OUT[4103]  _o_by_ActTool - Aktuell angewähltes Werkzeug *)
+by_ActBase              :BYTE;              (* $OUT[4104] TO $OUT[4111]  _o_by_ActBase - Aktuell angewählte Basis *)
+di_PositionX            :DINT;              (* $OUT[4112] TO $OUT[4143]  _o_di_PositionX - Achsposition in mm * 100 *)
+di_PositionY            :DINT;              (* $OUT[4144] TO $OUT[4175]  _o_di_PositionY - Achsposition in mm * 100 *)
+di_PositionZ            :DINT;              (* $OUT[4176] TO $OUT[4207]  _o_di_PositionZ - Achsposition in mm * 100 *)
+di_PositionA            :DINT;              (* $OUT[4208] TO $OUT[4239]  _o_di_PositionA - Achswinkel in ° * 100 *)
+di_PositionB            :DINT;              (* $OUT[4240] TO $OUT[4271]  _o_di_PositionB - Achswinkel in ° * 100 *)
+di_PositionC            :DINT;              (* $OUT[4272] TO $OUT[4303]  _o_di_PositionC - Achswinkel in ° * 100 *)
+di_Axis1                :DINT;              (* $OUT[4304] TO $OUT[4335]  _o_di_Axis1 - Achswinkel in ° * 100 *)
+di_Axis2                :DINT;              (* $OUT[4336] TO $OUT[4367]  _o_di_Axis2 - Achswinkel in ° * 100 *)
+di_Axis3                :DINT;              (* $OUT[4368] TO $OUT[4399]  _o_di_Axis3 - Achswinkel in ° * 100 *)
+di_Axis4                :DINT;              (* $OUT[4400] TO $OUT[4431]  _o_di_Axis4 - Achswinkel in ° * 100 *)
+di_Axis5                :DINT;              (* $OUT[4432] TO $OUT[4463]  _o_di_Axis5 - Achswinkel in ° * 100 *)
+di_Axis6                :DINT;              (* $OUT[4464] TO $OUT[4495]  _o_di_Axis6 - Achswinkel in ° * 100 *)
+di_PositionE1           :DINT;              (* $OUT[4496] TO $OUT[4527]  _o_di_PositionE1 - Position E1 Achse *)
+di_PositionE2           :DINT;              (* $OUT[4528] TO $OUT[4559]  _o_di_PositionE2 - Position E2 Achse *)
+di_PositionE3           :DINT;              (* $OUT[4560] TO $OUT[4591]  _o_di_PositionE3 - Position E3 Achse *)
+di_PositionE4           :DINT;              (* $OUT[4592] TO $OUT[4623]  _o_di_PositionE4 - Position E4 Achse *)
+di_PositionE5           :DINT;              (* $OUT[4624] TO $OUT[4655]  _o_di_PositionE5 - Position E5 Achse *)
+di_PositionE6           :DINT;              (* $OUT[4656] TO $OUT[4687]  _o_di_PositionE6 - Position E6 Achse *)
+b_Workspace_1           :BIT;               (* $OUT[4688]                $WORKSTATE1 - Arbeitsbereich 1 *)
+b_Workspace_2           :BIT;               (* $OUT[4689]                $WORKSTATE2 - Arbeitsbereich 2 *)
+b_Workspace_3           :BIT;               (* $OUT[4690]                $WORKSTATE3 - Arbeitsbereich 3 *)
+b_Workspace_4           :BIT;               (* $OUT[4691]                $WORKSTATE4 - Arbeitsbereich 4 *)
+b_Workspace_5           :BIT;               (* $OUT[4692]                $WORKSTATE5 - Arbeitsbereich 5 *)
+b_Workspace_6           :BIT;               (* $OUT[4693]                $WORKSTATE6 - Arbeitsbereich 6 *)
+b_Workspace_7           :BIT;               (* $OUT[4694]                $WORKSTATE7 - Arbeitsbereich 7 *)
+b_Workspace_8           :BIT;               (* $OUT[4695]                $WORKSTATE8 - Arbeitsbereich 8 *)
+b_Workspace_9           :BIT;               (* $OUT[4696]                _o_b_Workspace_9 - Arbeitsbereich 9 *)
+b_Workspace_10          :BIT;               (* $OUT[4697]                _o_b_Workspace_10 - Arbeitsbereich 10 *)
+b_Workspace_11          :BIT;               (* $OUT[4698]                _o_b_Workspace_11 - Arbeitsbereich 11 *)
+b_Workspace_12          :BIT;               (* $OUT[4699]                _o_b_Workspace_12 - Arbeitsbereich 12 *)
+b_Workspace_13          :BIT;               (* $OUT[4700]                _o_b_Workspace_13 - Arbeitsbereich 13 *)
+b_Workspace_14          :BIT;               (* $OUT[4701]                _o_b_Workspace_14 - Arbeitsbereich 14 *)
+b_Workspace_15          :BIT;               (* $OUT[4702]                _o_b_Workspace_15 - Arbeitsbereich 15 *)
+b_Workspace_16          :BIT;               (* $OUT[4703]                _o_b_Workspace_16 - Arbeitsbereich 16 *)
+b_Workspace_17          :BIT;               (* $OUT[4704]                _o_b_Workspace_17 - Arbeitsbereich 17 *)
+b_Workspace_18          :BIT;               (* $OUT[4705]                _o_b_Workspace_18 - Arbeitsbereich 18 *)
+b_Workspace_19          :BIT;               (* $OUT[4706]                _o_b_Workspace_19 - Arbeitsbereich 19 *)
+b_Workspace_20          :BIT;               (* $OUT[4707]                _o_b_Workspace_20 - Arbeitsbereich 20 *)
+b_Workspace_21          :BIT;               (* $OUT[4708]                _o_b_Workspace_21 - Arbeitsbereich 21 *)
+b_Workspace_22          :BIT;               (* $OUT[4709]                _o_b_Workspace_22 - Arbeitsbereich 22 *)
+b_Workspace_23          :BIT;               (* $OUT[4710]                _o_b_Workspace_23 - Arbeitsbereich 23 *)
+b_Workspace_24          :BIT;               (* $OUT[4711]                _o_b_Workspace_24 - Arbeitsbereich 24 *)
+b_Workspace_25          :BIT;               (* $OUT[4712]                _o_b_Workspace_25 - Arbeitsbereich 25 *)
+b_Workspace_26          :BIT;               (* $OUT[4713]                _o_b_Workspace_26 - Arbeitsbereich 26 *)
+b_Workspace_27          :BIT;               (* $OUT[4714]                _o_b_Workspace_27 - Arbeitsbereich 27 *)
+b_Workspace_28          :BIT;               (* $OUT[4715]                _o_b_Workspace_28 - Arbeitsbereich 28 *)
+b_Workspace_29          :BIT;               (* $OUT[4716]                _o_b_Workspace_29 - Arbeitsbereich 29 *)
+b_Workspace_30          :BIT;               (* $OUT[4717]                _o_b_Workspace_30 - Arbeitsbereich 30 *)
+b_Workspace_31          :BIT;               (* $OUT[4718]                _o_b_Workspace_31 - Arbeitsbereich 31 *)
+b_Workspace_32          :BIT;               (* $OUT[4719]                _o_b_Workspace_32 - Arbeitsbereich 32 *)
+b_CylWorkspace_1        :BIT;               (* $OUT[4720]                $CYLWORKSTATE1 - Zylindrischer Arbeitsbereich 1 *)
+b_CylWorkspace_2        :BIT;               (* $OUT[4721]                $CYLWORKSTATE2 - Zylindrischer Arbeitsbereich 2 *)
+b_CylWorkspace_3        :BIT;               (* $OUT[4722]                $CYLWORKSTATE3 - Zylindrischer Arbeitsbereich 3 *)
+b_CylWorkspace_4        :BIT;               (* $OUT[4723]                $CYLWORKSTATE4 - Zylindrischer Arbeitsbereich 4 *)
+b_CylWorkspace_5        :BIT;               (* $OUT[4724]                $CYLWORKSTATE5 - Zylindrischer Arbeitsbereich 5 *)
+b_CylWorkspace_6        :BIT;               (* $OUT[4725]                $CYLWORKSTATE6 - Zylindrischer Arbeitsbereich 6 *)
+b_CylWorkspace_7        :BIT;               (* $OUT[4726]                $CYLWORKSTATE7 - Zylindrischer Arbeitsbereich 7 *)
+b_CylWorkspace_8        :BIT;               (* $OUT[4727]                $CYLWORKSTATE8 - Zylindrischer Arbeitsbereich 8 *)
+b_AxWorkspace_1         :BIT;               (* $OUT[4728]                $AXWORKSTATE1 - Achspezifischer Arbeitsbereich 1 *)
+b_AxWorkspace_2         :BIT;               (* $OUT[4729]                $AXWORKSTATE2 - Achspezifischer Arbeitsbereich 2 *)
+b_AxWorkspace_3         :BIT;               (* $OUT[4730]                $AXWORKSTATE3 - Achspezifischer Arbeitsbereich 3 *)
+b_AxWorkspace_4         :BIT;               (* $OUT[4731]                $AXWORKSTATE4 - Achspezifischer Arbeitsbereich 4 *)
+b_AxWorkspace_5         :BIT;               (* $OUT[4732]                $AXWORKSTATE5 - Achspezifischer Arbeitsbereich 5 *)
+b_AxWorkspace_6         :BIT;               (* $OUT[4733]                $AXWORKSTATE6 - Achspezifischer Arbeitsbereich 6 *)
+b_AxWorkspace_7         :BIT;               (* $OUT[4734]                $AXWORKSTATE7 - Achspezifischer Arbeitsbereich 7 *)
+b_AxWorkspace_8         :BIT;               (* $OUT[4735]                $AXWORKSTATE8 - Achspezifischer Arbeitsbereich 8 *)
+b_Status_0              :BIT;               (* $OUT[4736]                _o_b_Status_0 - Statusbit 0 (anwendungsspezifisch) *)
+b_Status_1              :BIT;               (* $OUT[4737]                _o_b_Status_1 - Statusbit 1 (anwendungsspezifisch) *)
+b_Status_2              :BIT;               (* $OUT[4738]                _o_b_Status_2 - Statusbit 2 (anwendungsspezifisch) *)
+b_Status_3              :BIT;               (* $OUT[4739]                _o_b_Status_3 - Statusbit 3 (anwendungsspezifisch) *)
+b_Status_4              :BIT;               (* $OUT[4740]                _o_b_Status_4 - Statusbit 4 (anwendungsspezifisch) *)
+b_Status_5              :BIT;               (* $OUT[4741]                _o_b_Status_5 - Statusbit 5 (anwendungsspezifisch) *)
+b_Status_6              :BIT;               (* $OUT[4742]                _o_b_Status_6 - Statusbit 6 (anwendungsspezifisch) *)
+b_Status_7              :BIT;               (* $OUT[4743]                _o_b_Status_7 - Statusbit 7 (anwendungsspezifisch) *)
+
+
+by_Status      	:ARRAY[0..7]OF BYTE;(* _o_by_Status_0-7 - Statusbyte 0-7 (anwendungspezifisch) *)
+di_Status      	:ARRAY[0..7]OF DINT;(* _o_di_Status_0-7 - DINT Wert 0-7 (anwendungspezifisch) *)
+
+
+
+	
+			
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

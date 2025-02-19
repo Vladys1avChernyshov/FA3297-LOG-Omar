@@ -1,0 +1,99 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonInterpreterForSubrangeBuffer" Id="{92ccf5b4-d95b-4846-8d91-cfbe8ffc6fe8}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonInterpreterForSubrangeBuffer : BOOL
+(*
+short description	:	JSON interpreter for AST subrange buffer
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Zusätzlich zu einem normalen Subrange (f_jsonInterpreterForSubrange), wird mit dieser Funktion auch ein Subrange Puffer unterstützt.
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_pt_jsonAstSubrangeBuffer						:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstSubrange {flag nowatch};	(* JSON subrange Puffer im AST *)
+	i_ui_nbOfElementsSubrangeBuffer				:UINT;	(* Anzahl der Elemente in Subrange Puffer *)
+	
+	i_ptstr_jsonInputData							:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* JSON Eingangsstring *)
+	i_ui_sizeOfJsonInputData						:UINT;	(* Größe des JSON Eingangsstringes in bytes *)
+	
+	i_pt_lexTokenList									:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonLexToken {flag nowatch};	(* Lexikalische Token liste *)
+	i_ui_nbOfElementsLexTokenList					:UINT;	(* Anzal der Elemente in der Lexikalische Token liste *)
+	
+	i_pt_abstractSyntaxTree							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstNode {flag nowatch};	(* AST *)
+	i_ui_nbOfElementsAbstractSyntaxTree			:UINT;	(* Anzahl der Elemente im AST *)
+	
+	i_pt_jsonTypeRefTable							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol {flag nowatch};	(* JSON Datentyp Reflexions Tabelle *)
+	i_ui_nbOfElementsTypeReflectionTable		:UINT;	(* Anzahl der Elemente in der JSON Datentyp Reflexions Tabelle *)
+	
+	i_pvo_destinationData							:PVOID;		(* Zeiger auf Zieldaten (Muss gleich sein wie in der Reflektions Tabelle beschrieben ist) *)
+	i_udi_sizeOfDestinationData					:UDINT;		(* Größe der Zieldaten *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_error		:tJsonError;		(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+
+END_VAR
+
+VAR
+	
+	l_ui_subrangeBufferIdx		:UINT;	(* Index in den Subrange Puffer *)
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_ui_subrangeBufferIdx := UINT#1 TO i_ui_nbOfElementsSubrangeBuffer DO
+	
+	(* Prüfen ob der Letzte Eintrag im Subrange Puffer erreicht wurde *)
+	IF l_ui_subrangeBufferIdx > UINT#1 THEN
+		IF i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx].ui_startIdx = UINT#0 OR i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx].ui_endIdx = UINT#0 THEN
+			EXIT;
+		END_IF
+	END_IF
+	
+	IF NOT f_jsonInterpreterForSubrange(
+		i_pt_jsonAstSubrange								:= ADR(i_pt_jsonAstSubrangeBuffer^[l_ui_subrangeBufferIdx]), 
+		i_ptstr_jsonInputData							:= i_ptstr_jsonInputData, 
+		i_ui_sizeOfJsonInputData						:= i_ui_sizeOfJsonInputData, 
+		i_pt_lexTokenList									:= i_pt_lexTokenList, 
+		i_ui_nbOfElementsLexTokenList					:= i_ui_nbOfElementsLexTokenList, 
+		i_pt_abstractSyntaxTree							:= i_pt_abstractSyntaxTree, 
+		i_ui_nbOfElementsAbstractSyntaxTree			:= i_ui_nbOfElementsAbstractSyntaxTree, 
+		i_pt_jsonTypeReflectionTable					:= i_pt_jsonTypeRefTable, 
+		i_ui_nbOfElementsTypeRefTable					:= i_ui_nbOfElementsTypeReflectionTable, 
+		i_pvo_destinationData							:= i_pvo_destinationData,
+		i_udi_sizeOfDestinationData					:= i_udi_sizeOfDestinationData,
+		io_error												:= io_error
+		) THEN
+			RETURN;
+	END_IF
+
+END_FOR
+
+f_jsonInterpreterForSubrangeBuffer := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

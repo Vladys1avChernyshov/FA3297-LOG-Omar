@@ -1,0 +1,235 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_IPscUdpSocketSend" Id="{d830d54c-7348-4c24-8680-ed58dc5f01ce}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_IPscUdpSocketSend
+(*
+short description : IP Socket Communication - UDP Socket Send
+versionNo. 			: 1.00
+adaptationNo. 		: 1.00 <= for version control of system-dependent adjustments 
+date					: 2019-11-11
+programmer 			: Mario Greisdorfer <grem>
+TwinCAT support	: TC2 / TC3
+
+(c) Julius Blum GmbH, 2019
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	TcpIP.lib, Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein sendet die angegebenen Daten (SendBlock) über den angegebenen Socket an ein Netzwerk (UDP). Der
+	Socket muss vorher mit der entsprechenden Funktion angelegt werden.
+
+Anwendung:
+----------
+	Der Baustein implementiert das Execute-Busy Muster. Sämtliche Pointer und größen müssen während der Ausführung zyklisch übergeben werden.
+	Wenn der Befehl vor dem Ablauf der Timeout Zeit abgebrochen werden soll, kann das Timeout während der Ausführung auf t#0ms gestellt werden - der
+	Baustein bricht dann intern mit dem Fehler "1861 Timeout elapsed" ab.	
+
+*)
+
+VAR_INPUT
+
+	i_b_execute								:BOOL;	(* Befehl ausführen / Daten senden *)
+	i_pvo_sendBlock						:PVOID;	(* Adresse des Sendeblocks *)
+	i_udi_sizeOfSendBlock				:UDINT;	(* Größe des Sendeblocks *)
+	i_pt_socket								:POINTER TO T_HSOCKET;	(* Pointer auf Socket *)
+
+	i_remoteIPv4Address					:T_IPv4Addr;(* IPv4 Adresse des remote UDP Host *)
+	i_ui_remotePort						:UINT;		(* UDP Port Adresse der remote Applikation *)
+	i_netIdTcpIpServer					:T_AmsNetId := c_IPscDefaultTcpIpServerNetId;	(* NetID des Beckhoff TCP/IP Servers *)
+	i_t_timeout								:TIME := c_t_IPscDefaultSocketOperationTimeout;	(* Timeout Daten senden *)
+
+END_VAR
+
+VAR_OUTPUT
+
+	o_b_busy									:BOOL;	(* Baustein Busy (Befehl wird bearbeitet) *)
+	o_b_error								:BOOL;	(* Fehler *)
+	o_udi_adsErrorId						:UDINT;	(* ADS Fehler ID *)
+
+END_VAR
+
+VAR
+
+	l_stepCounterMainSequence :(										(* Hauptschrittkette *)
+		sc_waitForExecute													:= 0,
+		sc_send																,
+		sc_waitUntilSend													,
+		sc_terminateSend													,
+		sc_commandCompletedSuccessfully								,
+		sc_errorSend														:= 100,
+		sc_error
+	) := 0;
+
+	l_usi_iterationCounterMainSequence		:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycleMainSequence					:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+
+	l_fb_socketUdpSendTo							:FB_SocketUdpSendTo;	(* Beckhoff Baustein Socket Daten senden *)
+
+END_VAR
+
+VAR CONSTANT
+
+	lc_usi_maximumNumberOfIterationsMainSequence		:USINT := USINT#20;	(* Maximale Iterationen der Hauptschrittkette in einem Zyklus *)
+
+END_VAR
+(*
+Beispielaufruf:
+---------------
+
+(* Deklaration *)
+l_fb_IPscUdpSocketSend			:fb_IPscUdpSocketSend := (
+	i_remoteIPv4Address	:= '10.91.x.x',
+	i_ui_remotePort		:= 666,
+	(* Optional ->
+	i_netIdTcpIpServer	:= '',
+	i_t_timeout				:= t#5s
+	<- *)
+);
+
+(* Programmaufruf *)
+CASE l_i_stepCounter OF
+
+	0: (* Start Datenübertragung *)
+		l_fb_IPscUdpSocketSend(
+			i_b_execute					:= TRUE,
+			i_pvo_sendBlock			:= ADR(l_sendData),
+			i_udi_sizeOfSendBlock	:= SIZEOF(l_sendData),
+			i_pt_socket					:= ADR(l_fb_IPscUdpSocket.o_socket)
+		);
+		IF l_fb_IPscUdpSocketSend.o_b_busy THEN
+			l_i_stepCounter := 1;
+		END_IF
+
+	1: (* Warte übertragung fertig *)
+		l_fb_IPscUdpSocketSend(
+			i_b_execute					:= TRUE,
+			i_pvo_sendBlock			:= ADR(l_sendData),
+			i_udi_sizeOfSendBlock	:= SIZEOF(l_sendData),
+			i_pt_socket					:= ADR(l_fb_IPscUdpSocket.o_socket)
+		);
+		IF NOT l_fb_IPscUdpSocketSend.o_b_busy THEN
+			l_i_stepCounter := 2;
+		END_IF
+
+	2: (* Fertig *)
+		l_fb_IPscTcpSocketSend(
+			i_b_execute					:= TRUE
+		);
+
+END_CASE
+
+*)]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_usi_iterationCounterMainSequence := 0 TO lc_usi_maximumNumberOfIterationsMainSequence DO l_b_loopCycleMainSequence := FALSE;
+
+	CASE l_stepCounterMainSequence OF
+
+		sc_waitForExecute:
+		(* Warten auf anforderung senden (i_b_execute) *)
+			IF i_b_execute THEN
+				o_b_error 			:= FALSE;
+				o_udi_adsErrorId 	:= UDINT#0;
+				o_b_busy 			:= TRUE;
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_send:
+		(* Senden *)
+			l_fb_socketUdpSendTo(
+				sSrvNetId	:= i_netIdTcpIpServer,
+				hSocket		:= i_pt_socket^,
+				sRemoteHost	:= i_remoteIPv4Address,
+				nRemotePort	:= i_ui_remotePort,
+				cbLen			:= i_udi_sizeOfSendBlock,
+				pSrc			:= i_pvo_sendBlock,
+				bExecute		:= TRUE,
+				tTimeout		:= i_t_timeout
+			);
+			IF l_fb_socketUdpSendTo.bError THEN
+				l_stepCounterMainSequence 	:= sc_errorSend;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_socketUdpSendTo.bBusy THEN
+				a_nextStepMainSequence();
+				l_b_loopCycleMainSequence := FALSE;
+			END_IF
+
+
+		sc_waitUntilSend:
+		(* Warten bis gesendet wurde *)
+			l_fb_socketUdpSendTo(
+				cbLen			:= i_udi_sizeOfSendBlock,
+				pSrc			:= i_pvo_sendBlock,
+				tTimeout		:= i_t_timeout
+			);
+			IF l_fb_socketUdpSendTo.bError THEN
+				l_stepCounterMainSequence	:= sc_errorSend;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_socketUdpSendTo.bBusy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_terminateSend:
+		(* Senden abschließen *)
+			l_fb_socketUdpSendTo(
+				bExecute	:= FALSE
+			);
+						a_nextStepMainSequence();
+
+
+		sc_commandCompletedSuccessfully:
+		(* Kommandoausführung erfolgreich *)
+			o_b_busy := FALSE;
+
+			IF NOT i_b_execute THEN
+				l_stepCounterMainSequence	:= sc_waitForExecute;
+			END_IF
+
+
+		sc_errorSend:
+		(* Fehler bei senden *)
+			o_udi_adsErrorId 	:= l_fb_socketUdpSendTo.nErrId;
+			l_fb_socketUdpSendTo(
+				bExecute := FALSE
+			);
+			IF NOT l_fb_socketUdpSendTo.bBusy THEN
+				l_stepCounterMainSequence	:= sc_error;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_IF
+
+
+		sc_error:
+		(* Fehler ausgeben *)
+			o_b_error := TRUE;
+			o_b_busy	 := FALSE;
+
+			IF NOT i_b_execute THEN
+				l_stepCounterMainSequence 	:= sc_waitForExecute;
+			END_IF
+
+	END_CASE
+
+	IF NOT l_b_loopCycleMainSequence THEN
+		EXIT;
+	END_IF
+
+END_FOR]]></ST>
+    </Implementation>
+    <Action Name="a_nextStepMainSequence" Id="{613241e1-8e2a-4955-9681-5f8868cd1db1}">
+      <Implementation>
+        <ST><![CDATA[(* Gehe zu nächstem Schritt Hauptschrittkette *)
+
+l_stepCounterMainSequence 	:= l_stepCounterMainSequence + INT#1;
+l_b_loopCycleMainSequence 	:= TRUE;]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

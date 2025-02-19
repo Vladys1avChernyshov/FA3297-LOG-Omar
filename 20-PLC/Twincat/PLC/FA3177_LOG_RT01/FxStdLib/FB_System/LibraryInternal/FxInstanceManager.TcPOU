@@ -1,0 +1,352 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxInstanceManager" Id="{74361c2b-e7a8-4cf1-be5d-5dc4863962c5}" SpecialFunc="None">
+    <Declaration><![CDATA[//attribute 'enable_dynamic_creation'}
+//attribute 'no_assign'}
+(*
+FxStdLib
+==========================================================
+Globale Instanz-Verwaltungseinheit
+==========================================================
+Wird verwendet zur automatischen Initialisierung der Component-Elemente einer Baugruppe.
+In diesen Arrays werden Referenzen auf alle im Programm existierenden FxCompxx-Elemente abgelegt.
+ 
+:V1.2_TB_230523:
+	- Namensänderung der globalen Variablenliste gvFxStdLib
+
+:V1.1_HG_190504:
+	- Anpassung Instanzpfadlänge-String auf definierten Wert (Standarddefinition hat dazu geführt, dass zu lange Strings abgeschnitten wurden).
+	- Erweiterung Textlänge Trace-Array, damit auch lange Strings korrekt mitgeloggt werden.
+	
+:V1_HG_190227:
+	- Grundentwicklung auf Basis der TechDemo von JFr.
+
+*(c) 2019 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxInstanceManager
+
+VAR 
+	//Component-Items
+	   l_a_stc_CompItemInstArr     :ARRAY[0..gvFxStdLib.gc_i_MaxCompitemInstance] OF stc_FxCompItemDesc;
+	   l_i_CompItemInstCount       :INT;
+
+	//Component-Messages
+	   l_a_stc_MsgInstArr          :ARRAY[0..gvFxStdLib.gc_i_MaxMsgInstance] OF stc_FxCompMsgDesc;
+	   l_i_MsgInstCount            :INT;
+
+	//Component-Parameter
+	   l_a_stc_ParamInstArr        :ARRAY[0..gvFxStdLib.gc_i_MaxParamInstance] OF stc_FxCompParamDesc;
+	   l_i_ParamInstCount          :INT;
+
+	   l_i_IdxTrace                :INT;										//Nachste Zeile für Logging
+	   l_a_str_Trace               :ARRAY [0..lc_i_MaxTraceNo] OF  STRING[lc_i_MaxTraceTextLen];  	//Loggging-Array
+
+END_VAR
+
+VAR CONSTANT	
+	   lc_i_MaxTraceNo             :INT:=200;
+	   lc_i_MaxTraceTextLen        :INT:=512;
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Method Name="M_GetCompItemDesc" Id="{563abc95-59eb-44e4-8318-51d6ae298b6e}">
+      <Declaration><![CDATA[METHOD M_GetCompItemDesc : POINTER TO stc_FxCompItemDesc
+VAR_INPUT
+	    i_i_Index                   :INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_GetCompItemDesc:=0;
+IF (i_i_Index>=0) AND (i_i_Index<l_i_CompItemInstCount) THEN
+	M_GetCompItemDesc:= ADR(l_a_stc_CompItemInstArr[i_i_Index]);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetCompMsgDesc" Id="{928673be-b1f8-4448-b2ec-4cf3b362af70}">
+      <Declaration><![CDATA[METHOD M_GetCompMsgDesc : POINTER TO stc_FxCompMsgDesc
+VAR_INPUT
+	    i_i_Index                   :INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_GetCompMsgDesc:=0;
+IF (i_i_Index>=0) AND (i_i_Index<l_i_MsgInstCount) THEN
+	M_GetCompMsgDesc:= ADR(l_a_stc_MsgInstArr[i_i_Index]);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetCompParamDesc" Id="{e7bab727-613c-4be1-a4ff-f5fc9ce49a54}">
+      <Declaration><![CDATA[METHOD M_GetCompParamDesc : POINTER TO stc_FxCompParamDesc
+VAR_INPUT
+	    i_i_Index                   :INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_GetCompParamDesc:=0;
+IF (i_i_Index>=0) AND (i_i_Index<l_i_ParamInstCount) THEN
+	M_GetCompParamDesc := ADR(l_a_stc_ParamInstArr[i_i_Index]);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InitInstance" Id="{f94d0572-272c-4219-ae88-899cf3d69a26}">
+      <Declaration><![CDATA[{attribute 'call_after_global_init_slot' := '40001'}
+{attribute 'call_after_online_change_slot' := '40001'}
+METHOD PRIVATE M_InitInstance : BOOL
+VAR
+	          l_i_I:INT;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[FxGetInstanceManager().M_Trace('FxInstanceManager: M_InitInstance','');
+
+//Löschen aller Component-Items
+l_i_CompItemInstCount := 0;
+FOR l_i_I :=0 TO gvFxStdLib.gc_i_MaxCompitemInstance-1 DO
+	l_a_stc_CompItemInstArr[l_i_I].ptr_fb_Item:=0;
+	l_a_stc_CompItemInstArr[l_i_I].str_Path:='';
+	l_a_stc_CompItemInstArr[l_i_I].b_InitDone:=FALSE;
+END_FOR
+
+//Löschen aller Component-Messages
+l_i_MsgInstCount := 0;
+FOR l_i_I :=0 TO gvFxStdLib.gc_i_MaxMsgInstance-1 DO
+	l_a_stc_MsgInstArr[l_i_I].ptr_fb_Msg:=0;
+	l_a_stc_MsgInstArr[l_i_I].str_Path:='';
+	l_a_stc_MsgInstArr[l_i_I].b_InitDone:=FALSE;
+END_FOR
+
+//Löschen aller Component-Parameter
+l_i_ParamInstCount := 0;
+FOR l_i_I :=0 TO gvFxStdLib.gc_i_MaxParamInstance-1 DO
+	l_a_stc_ParamInstArr[l_i_I].ptr_fb_CompParam:=0;
+	l_a_stc_ParamInstArr[l_i_I].str_Path:='';
+	l_a_stc_ParamInstArr[l_i_I].b_InitDone:=FALSE;
+END_FOR
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_IsValidParent" Id="{b94b5759-863f-4502-9f04-b6f85c93244b}">
+      <Declaration><![CDATA[METHOD M_IsValidParent : BOOL
+VAR_INPUT
+	    i_str_Parent:STRING[gvLib.gc_i_InstancepathMaxLen]; 
+	    i_str_Child:STRING[gvLib.gc_i_InstancepathMaxLen];
+END_VAR
+
+VAR 
+	    l_i_I:INT;
+	    l_i_PathLength:INT;
+	    l_i_Pos:INT;
+	    l_by_Char:BYTE;
+	    l_i_PosFound:INT;
+	    l_str_ParentFromChild:STRING[gvLib.gc_i_InstancepathMaxLen];
+END_VAR
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Prüfen, ob das Child-Objekt zu diesem Parent gehört
+M_IsValidParent:=FALSE;
+
+l_i_PosFound:=-1;
+l_i_PathLength := LEN(i_str_Child);
+FOR l_i_I := 0 TO (l_i_PathLength-1) DO
+	l_i_Pos:=l_i_PathLength-l_i_I;
+	l_by_Char := i_str_Child[l_i_Pos];
+	IF l_by_Char = gvLib.gc_di_DotCharacter THEN
+		//Erste Separierung gefunden -> alles links davon muss dem Parent entsprechen
+		l_i_PosFound:=l_i_Pos;
+		EXIT;
+	END_IF
+END_FOR
+
+IF l_i_PosFound>0 THEN
+	l_str_ParentFromChild:=LEFT(i_str_Child,l_i_PosFound);
+	M_IsValidParent:=l_str_ParentFromChild=i_str_Parent;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_RegisterCompItem" Id="{0c52ed45-41d5-450d-bc21-cc7c1c3c1cca}">
+      <Declaration><![CDATA[METHOD M_RegisterCompItem : BOOL
+VAR_INPUT
+	     i_ptr_fb_FxCompItem:POINTER TO FxCompItem_V2;
+	        i_str_FullPath:STRING[gvLib.gc_i_InstancepathMaxLen];
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Hinzufügen eines Component-Items
+IF (l_i_CompItemInstCount < gvFxStdLib.gc_i_MaxCompitemInstance) THEN
+	l_a_stc_CompItemInstArr[l_i_CompItemInstCount].ptr_fb_Item:=i_ptr_fb_FxCompItem;
+	l_a_stc_CompItemInstArr[l_i_CompItemInstCount].str_Path:=i_str_FullPath;
+	l_a_stc_CompItemInstArr[l_i_CompItemInstCount].b_InitDone:=FALSE;
+	l_i_CompItemInstCount:=l_i_CompItemInstCount + 1;
+	M_RegisterCompItem:=TRUE;
+	FxGetInstanceManager().M_Trace('M_RegisterCompItem:OK:',i_str_FullPath);
+ELSE
+	M_RegisterCompItem:=FALSE;
+	FxGetInstanceManager().M_Trace('M_RegisterCompItem:NOK:',i_str_FullPath);
+END_IF
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_RegisterCompMsg" Id="{d6bf3a3d-553d-44d8-a3c6-9b6ea5bc5a7d}">
+      <Declaration><![CDATA[METHOD M_RegisterCompMsg : BOOL
+VAR_INPUT
+	     i_ptr_fb_FxCompMsg:POINTER TO FxCompMsg_V2;
+	        i_str_FullPath:STRING[gvLib.gc_i_InstancepathMaxLen];
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Hinzufügen eines Component-Items
+IF (l_i_MsgInstCount < gvFxStdLib.gc_i_MaxMsgInstance) THEN
+	l_a_stc_MsgInstArr[l_i_MsgInstCount].ptr_fb_Msg:=i_ptr_fb_FxCompMsg;
+	l_a_stc_MsgInstArr[l_i_MsgInstCount].str_Path:=i_str_FullPath;
+	l_a_stc_MsgInstArr[l_i_MsgInstCount].b_InitDone:=FALSE;
+	l_i_MsgInstCount:=l_i_MsgInstCount + 1;
+	M_RegisterCompMsg:=TRUE;
+	FxGetInstanceManager().M_Trace('M_RegisterMsg:OK:',i_str_FullPath);
+ELSE
+	M_RegisterCompMsg:=FALSE;
+	FxGetInstanceManager().M_Trace('M_RegisterMsg:NOK:',i_str_FullPath);
+END_IF
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_RegisterCompParam" Id="{141bceb8-7002-46a3-9354-db7331ecd09c}">
+      <Declaration><![CDATA[METHOD M_RegisterCompParam : BOOL
+VAR_INPUT
+	     i_ptr_fb_FxCompParam:POINTER TO FxCompMsg_V2;
+	        i_str_FullPath:STRING[gvLib.gc_i_InstancepathMaxLen];
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Hinzufügen eines Component-Items
+IF (l_i_ParamInstCount < gvFxStdLib.gc_i_MaxParamInstance) THEN
+	l_a_stc_ParamInstArr[l_i_ParamInstCount].ptr_fb_CompParam:=i_ptr_fb_FxCompParam;
+	l_a_stc_ParamInstArr[l_i_ParamInstCount].str_Path:=i_str_FullPath;
+	l_a_stc_ParamInstArr[l_i_ParamInstCount].b_InitDone:=FALSE;
+	l_i_ParamInstCount:=l_i_ParamInstCount + 1;
+	M_RegisterCompParam:=TRUE;
+	FxGetInstanceManager().M_Trace('M_RegisterParam:OK:',i_str_FullPath);
+ELSE
+	M_RegisterCompParam:=FALSE;
+	FxGetInstanceManager().M_Trace('M_RegisterParam:NOK:',i_str_FullPath);
+END_IF
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Trace" Id="{799b0d31-3f57-43e4-8793-d20b397a903c}">
+      <Declaration><![CDATA[METHOD M_Trace
+VAR_INPUT
+	  i_str_Trace1                :STRING[lc_i_MaxTraceTextLen];
+	  i_str_Trace2                :STRING[lc_i_MaxTraceTextLen];
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Wegspeichern von Logging-Informationen in ein temporäres String-Array
+l_i_IdxTrace:=LIMIT(1,l_i_IdxTrace,lc_i_MaxTraceNo); 
+l_a_str_Trace[l_i_IdxTrace]:=i_str_Trace1;
+IF i_str_Trace2<>''THEN
+	l_a_str_Trace[l_i_IdxTrace]:=CONCAT(l_a_str_Trace[l_i_IdxTrace],'|');	
+	l_a_str_Trace[l_i_IdxTrace]:=CONCAT(l_a_str_Trace[l_i_IdxTrace],i_str_Trace2);	
+END_IF
+l_i_IdxTrace:=l_i_IdxTrace+1;
+IF l_i_IdxTrace>lc_i_MaxTraceNo THEN
+	l_i_IdxTrace:=1;
+END_IF
+//Löschen der nächsten Zeile
+l_a_str_Trace[l_i_IdxTrace]:='----------------';	
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_CompItemRegistered" Id="{7ff1db18-f4b2-4299-9284-284fa221313a}">
+      <Declaration><![CDATA[PROPERTY P_CompItemRegistered : INT]]></Declaration>
+      <Get Name="Get" Id="{b5b00701-1394-4d37-81a9-44eef5781cc3}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_CompItemRegistered:=l_i_CompItemInstCount;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_CompMsgRegistered" Id="{dfd9d225-f65f-4593-92eb-acb340e4f4a0}">
+      <Declaration><![CDATA[PROPERTY P_CompMsgRegistered : INT]]></Declaration>
+      <Get Name="Get" Id="{430cdd36-9606-42bb-b5a0-06ca5a4d5e22}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_CompMsgRegistered:=l_i_MsgInstCount;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_CompParamRegistered" Id="{f325486a-2c50-419b-8dfd-6c1c5968c672}">
+      <Declaration><![CDATA[PROPERTY P_CompParamRegistered : INT]]></Declaration>
+      <Get Name="Get" Id="{94d9705f-c532-4750-9122-6e41dcd594b9}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_CompParamRegistered:=l_i_ParamInstCount;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxInstanceManager">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_GetCompItemDesc">
+      <LineId Id="15" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_GetCompMsgDesc">
+      <LineId Id="15" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_GetCompParamDesc">
+      <LineId Id="15" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_InitInstance">
+      <LineId Id="39" Count="25" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_IsValidParent">
+      <LineId Id="216" Count="17" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_RegisterCompItem">
+      <LineId Id="44" Count="12" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_RegisterCompMsg">
+      <LineId Id="44" Count="12" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_RegisterCompParam">
+      <LineId Id="44" Count="12" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.M_Trace">
+      <LineId Id="46" Count="13" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.P_CompItemRegistered.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.P_CompMsgRegistered.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxInstanceManager.P_CompParamRegistered.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

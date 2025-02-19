@@ -1,0 +1,422 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_S_FlexOPRemote_V2" Id="{238e8e74-ba95-4f5e-a07e-10e2d5b213cb}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Interface zur Anbindung eines Geräts an eine übergeordnete 
+FlexOP-Instanz 
+==========================================================
+Über diese Schnittstelle werden die Kommandos des übergeordneten FlexOP an das Gerät weitergeleitet.
+Somit können einfach weitere Baugruppen, die von dieser Steuerung gesteuert werden, in die Gesamt-Betriebsartverwaltung integriert werden.
+Wenn die Anbindung direkt an die übergeordnetet Application-Funktionsgruppe erfolgen soll, so können einfach die entsprechenden Variablen 
+dieses Bausteins verwendet werden. Alterantiv besteht auch die Möglichkeit, direkt auf die FlexOP-Variablen zu reagieren, um z.B. neue 
+Funktionsgruppen einzubinden.
+
+:V2.1.1_SW_200505 
+	- Erweiterung um Hardwarebuttons (4 freie Tasten des Bedeinpanels)
+	
+:V2.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V2.0.0_HG_180829:
+	- Bugfix "Reset wird nicht korrekt beendet, ModeAutoActive kommt nicht korrekt".
+	- In diesem Zug wurden aus Lesbarkeitsgründen auch diverse Variablen umbenannt, um einen klarere Zuordnung sicherzustellen.
+
+:V1.0.0_HG_180427:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FCIF_S_FlexOPRemote_V2 EXTENDS FCIF_S
+VAR_IN_OUT
+	
+	//FlexOP GeneralCommands
+	   io_b_UiSysModeAuto            :BOOL;
+	   io_b_UiSysModeHand            :BOOL;
+	   io_b_UiSysMsgConfirm          :BOOL;
+	   io_b_UiSysUserButton1         :BOOL;
+	   io_b_UiSysUserButton2         :BOOL;
+	   io_b_UiSysDrivesOn            :BOOL;
+	   io_b_UiSysDrivesOff           :BOOL;
+	//FlexOP CmdHand, CmdAuto
+	   io_b_UiSysAction0             :BOOL;
+	   io_b_UiSysAction1             :BOOL;
+	   io_b_UiSysAction2             :BOOL;
+	   io_b_UiSysAction3             :BOOL;
+	   io_b_UiSysAutoStart           :BOOL;
+	   io_b_UiSysAutoStop            :BOOL;
+	   io_b_UiSysAutoReset           :BOOL;
+	//FlexOP GeneralCommands
+	   io_i_UiUserLevel              :INT;
+	   io_by_UiSysHandFuncNo         :BYTE;
+	   io_i_UiSysCompNo              :INT;
+	   io_i_UiSysGroupNo             :INT;
+END_VAR
+VAR_INPUT
+	   i_b_ClientConnected           :BOOL;
+	   i_by_GrEplcGroupState         :BYTE;  
+	   i_i_GrEplcGroupNo             :INT;
+	   i_b_GrEplcResetReq            :BOOL;
+	//AppCompState
+	   i_b_GrEplcCompError           :BOOL;
+	   i_b_GrEplcCompInitialPos      :BOOL;
+	   i_b_GrEplcCompWait            :BOOL;
+	   i_b_GrEplcCompWaitUser        :BOOL;
+	   i_b_GrEplcCompWaitParts       :BOOL;
+	   i_b_ExtError                  :BOOL;			//Allgemeine System-Fehler, die nicht einer Baugruppe zugeordetet sind
+
+	   i_b_ExtModeHand               :BOOL;		//Externer Wechsel in Betriebsart Hand
+	   i_b_ExtModeAuto               :BOOL;		//Externer Wechsel in Betriebsart Auto
+END_VAR
+VAR_OUTPUT
+	   o_stc_CmdGroup                :stc_FxCmdGroup;		//Ansteuerungskommandos für die Funktionsgruppe
+	   o_stc_CmdHand                 :stc_FxCmdHand;			//Ansteuerungskommandos für die Funktionsgruppe
+	//FuncGroup grApplication
+	   o_b_RemoteModeHand            :BOOL;
+	   o_b_RemoteModeAuto            :BOOL;
+	   o_b_RemoteModeHandActive      :BOOL;
+	   o_b_RemoteModeAutoActive      :BOOL;
+	   o_b_RemoteError               :BOOL;
+	   o_b_RemoteWait                :BOOL;
+	   o_b_RemoteWaitUser            :BOOL;
+	   o_b_RemoteWaitParts           :BOOL;
+	   o_b_RemoteGroupEnable         :BOOL;
+	   o_b_RemotePeriEnable          :BOOL;
+	   o_b_RemoteAutoResetActive     :BOOL;
+	   o_b_RemoteResetReq            :BOOL;
+
+	   o_b_RemoteUiHardwareButton1   :BOOL;
+	   o_b_RemoteUiHardwareButton2   :BOOL;
+	   o_b_RemoteUiHardwareButton3   :BOOL;
+	   o_b_RemoteUiHardwareButton4   :BOOL;
+	
+	   o_b_EplcAutoResetEnd          :BOOL;
+END_VAR
+
+VAR
+	   l_fb_MultiByteToWord01        :FxMultiByteToWord_V2;
+	   l_fb_ByteToMultiBool01        :FxByteToMultiBool_V2;
+	   l_fb_TpConfirm                :TP;
+	   l_fb_TpSelectAuto             :TP;
+	   l_fb_TpSelectHand             :TP;
+	   l_b_GrpSelected               :BOOL;
+	   l_b_GroupAutoActive           :BOOL;
+	   l_b_GroupModeAuto             :BOOL;
+	   l_b_GroupModeHand             :BOOL;
+	   l_b_GrpEnableAutoCommands     :BOOL;
+	   l_b_GroupAutoResetActive      :BOOL;
+	   l_fb_TpAppResetReq            :TP;
+	   l_i_StateAutoReset            :INT;
+	   l_fb_TonInitialpos            :TON;
+	   l_fb_TofAutoResetEnd          :TOF;
+END_VAR
+
+VAR CONSTANT
+	   lc_by_FcInterfaceFlexOpRemote :BYTE:= 11;
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_fb_TpAppResetReq(IN:=o_b_Active AND i_b_GrEplcResetReq, PT:=T#500MS, Q=> , ET=> );
+
+l_i_InterfaceType:=lc_by_FcInterfaceFlexOpRemote;	
+SUPER^.M_Execute(); //Aufruf Basisklasse
+A_FuncGroup();
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_FuncGroup" Id="{213513f7-8ce8-4dfa-984e-62b7c9974e03}">
+      <Implementation>
+        <ST><![CDATA[//Ansteuerung der lokalen Funktionsgruppe aufgrund des Zustands der übergeordneten Steuerung
+
+l_b_GrpSelected:=o_stc_CmdGroup.i_GroupNo = i_i_GrEplcGroupNo;
+
+(*
+Byte zur Kennzeichnung des aktuellen Status der Gruppe:
+Bitzuordnung:
+0: ModeHand
+1: ModeAuto
+2: ModeHandActive
+3: ModeAutoActive
+4: AutoResetActive
+5: Error
+6: TestMode
+*)
+l_fb_ByteToMultiBool01(
+	i_by_Byte:= i_by_GrEplcGroupState, 
+	o_b_Bit0=> l_b_GroupModeHand, 
+	Bit1=> l_b_GroupModeAuto, 
+	Bit2=> , 
+	Bit3=> l_b_GroupAutoActive, 
+	Bit4=> l_b_GroupAutoResetActive, 
+	Bit5=> , 
+	Bit6=> , 
+	Bit7=> );
+
+l_fb_TonInitialpos(IN:=i_b_GrEplcCompInitialPos AND (o_stc_CmdGroup.b_Reset OR l_b_GroupAutoResetActive), PT:=T#200MS, Q=> , ET=> );
+
+//Signalisierung, dass lokaler Automatik-gvFlexPack.g_b_Reset korrekt beendet ist
+l_fb_TofAutoResetEnd(IN:=l_i_StateAutoReset=3, PT:=T#200MS, Q=> , ET=> );
+o_b_EplcAutoResetEnd := l_fb_TofAutoResetEnd.Q; 
+	
+IF o_b_Active AND i_b_ClientConnected THEN
+	o_stc_CmdGroup.i_GroupNo:=io_i_UiSysGroupNo;
+	l_fb_TpConfirm(IN:=io_b_UiSysMsgConfirm, PT:=T#500MS, Q=> , ET=> );
+	o_stc_CmdGroup.b_MsgConfirm:=l_fb_TpConfirm.Q;
+	
+	l_fb_TpSelectAuto(IN:=o_b_Active AND l_b_GrpSelected AND o_b_RemoteModeAuto AND (NOT l_b_GroupModeAuto), PT:=T#300MS, Q=> , ET=> );
+	o_stc_CmdGroup.b_ModeAuto:=l_fb_TpSelectAuto.Q;
+	
+	l_fb_TpSelectHand(IN:=o_b_Active AND l_b_GrpSelected AND o_b_RemoteModeHand AND (NOT l_b_GroupModeHand), PT:=T#300MS, Q=> , ET=> );
+	o_stc_CmdGroup.b_ModeHand:=l_fb_TpSelectHand.Q;
+	
+	//Funktionsgruppe im Zustand, dass Automatik-Kommandos angenommen werden dürfen?
+	l_b_GrpEnableAutoCommands:=l_b_GrpSelected AND l_b_GroupModeAuto AND (NOT o_b_RemoteError) AND o_b_RemoteGroupEnable;
+	
+	o_stc_CmdGroup.b_Stop:=io_b_UiSysAutoStop;
+	o_stc_CmdGroup.b_Stop:=o_stc_CmdGroup.b_Stop OR (l_b_GrpEnableAutoCommands AND (NOT o_b_RemoteModeAutoActive) AND l_b_GroupAutoActive);
+	
+	o_stc_CmdGroup.b_Start:=io_b_UiSysAutoStart;
+	o_stc_CmdGroup.b_Start:=o_stc_CmdGroup.b_Start OR (l_b_GrpEnableAutoCommands AND o_b_RemoteModeAutoActive AND (NOT l_b_GroupAutoActive));
+
+	//Überwachung, dass gvFlexPack.g_b_Reset nicht doppelt ausgeführt wird
+	IF (NOT io_b_UiSysAutoReset) AND (NOT o_b_RemoteAutoResetActive) THEN
+		l_i_StateAutoReset:=0; //Zurück in GS
+		o_stc_CmdGroup.b_Reset:=FALSE;
+	END_IF
+	CASE l_i_StateAutoReset OF
+		0: //prüfen, ob Resetanforderung aktiv (io_b_UI_SYS_AutoReset darf hierfür nicht verwendet werden, da dies einen sofortigen gvFlexPack.g_b_Reset auslösen würde)
+			IF  (l_b_GrpEnableAutoCommands AND o_b_RemoteAutoResetActive AND (NOT l_b_GroupAutoResetActive)) THEN
+				l_i_StateAutoReset:=l_i_StateAutoReset+1;
+			END_IF
+		1: //Reset für lokale Funktionsgruppe starten
+			o_stc_CmdGroup.b_Reset:=TRUE;
+			IF l_b_GroupAutoResetActive THEN
+				o_stc_CmdGroup.b_Reset:=FALSE;
+				l_i_StateAutoReset:=l_i_StateAutoReset+1;
+			END_IF
+		2:	//Warten, dass alles lokalen BGs in gvM70_i1_ROB.gc_i_Grundstellung
+			IF l_fb_TonInitialpos.Q THEN
+				l_i_StateAutoReset:=l_i_StateAutoReset+1;
+			END_IF
+		3:	//Warten, bis Gesamt-gvFlexPack.g_b_Reset beendet
+			;//Schrittketten-gvFlexPack.g_b_Reset erfolgt außerhalb Schrittkette
+	END_CASE
+
+	
+	//Handbetrieb
+	o_stc_CmdHand.b_Action0:=io_b_UiSysAction0;
+	o_stc_CmdHand.b_Action1:=io_b_UiSysAction1;
+	o_stc_CmdHand.b_Action2:=io_b_UiSysAction2;
+	o_stc_CmdHand.b_Action3:=io_b_UiSysAction3;
+	o_stc_CmdHand.by_HandFuncNo:=io_by_UiSysHandFuncNo;
+	
+END_IF;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Interface" Id="{4859c30f-ec81-429d-a914-47ca99826d0d}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* ClientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+	
+(*
+FlexOP GeneralCommands
+BYTE 	Bit	Adresse	Typ			Beschreibung		Kommentar
+0		0	0.0		BOOL		io_b_UI_SYS_ModeAuto
+0		1	0.1		BOOL		io_b_UI_SYS_ModeHand
+0		2	0.2		BOOL		io_b_UI_SYS_MsgConfirm
+0		3	0.3		BOOL		io_b_UI_SYS_UserButton1
+0		4	0.4		BOOL		io_b_UI_SYS_UserButton2
+0		5	0.5		BOOL		io_b_UI_SYS_DrivesON
+0		6	0.6		BOOL		io_b_UI_SYS_DrivesOFF
+0		7	0.7		BOOL		Reserve
+
+FlexOP o_stc_CmdHand, CmdAuto
+1		0	1.0		BOOL		io_b_UI_SYS_Action0
+1		1	1.1		BOOL		io_b_UI_SYS_Action1
+1		2	1.2		BOOL		io_b_UI_SYS_Action2
+1		3	1.3		BOOL		io_b_UI_SYS_Action3
+1		4	1.4		BOOL		io_b_UI_SYS_AutoStart
+1		5	1.5		BOOL		io_b_UI_SYS_AutoStop
+1		6	1.6		BOOL		io_b_UI_SYS_AutoReset
+1		7	1.7		BOOL		Reserve
+
+FuncGroup grApplication
+2		0	2.0		BOOL		App_ModeHand
+2		1	2.1		BOOL		App_ModeAuto
+2		2	2.2		BOOL		App_ModeHandActive
+2		3	2.3		BOOL		App_ModeAutoActive
+2		4	2.4		BOOL		App_Error
+2		5	2.5		BOOL		App_Wait
+2		6	2.6		BOOL		App_WaitUser
+2		7	2.7		BOOL		App_WaitParts
+
+3		0	3.0		BOOL		App_GroupEnable
+3		1	3.1		BOOL		App_PeriEnable
+3		2	3.2		BOOL		App_AutoResetActive
+3		3	3.3		BOOL		App_ResetReq
+3		4	3.4		BOOL		Reserve
+3		5	3.5		BOOL		Reserve
+3		6	3.6		BOOL		Reserve
+3		7	3.7		BOOL		Reserve
+
+Hardwarebuttons
+4		0	4.0		BOOL		UI_Hardware_Button1
+4		1	4.1		BOOL		UI_Hardware_Button2
+4		2	4.2		BOOL		UI_Hardware_Button3
+4		3	4.3		BOOL		UI_Hardware_Button4
+4		4	4.4		BOOL		Reserve
+4		5	4.5		BOOL		Reserve
+4		6	4.6		BOOL		Reserve
+4		7	4.7		BOOL		Reserve
+
+FlexOP GeneralCommands
+5			BYTE		io_i_UI_UserLevel
+6			BYTE		io_by_UI_SYS_HandFuncNo
+7			WORD		io_i_UI_SYS_CompNo
+9			WORD		io_i_UI_SYS_GroupNo
+11			BYTE		
+
+*)
+
+//FlexOP GeneralCommands
+IF o_b_Active AND i_b_ClientConnected THEN
+	io_b_UiSysModeAuto 	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+	io_b_UiSysModeHand		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+	io_b_UiSysMsgConfirm	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+	io_b_UiSysUserButton1	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3;
+	io_b_UiSysUserButton2	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].4;
+	io_b_UiSysDrivesOn		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].5;
+	io_b_UiSysDrivesOff	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].6;
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//FlexOP o_stc_CmdHand, CmdAuto
+IF o_b_Active AND i_b_ClientConnected THEN
+	io_b_UiSysAction0		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+	io_b_UiSysAction1		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+	io_b_UiSysAction2		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+	io_b_UiSysAction3		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3;
+	io_b_UiSysAutoStart	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].4;
+	io_b_UiSysAutoStop		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].5;
+	io_b_UiSysAutoReset	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].6;
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//FuncGroup grApplication (1)
+o_b_RemoteModeHand			:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+o_b_RemoteModeAuto			:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+o_b_RemoteModeHandActive	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+o_b_RemoteModeAutoActive	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3;
+o_b_RemoteError			:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].4;
+o_b_RemoteWait				:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].5;
+o_b_RemoteWaitUser			:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].6;
+o_b_RemoteWaitParts		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].7;
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//FuncGroup grApplication (2)
+o_b_RemoteGroupEnable		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+o_b_RemotePeriEnable		:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+o_b_RemoteAutoResetActive	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+//ResetReq am Ende des lokalen gvFlexPack.g_b_Reset unterdrücken
+o_b_RemoteResetReq			:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3 AND (NOT o_b_EplcAutoResetEnd);
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//Hardwarebuttons
+o_b_RemoteUiHardwareButton1 := i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+o_b_RemoteUiHardwareButton2 := i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+o_b_RemoteUiHardwareButton3 := i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+o_b_RemoteUiHardwareButton4 := i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3;
+	
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//FlexOP GeneralCommands
+IF o_b_Active AND i_b_ClientConnected THEN
+	io_i_UiUserLevel 		:= INT_TO_BYTE(i_ref_a_by_ServerInArr[l_i_IoOffsetC2S]);
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+IF o_b_Active AND i_b_ClientConnected THEN
+	io_by_UiSysHandFuncNo	:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S];
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+IF o_b_Active AND i_b_ClientConnected THEN
+	l_fb_MultiByteToWord01(i_by_Byte0:=i_ref_a_by_ServerInArr[l_i_IoOffsetC2S],i_by_Byte1:=i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1]);
+	io_i_UiSysCompNo		:= WORD_TO_INT(l_fb_MultiByteToWord01.o_w_Word);
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+2;
+IF o_b_Active AND i_b_ClientConnected THEN
+	l_fb_MultiByteToWord01(i_by_Byte0:=i_ref_a_by_ServerInArr[l_i_IoOffsetC2S],i_by_Byte1:=i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1]);
+	io_i_UiSysGroupNo		:= WORD_TO_INT(l_fb_MultiByteToWord01.o_w_Word);
+END_IF
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+2;
+
+//Byte 11: Reserve
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+(*-------------------------------------------------------*)
+(* ServerOut -> ClientIn *)						
+(*-------------------------------------------------------*)
+(*
+BYTE 	Bit	Adresse	Typ			Beschreibung		Kommentar
+0		0	0.0		BOOL		Comp_Error	
+0		1	0.1		BOOL		Comp_InitialPos	
+0		2	0.2		BOOL		Group_TrgResetReq
+0		3	0.3		BOOL		Comp_Wait	
+0		4	0.4		BOOL		Comp_WaitUser	
+0		5	0.5		BOOL		Comp_WaitParts	
+0		6	0.6		BOOL		Reserve	
+0		7	0.7		BOOL		Reserve	
+1		0	1.0		BOOL		Ext_mode_Hand
+1		1	1.1		BOOL		Ext_mode_Auto
+1		2	1.2		BOOL		Reserve
+1		3	1.3		BOOL		Reserve
+1		4	1.4		BOOL		Reserve
+1		5	1.5		BOOL		Reserve
+1		6	1.6		BOOL		Reserve
+1		7	1.7		BOOL		Reserve
+*)
+//AppGroupState
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].0 	:= i_b_GrEplcCompError OR i_b_ExtError;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].1 	:= o_b_EplcAutoResetEnd AND (NOT i_b_GrEplcResetReq);
+//Todo: Prüfen, bei Lanxcess wurde diese Variante benötigt, wenn über Extern alles gesteuert wird 
+//refServerOutArr[l_i_nIOOffset_S2C].1 	:= i_b_grEPLC_CompInitialPos and not i_b_GrEplcResetReq;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].2 	:= l_fb_TpAppResetReq.Q;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].3 	:= i_b_GrEplcCompWait;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].4 	:= i_b_GrEplcCompWaitUser;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].5 	:= i_b_GrEplcCompWaitParts;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].6 	:= FALSE; //Reserve
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].7 	:= FALSE; //Reserve
+
+l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+//Ext Mode Signals
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].0 	:= i_b_ExtModeHand;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].1 	:= i_b_ExtModeAuto;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].2 	:= FALSE; //Reserve
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].3 	:= FALSE; //Reserve
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].4 	:= FALSE; //Reserve
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].5 	:= FALSE; //Reserve
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].6 	:= FALSE; //Reserve
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].7 	:= FALSE; //Reserve
+
+l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="FCIF_S_FlexOPRemote_V2">
+      <LineId Id="3" Count="5" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FCIF_S_FlexOPRemote_V2.A_FuncGroup">
+      <LineId Id="2" Count="83" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FCIF_S_FlexOPRemote_V2.A_Interface">
+      <LineId Id="2" Count="186" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

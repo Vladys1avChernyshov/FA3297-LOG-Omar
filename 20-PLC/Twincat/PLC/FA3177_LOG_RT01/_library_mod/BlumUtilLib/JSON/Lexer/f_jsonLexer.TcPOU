@@ -1,0 +1,429 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonLexer" Id="{e21b8186-6aed-424e-b48f-dc9c845430e5}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonLexer : BOOL
+(*
+short description	:	JSON lexer (Lexical analysis)
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion führt eine Lexikalische Analyse des JSON Eingangsstrings durch. D.H.: Für jede im Eingangsstring erkannte Zeichenfolge (String, Zahl, Doppelpunkt, ...) wird
+	in die Lexikalische Token Liste ein Token eingetragen. Dies ist der erste Schritt zur Umwandlung eines JSON Strings in eine für die SPS verständliche Datenstruktur.
+	Die Lexikalische Token Liste wird dann in folge vom JSON Parser weiterverarbeitet.
+	Dieser Baustein stoppt nachdem ein gültiges JSON im Eingangsstring verarbeitet wurde. Sollten sich 2 JSONs im Eingangsstring befinden, wird nur das erste JSON bearbeitet.
+	Der Anwender muss dann den Eingangsstring passend aufbereiten. Für diesen Fall stehen die I/Os io_ui_offsetBeginOfJsonInInputData / io_ui_offsetEndOfJsonInInputData zur Verfügung.
+	Dies passiert z.B.: bei Netzwerkübertragungen mit TCP Message Coalescing und dem Nagle-Algorithmus (TCP_NODELAY)
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_ptstr_jsonInputData					:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* JSON Eingangsstring *)
+	i_ui_sizeOfJsonInputData				:UINT;	(* Größe des JSON Eingangsstringes in bytes *)
+	
+	i_pt_lexTokenList							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonLexToken {flag nowatch};	(* Lexikalische Token Liste *)
+	i_ui_nbOfElementsLexTokenList			:UINT;	(* Anzal der Elemente in der Lexikalische Token Liste *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_error		:tJsonError;		(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+	io_ui_offsetBeginOfJsonInInputData	:UINT;	(* Offset wo der Begin der JSON Daten in den Eingangsstring gefunden wurde *) 
+	io_ui_offsetEndOfJsonInInputData		:UINT;	(* Offset wo das Ende JSON Daten in den Eingangsstring gefunden wurde *) 
+	
+	io_ui_indexLastElementLexTokenList	:UINT;	(* Index des Letzten geschriebenen Elementes in der Lexikalischen Token Liste (Gilt nur, wenn das Array bei 1 anfängt (ARRAY[1..n] ) *)
+
+END_VAR
+
+VAR
+	
+	l_ui_jsonDataIdx			:UINT;		(* Index auf das aktuelle Byte im JSON String *)
+	l_ui_jsonDataPeekIdx		:UINT;		(* Peek index auf das aktuelle Byte des aktuellen substrings im JSON String *)	
+	l_ui_lexListIdx			:UINT := 1;	(* Index in die Lexikalische Token Liste *)
+	
+	l_ui_currentIndentationLevelCurlyBrace	:UINT;	(* Aktuelle Einrückungstiefe der Geschweiften Klammern *)
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Prüfen ob die Eingangsdaten eine gültige Länge haben *)
+IF i_ui_sizeOfJsonInputData = UINT#0 THEN
+	(* @Developer: Aktuell wird kein JSON im Eingangsstring zurückgegeben. Wenn nötig evtl. Fehler erweitern *)
+	io_error.error := enJsonError.jsonErrLexer_noJsonInInputString;
+	RETURN;
+END_IF
+
+(* Offsets initialisieren *)
+io_ui_offsetBeginOfJsonInInputData 	:= UINT#0;
+io_ui_offsetEndOfJsonInInputData		:= UINT#0;
+
+(* Die größe der Eingangsdaten um -1 korrigieren, da unser Array von 0 anfängt *)
+i_ui_sizeOfJsonInputData := i_ui_sizeOfJsonInputData - UINT#1;
+
+(* Durch alle Chars des Eingangsstringes iterieren *)
+FOR l_ui_jsonDataIdx := UINT#0 TO i_ui_sizeOfJsonInputData DO
+	
+	CASE i_ptstr_jsonInputData^[l_ui_jsonDataIdx] OF
+		
+		(* JSON Nummer (Number) *)
+		16#2B(* + *),	
+		16#2D(* - *),	
+		16#30..16#39(* 0123456789 *): 
+		
+			(* Nummer gefunden -> vorwärts suchen bis Ende der Nummer gefunden wurde *)
+			FOR l_ui_jsonDataPeekIdx := l_ui_jsonDataIdx + UINT#1 TO i_ui_sizeOfJsonInputData DO
+				CASE i_ptstr_jsonInputData^[l_ui_jsonDataPeekIdx] OF
+					16#2B(* + *),	
+					16#2D(* - *),	
+					16#2E(* . *),	
+					16#45(* E *),	
+					16#65(* e *),	
+					16#30..16#39(* 0123456789 *):;
+				ELSE
+					EXIT;
+				END_CASE
+			END_FOR
+					
+			(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+			IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+				i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_number;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= l_ui_jsonDataPeekIdx - l_ui_jsonDataIdx;					
+				l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+				
+				l_ui_jsonDataIdx := l_ui_jsonDataPeekIdx - UINT#1;
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+	
+	
+		(* JSON String *)
+		16#22(* " *):
+
+			(* String gefunden -> vorwärts suchen bis Ende des Strings gefunden wurde *)
+			FOR l_ui_jsonDataPeekIdx := l_ui_jsonDataIdx + UINT#1 TO i_ui_sizeOfJsonInputData DO
+				CASE i_ptstr_jsonInputData^[l_ui_jsonDataPeekIdx] OF
+					
+					16#22(* " *):
+						(* Abschließendes " gefunden - Prüfen ob es escaped ist *)
+						(* @Developer: Aktuell wird nur das " escaped. Nach JSON Standard müssten die anderen Steuerzeichen ebenfalls escaped werden - wurde jedoch aus
+							komplexitätsgrüden der einzelnen Fälle nicht gemacht. Die Fälle werden vermutlich auch nicht gebraucht (Standard Versagen) *)
+						IF i_ptstr_jsonInputData^[l_ui_jsonDataPeekIdx - UINT#1] <>  16#5C(* \ *) THEN
+							EXIT;
+						END_IF
+						
+				END_CASE
+			END_FOR
+			
+			(* Prüfen ob das abschließende " gefunden wurde oder ob das Ende des Eingangsstrings erreicht wurde *)
+			IF l_ui_jsonDataPeekIdx > i_ui_sizeOfJsonInputData THEN
+				io_error.error := enJsonError.jsonErrLexer_unexpectedEndOfStringWhileLexingString;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+			
+			(* Das erste " für Eintrag in die Lexikalische Token Liste überspringen *)
+			IF l_ui_jsonDataIdx < i_ui_sizeOfJsonInputData THEN
+				l_ui_jsonDataIdx := l_ui_jsonDataIdx + UINT#1;
+			ELSE
+				EXIT;
+			END_IF
+			
+			(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+			IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+				i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_string;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= l_ui_jsonDataPeekIdx - l_ui_jsonDataIdx;				
+				l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+				
+				l_ui_jsonDataIdx := l_ui_jsonDataPeekIdx;
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+			
+			
+		(* Komma *)
+		16#2C(* , *):
+		
+			(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+			IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+				i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_comma;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+				l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF	
+			
+			
+		(* Doppelpunkt *)
+		16#3A(* : *):
+
+			(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+			IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+				i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_colon;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+				l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+
+			
+		(* Rechteckklammer auf *)
+		16#5B(* [ *):				
+
+			(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+			IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+				i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_openSquareBracket;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+				l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+
+
+		(* Rechteckklammer zu *)
+		16#5D(* ] *):	
+
+			(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+			IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+				i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_closeSquareBracket;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+				l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+			
+			
+		(* Geschweifte Klammer auf *)
+		16#7B(* { *):
+		
+			IF l_ui_currentIndentationLevelCurlyBrace = UINT#0 THEN
+				io_ui_offsetBeginOfJsonInInputData := l_ui_jsonDataIdx;
+			END_IF
+			l_ui_currentIndentationLevelCurlyBrace := l_ui_currentIndentationLevelCurlyBrace + UINT#1;
+		
+			(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+			IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+				i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_openCurlyBrace;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+				l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+			
+			
+		(* Geschweifte Klammer zu *)
+		16#7D(* } *):
+				
+			(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+			IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+				i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_closeCurlyBrace;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+				i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+				l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+			
+			IF l_ui_currentIndentationLevelCurlyBrace = UINT#1 THEN
+				io_ui_offsetEndOfJsonInInputData := l_ui_jsonDataIdx;
+				EXIT;
+			END_IF
+			IF l_ui_currentIndentationLevelCurlyBrace = UINT#0 THEN
+				io_error.error := enJsonError.jsonErrLexer_unexpectedEndOfJsonString;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+			l_ui_currentIndentationLevelCurlyBrace := l_ui_currentIndentationLevelCurlyBrace - UINT#1;
+			
+			
+		(* Token "null" *)
+		16#6E(* n *):
+		
+			(* Prüfen ob NULL noch in den JSON String reinpassen würde *)
+			IF i_ui_sizeOfJsonInputData < JSON.c_ui_jsonLenghtOfReferenceString_NULL OR (i_ui_sizeOfJsonInputData - JSON.c_ui_jsonLenghtOfReferenceString_NULL) < (l_ui_jsonDataIdx - UINT#1) THEN
+				io_error.error := enJsonError.jsonErrLexer_unexpectedEndOfStringWhileLexingNull;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+		
+			(* Prüfen ob NULL vorkommt *)
+			IF MEMCMP(
+					pBuf1 := ADR(i_ptstr_jsonInputData^[l_ui_jsonDataIdx]),
+					pBuf2 := ADR(JSON.c_str_jsonReferenceString_NULL),
+					n		:= JSON.c_ui_jsonLenghtOfReferenceString_NULL) = DINT#0 THEN
+				
+				(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+				IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+					i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_null;
+					i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+					i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+					l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+					
+					l_ui_jsonDataIdx := l_ui_jsonDataIdx + JSON.c_ui_jsonLenghtOfReferenceString_NULL - UINT#1;
+				ELSE
+					io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+					io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+					RETURN;
+				END_IF
+
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_unknownOrUnassociatedExpressionFound;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;					
+			END_IF
+			
+			
+		(* Token "true" *)
+		16#74(* t *):
+		
+			(* Prüfen ob TRUE noch in den JSON String reinpassen würde *)
+			IF i_ui_sizeOfJsonInputData < JSON.c_ui_jsonLenghtOfReferenceString_TRUE OR (i_ui_sizeOfJsonInputData - JSON.c_ui_jsonLenghtOfReferenceString_TRUE) < (l_ui_jsonDataIdx - UINT#1) THEN
+				io_error.error := enJsonError.jsonErrLexer_unexpectedEndOfStringWhileLexingTrue;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+		
+			(* Prüfen ob TRUE vorkommt *)
+			IF MEMCMP(
+					pBuf1 := ADR(i_ptstr_jsonInputData^[l_ui_jsonDataIdx]),
+					pBuf2 := ADR(JSON.c_str_jsonReferenceString_TRUE),
+					n		:= JSON.c_ui_jsonLenghtOfReferenceString_TRUE) = DINT#0 THEN
+				
+				(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+				IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+					i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_true;
+					i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+					i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+					l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+					
+					l_ui_jsonDataIdx := l_ui_jsonDataIdx + JSON.c_ui_jsonLenghtOfReferenceString_TRUE - UINT#1;
+				ELSE
+					io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+					io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+					RETURN;
+				END_IF
+								
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_unknownOrUnassociatedExpressionFound;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;					
+			END_IF
+			
+
+		(* Token "false" *)
+		16#66(* f *):
+		
+			(* Prüfen ob FALSE noch in den JSON String reinpassen würde *)
+			IF i_ui_sizeOfJsonInputData < JSON.c_ui_jsonLenghtOfReferenceString_FALSE OR (i_ui_sizeOfJsonInputData - JSON.c_ui_jsonLenghtOfReferenceString_FALSE) < (l_ui_jsonDataIdx - UINT#1) THEN
+				io_error.error := enJsonError.jsonErrLexer_unexpectedEndOfStringWhileLexingFalse;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;
+			END_IF
+		
+			(* Prüfen ob FALSE vorkommt *)
+			IF MEMCMP(
+					pBuf1 := ADR(i_ptstr_jsonInputData^[l_ui_jsonDataIdx]),
+					pBuf2 := ADR(JSON.c_str_jsonReferenceString_FALSE),
+					n		:= JSON.c_ui_jsonLenghtOfReferenceString_FALSE) = DINT#0 THEN
+				
+				(* Prüfen ob noch Platz in der Lexikalische Token Liste frei ist und Token Eintragen *)
+				IF l_ui_lexListIdx < i_ui_nbOfElementsLexTokenList THEN		
+					i_pt_lexTokenList^[l_ui_lexListIdx].tokenType 	:= enJsonLexTokenType.jsonLtt_false;
+					i_pt_lexTokenList^[l_ui_lexListIdx].ui_offset	:= l_ui_jsonDataIdx;
+					i_pt_lexTokenList^[l_ui_lexListIdx].ui_length	:= UINT#0;					
+					l_ui_lexListIdx := l_ui_lexListIdx + UINT#1;
+					
+					l_ui_jsonDataIdx := l_ui_jsonDataIdx + JSON.c_ui_jsonLenghtOfReferenceString_FALSE - UINT#1;
+				ELSE
+					io_error.error := enJsonError.jsonErrLexer_lexTokenListOutOfMemory;
+					io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+					RETURN;
+				END_IF
+								
+			ELSE
+				io_error.error := enJsonError.jsonErrLexer_unknownOrUnassociatedExpressionFound;
+				io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+				RETURN;					
+			END_IF
+			
+		(* Erlaubter Whitespace (Ignorieren) *)
+		16#20(* SP *),
+		16#09(* TAB *),
+		16#0A(* LF *),
+		16#0D(* CR *):;
+
+		(* NULL byte *)
+		16#00(* NULL *):
+			
+			(* Ende vom JSON String erreicht -> EXIT *)
+			EXIT;
+
+	ELSE
+		io_error.error := enJsonError.jsonErrLexer_unknownOrUnassociatedCharFound;
+		io_error.ui_additionalErrorInfo	:= l_ui_jsonDataIdx;
+		RETURN;	
+	END_CASE
+	
+END_FOR
+
+(* Prüfen ob üerhaupt ein Token im Eingangsstring gefunden wurde *)
+IF l_ui_lexListIdx = UINT#1 THEN
+	io_error.error := enJsonError.jsonErrLexer_noJsonInInputString;
+	RETURN;		
+END_IF
+
+(* Prüfen ob das JSON abgeschlossen ist *)
+IF io_ui_offsetEndOfJsonInInputData = UINT#0 THEN
+	io_error.error := enJsonError.jsonErrLexer_unexpectedEndOfJsonString;
+	RETURN;
+END_IF
+
+io_ui_indexLastElementLexTokenList := l_ui_lexListIdx - UINT#1;
+
+f_jsonLexer := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

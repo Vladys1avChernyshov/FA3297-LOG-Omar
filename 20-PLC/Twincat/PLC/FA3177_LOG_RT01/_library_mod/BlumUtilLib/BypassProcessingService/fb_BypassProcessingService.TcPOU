@@ -1,0 +1,419 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_BypassProcessingService" Id="{77adb59a-34c9-458d-bdd3-b18abbe2d57b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_BypassProcessingService
+(*
+short description	:	BypassProcessingService
+versionNo.			:	3.01
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-10-01
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2011
+
+
+changes to version		:	3.00		on <2020-11-13> by <alt>:	- "i_by_config.2" hinzugefügt verlagert
+																					- Schritt 130: l_fb_tcpip_client.i_by_config Zuweisung lesbarer gemacht.
+changes to version		:	2.10		on <2018-08-29> by <gap:	- TC3 / 64Bit
+changes to version		:	2.01		on <2017-01-12> by <alt/grem>:	- "i_b_reset" hinzugefügt
+changes to version		:	2.00		on <2015-11-26> by <gap>:  - S231 und S241 die IF Abfrage mit "l_str_communikation_receive" umgedreht
+changes to version		:	1.31		on <2015-08-20> by <grem>:	- i_by_config,i_t_tcpIpReceiveTimeout, o_b_falseReceived hinzugefügt
+																					- i_str_IpAdrRemoteHost default Zuweisung von loopback ('127.0.0.1') auf '' geändert
+																					- Schritt 110 ABF von i_str_IpAdrRemoteHost auf <> loopback ('127.0.0.1') entfernt
+																					- Schritt 130 Übergabe von i_by_config angepasst und Übergabe von i_t_tcpIpReceiveTimeout eingefügt
+																					- Schritt 241 Auswertung von FALSE Rückmeldungen angepasst, damit diese an den übergeordneten FB übergeben werden können
+																					- Schritt 150 Es wird nun nur noch eine Raute an das Kommando angehängt, wenn auch Daten übertragen werden.
+changes to version		:	1.30		on <2015-04-13> by <gap>:  - Pointer zyklisch beim send und receive übergeben
+changes to version		:	1.21 		on <2014-12-13> by <alt>:  - i_ptstr_dataSend  durch i_dw_ADR_dataSend, i_udi_SIZE_dataSend ersetzt
+																					- i_ptstr_dataReceive  durch i_dw_ADR_dataReceive, i_udi_SIZE_dataReceive ersetzt
+																					  Soll verhindern das falsche Puffergrößen übergeben werden können.
+changes to version		:	1.20 		on <2014-11-07> by <alt>:  - Schritt 210: 'no communication' Fehler entfernt, wird jetzt direkt im TcpIp FB generiert
+																					- Schritt 290 hinzugefügt
+																					- fb_tcpip_client >= V2.21 wird benötigt
+changes to version		:	1.12 		on <2014-08-18> by <gap>:  - c_udi_TcpIp_DataSize durch c_udi_BPS_DataSize ersetzt
+changes to version		:	1.11 		on <2014-02-13> by <haph>: - im S210 "l_str_errorText" mit "l_fb_tcpip_client.o_str_status" ergänzt
+changes to version		:	1.10 		on <2014-01-03> by <gap>:  - Variablendeklaration SIZE "fb_TcpIpClient" bereinigt
+changes to version		:	1.05 		on <2013-10-01> by <gap>:  - neuer "fb_TcpIpClient 2.00" verwendet
+changes to version		:	1.04 		on <2012-02-28> by <gap>:  - Fehlertext bei einem "error" richtig ausgeben
+																					- reset TCPIP hinzugefügt
+changes to version		:	1.03 		on <2012-09-06> by <gap>: -  "i_ptstr_command" auf 255 Zeicher vergrößert
+changes to version		:	1.02 		on <2012-09-06> by <gap>: -  "i_ptstr_command" auf 255 Zeicher vergrößert
+changes to version		:	1.01 		on <2012-05-14> by <gap>: -  Schritt120 "i_ptstr_dataSend^" durch "i_ptstr_command^" ersetzt
+changes to version		:	1.00 		on <2012-04-01> by <gap>: -  Zufallszahl via "cpucounter" in Kommandodaten eingefügt
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+
+functional description:
+
+Der BypassProcessingService ermöglicht eine Kommunikation zwischen SPS und einem Computer. 
+Die Verwendung des TCP Protokolls ermöglicht die Kommunikation mit verschiedensten TCP Clients.
+
+Auf Seiten des JAVA-Dienstes (BPS) ist der TCP-Server eingerichtet.
+Die SPS agiert als Client d.h. ist der Aktive. Jede Instanz je SPS baut über den 
+Kommunikationsaufbauport eine neue eigene Verbindung auf (autonom) und auch wieder ab. 
+Über eine eigene implementierte Protokollschicht wird die Datensicherheit gewährt.
+
+
+	siehe Befehlsübersicht BypassProcessingService.doc und 
+			Befehlsübersicht BypassProcessingService.doc
+
+
+Benötigte Bausteine:
+	fb_tcpip_client 		(Version >= 2.21)
+	fb_timestampToString (Version >= 1.00b)
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:T_IPv4Addr:='';									(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT(1..65353):= 2000;						(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:T_AmsNetID;										(* NetId Adresse vom TCPIP Server *)
+	i_b_execute										:BOOL;												(* Start *)
+	i_b_reset										:BOOL;												(* reset *)
+	i_ptstr_command								:POINTER TO STRING(255);						(* Kommando *)
+	i_pvo_ADR_dataSend							:PVOID;												(* Sendepuffer *)
+	i_udi_SIZE_dataSend							:UDINT;
+	i_pvo_ADR_dataReceive						:PVOID;												(* Empfangspuffer *)
+	i_udi_SIZE_dataReceive						:UDINT;
+	i_i_errorOffset								:INT:= 940;											(* Offset zur internen Fehlernummer *)
+	i_by_config										:BYTE := 2#00000000;								(* Konfiguration
+																													0	0	0	0	0	0	0	0
+																																		|	|	+- Handle nicht schließen wenn Kommando erfolgreich abgeschlossen wurde 
+																																		|	+---- Fehler der Applikationsschicht nicht anzeigen sondern an Übergeordneten FB übergeben 
+																																		+--------Meldungsausgabe unterdrücken. Der Baustein zeigt keinerlei Fehlermeldungen mehr an. *)
+	i_t_tcpIpReceiveTimeout						:TIME := t#30s;									(* TCP IP Receive Timeout *)
+
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_b_error										:BOOL;												(* Fehler Datenübertragung *)
+	o_b_falseReceived								:BOOL;												(* Es wurde FALSE empfangen *)
+END_VAR
+
+
+VAR
+	l_fb_tcpip_client								:fb_TcpIpClient;									(* TCPIP Kommunikation *)
+	l_str_communikation_send					:STRING(c_udi_BPS_DataSize);					(* Sendepuffer *)
+	l_str_communikation_receive				:STRING(c_udi_BPS_DataSize);					(* Empfangspuffer *)
+	l_str_command_data							:STRING(255);										(* Befehlsdaten *)
+
+	l_fb_timestamp_value							:fb_timestampToString	:= (
+																i_si_dateFormat		:= -1,			(* yyyy.mm.dd *)
+																i_si_timeFormat		:= 3,				(* hh:mm:ss,ms *)
+																i_str_separator		:= '_');			(* Datums-Zeit-Seperator *)
+
+	l_fb_cpucounter								:GETCPUCOUNTER;									(* Zyklusticker der CPU  in 100ns *)
+	l_fb_re_reset									:R_TRIG;												(* reset Kommunikation *)
+
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+	l_b_Error										:BOOL;												(* interner Fehler *)
+
+	l_str_temp										:STRING(255);										(* temp. Datenstring *)
+	l_str_errorText								:STRING(60);										(* Zusatztext *)
+	l_ui_pos_separator							:UINT;												(* Position Trennobjekt *)
+END_VAR
+
+VAR CONSTANT
+	l_c_str_EndString								:STRING:='$N';
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				o_b_busy:= FALSE;
+				o_b_error:= FALSE;
+				o_b_falseReceived := FALSE;
+				l_b_error:= FALSE;
+				l_fb_tcpip_client(i_b_reset:=FALSE);
+				MEMSET(ADR(l_str_communikation_send), 0, SIZEOF(l_str_communikation_send));
+				MEMSET(ADR(l_str_communikation_receive), 0, SIZEOF(l_str_communikation_receive));
+				l_str_command_data:= '';
+				l_str_errorText:= '';
+				l_str_temp:= '';
+				l_i_sc:= 10;
+
+			10: (* Reset Kommunikation *)
+				l_fb_tcpip_client(
+					i_by_config:= 2#00000000,
+					i_b_reset:= TRUE);
+				IF l_fb_tcpip_client.o_b_busy THEN
+					l_i_sc:= 20;
+				END_IF
+
+			20: (* ABF reset fertig *)
+				l_fb_tcpip_client();
+				IF NOT l_fb_tcpip_client.o_b_busy THEN
+					l_fb_tcpip_client.i_b_reset:= FALSE;
+					l_i_sc:= 100;
+				END_IF
+
+			100:(* start *)
+				IF i_b_execute THEN
+					o_b_busy:= TRUE;
+					o_b_error:= FALSE;
+					l_b_error:= FALSE;
+					o_b_falseReceived := FALSE;
+					l_str_errorText:= '';
+					l_b_repeat:= TRUE;
+					l_i_sc:= 110;
+				END_IF
+
+			110:(* Pointer gültig *)
+				IF i_ptstr_command > 0 AND i_pvo_ADR_dataSend > 0  AND i_udi_SIZE_dataSend = (c_udi_BPS_DataSize + 1) AND
+					i_pvo_ADR_dataReceive > 0 AND i_udi_SIZE_dataReceive = (c_udi_BPS_DataSize + 1) AND i_str_IpAdrRemoteHost <> '' THEN
+						l_b_repeat:= TRUE;
+						l_i_sc:= 120;
+				ELSE
+					l_str_errorText:= 'pointer error';
+					o_b_error:= TRUE;
+					IF NOT i_b_execute THEN
+						l_i_sc:= 0;
+					END_IF
+				END_IF
+
+			120: (* Kommando zum senden vorhanden *)
+				IF i_ptstr_command^ <> '' THEN
+					l_b_repeat:= TRUE;
+					l_i_sc:= 130;
+				ELSE
+					l_str_errorText:= 'no send command';
+					o_b_error:= TRUE;
+					IF NOT i_b_execute THEN
+						l_i_sc:= 100;
+					END_IF
+				END_IF
+
+			130: (* Konfiguration Kommunikation *)
+			   l_fb_tcpip_client.i_by_config.0 := NOT i_by_config.0;
+			   l_fb_tcpip_client.i_by_config.1 := NOT i_by_config.0;
+				
+				l_fb_tcpip_client(
+					i_str_IpAdrRemoteHost:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer:= i_str_NetIdTcpipServer,
+					i_pvo_ADR_EndString:= ADR(l_c_str_EndString),
+					i_udi_SIZE_EndString:= INT_TO_UDINT(LEN(l_c_str_EndString)),
+					i_t_ReceiveTimeout:=	i_t_tcpIpReceiveTimeout,
+					i_pvo_ADR_SendBuffer:= ADR(l_str_communikation_send),
+					i_pvo_ADR_ReceiveBuffer:= ADR(l_str_communikation_receive),
+					i_udi_SIZE_ReceiveBuffer:= SIZEOF(l_str_communikation_receive) - 1);
+				IF NOT l_fb_tcpip_client.o_b_busy THEN
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Strukturen löschen *)
+				MEMSET(ADR(l_str_communikation_send), 0, SIZEOF(l_str_communikation_send));
+				MEMSET(ADR(l_str_communikation_receive), 0, SIZEOF(l_str_communikation_receive));
+				MEMSET(ADR(l_str_command_data), 0, SIZEOF(l_str_command_data));
+				MEMSET(i_pvo_ADR_dataReceive, 0, i_udi_SIZE_dataReceive);
+				MEMSET(ADR(l_str_errorText), 0, SIZEOF(l_str_errorText));
+				MEMSET(ADR(l_str_temp), 0, SIZEOF(l_str_temp));
+				l_b_repeat:= TRUE;
+				l_i_sc:= 150;
+
+			150: (* Identifikationskey + Kommando generieren *)
+				l_fb_timestamp_value();
+				l_fb_cpucounter();
+				l_str_command_data:= CONCAT('BPS01?_', l_fb_timestamp_value.o_str_timestamp);
+				l_str_command_data:= CONCAT(l_str_command_data, '_');
+				l_str_command_data:= CONCAT(l_str_command_data, f_UCASE(_Appinfo.ProjectName));
+				l_str_command_data:= CONCAT(l_str_command_data, '_L');
+				l_str_command_data:= CONCAT(l_str_command_data, UINT_TO_STRING(f_xLEN(i_pvo_ADR_dataSend)));
+				l_str_command_data:= CONCAT(l_str_command_data, '_R');
+				l_str_command_data:= CONCAT(l_str_command_data, UDINT_TO_STRING(l_fb_cpucounter.cpuCntLoDW));
+				l_str_command_data:= CONCAT(l_str_command_data, '>>');
+				l_str_command_data:= CONCAT(l_str_command_data, i_ptstr_command^);
+				IF f_xLEN(i_pvo_ADR_dataSend) > 0 THEN
+					l_str_command_data:= CONCAT(l_str_command_data, '#');
+				END_IF
+				l_i_sc:= 160;
+
+			160: (* Sendepuffer ausreichend *)
+				IF UINT_TO_UDINT(f_xLEN(ADR(l_str_command_data)) + f_xLEN(i_pvo_ADR_dataSend) + 10(*Abschluss*)) > c_udi_BPS_DataSize THEN
+					l_str_errorText:= 'senddata to large';
+					l_b_error:= TRUE;
+					l_i_sc:= 300;
+				ELSE
+					l_b_repeat:= TRUE;
+					l_i_sc:= 170;
+				END_IF
+
+			170: (* Datensatz generieren *)
+					MEMCPY(ADR(l_str_communikation_send), ADR(l_str_command_data), INT_TO_UDINT(LEN(l_str_command_data)));
+					MEMCPY(ADR(l_str_communikation_send) + INT_TO_UDINT(LEN(l_str_command_data)), i_pvo_ADR_dataSend, f_xLEN(i_pvo_ADR_dataSend));
+					l_str_temp:= '>>$N'; 	(* Abschlusszeichen anhängen *)
+					MEMCPY(ADR(l_str_communikation_send) + f_xLEN(ADR(l_str_communikation_send)), ADR(l_str_temp), INT_TO_UDINT(LEN(l_str_temp)));
+					l_fb_tcpip_client.i_udi_SIZE_SendBuffer:= f_xLEN(ADR(l_str_communikation_send));
+					l_b_repeat:= TRUE;
+					l_i_sc:= 200;
+
+
+			200: (* start Kommunikation *)
+				l_fb_tcpip_client(i_b_execute:= TRUE,
+										i_pvo_ADR_EndString:= ADR(l_c_str_EndString),
+										i_pvo_ADR_SendBuffer:= ADR(l_str_communikation_send),
+										i_pvo_ADR_ReceiveBuffer:= ADR(l_str_communikation_receive));
+				IF l_fb_tcpip_client.o_b_Busy THEN
+					l_fb_tcpip_client.i_b_execute:= FALSE;
+					l_b_repeat:= TRUE;
+					l_i_sc:= 210;
+				END_IF
+
+			210: (* wait Kommunikation *)
+				l_fb_tcpip_client(i_pvo_ADR_EndString:= ADR(l_c_str_EndString),
+										i_pvo_ADR_SendBuffer:= ADR(l_str_communikation_send),
+										i_pvo_ADR_ReceiveBuffer:= ADR(l_str_communikation_receive));
+				IF l_fb_tcpip_client.o_b_Error THEN
+					l_str_errorText:= l_fb_tcpip_client.o_str_status;
+					l_b_error:= TRUE;
+					l_i_sc:= 280;
+				ELSIF NOT l_fb_tcpip_client.o_b_Busy THEN
+					l_b_repeat:= TRUE;
+					l_i_sc:= 220;
+				END_IF
+
+			220: (* Datenempfang auf Fehler prüfen *)
+				MEMCPY(ADR(l_str_temp), ADR(l_str_communikation_receive), 255);
+				IF FIND(l_str_temp, l_str_command_data) > 0 THEN
+					l_b_repeat:= TRUE;
+					l_i_sc:= 230;
+				ELSIF LEN(l_str_temp) = 0 THEN
+					l_str_errorText:= 'no data receive';
+					l_b_error:= TRUE;
+					l_i_sc:= 300;
+				ELSIF FIND(l_str_temp, 'nop') > 0 THEN
+					l_str_errorText:= 'no data receive';
+					l_b_error:= TRUE;
+					l_i_sc:= 300;
+				ELSE
+					l_str_errorText:= 'wrong identify request';
+					l_b_error:= TRUE;
+					l_i_sc:= 300;
+				END_IF
+
+			230: (* Daten gültig *)
+				l_i_sc:= 240;
+				l_ui_pos_separator:= INT_TO_UINT(FIND(l_str_temp, '#TRUE#') + 5(*TRUE#*));
+				IF l_ui_pos_separator > 5 THEN
+					l_i_sc:= 231;
+				ELSE
+					l_ui_pos_separator:= INT_TO_UINT(FIND(l_str_temp, '#TRUE') + 4(*TRUE*));
+					IF l_ui_pos_separator > 4 THEN
+						l_i_sc:= 231;
+					END_IF
+				END_IF
+
+			231: (* data extraction "TRUE" *)
+				IF l_ui_pos_separator + 3(*>>$N*) < f_xLEN(ADR(l_str_communikation_receive)) THEN
+					MEMCPY(i_pvo_ADR_dataReceive, ADR(l_str_communikation_receive) + l_ui_pos_separator, f_xLEN(ADR(l_str_communikation_receive)) - l_ui_pos_separator - 3);
+				END_IF
+				l_i_sc:= 300;
+
+
+			240: (* Daten ungültig *)
+				l_i_sc:= 250;
+				l_ui_pos_separator:= INT_TO_UINT(FIND(l_str_temp, '#FALSE#') + 6(*FALSE#*));
+				IF l_ui_pos_separator > 6 THEN
+					l_i_sc:= 241;
+				ELSE
+					l_ui_pos_separator:= INT_TO_UINT(FIND(l_str_temp, '#FALSE') + 5(*FALSE*));
+					IF l_ui_pos_separator > 5 THEN
+						l_i_sc:= 241;
+					END_IF
+				END_IF
+				l_b_error:= TRUE;
+
+			241: (* data extraction "FALSE" *)
+				o_b_falseReceived := TRUE;
+
+				IF NOT BYTE_TO_BOOL(i_by_config AND 2#00000010) THEN
+					IF l_ui_pos_separator + 60(*Meldungstextfeld*) + 3(*>>$N*) < f_xLEN(ADR(l_str_communikation_receive)) THEN
+						MEMCPY(ADR(l_str_errorText), ADR(l_str_communikation_receive) + l_ui_pos_separator, 60);
+					ELSE
+						MEMCPY(ADR(l_str_errorText), ADR(l_str_communikation_receive) + l_ui_pos_separator, f_xLEN(ADR(l_str_communikation_receive)) - l_ui_pos_separator - 3);
+					END_IF
+					l_i_sc:= 300;
+				ELSE
+					IF l_ui_pos_separator + 3(*>>$N*) < f_xLEN(ADR(l_str_communikation_receive)) THEN
+						MEMCPY(i_pvo_ADR_dataReceive, ADR(l_str_communikation_receive) + l_ui_pos_separator, f_xLEN(ADR(l_str_communikation_receive)) - l_ui_pos_separator - 3);
+					END_IF
+					l_b_error := FALSE;
+					l_i_sc:= 300;
+				END_IF
+
+			250: (* kein gülig/ungültig empfangen *)
+				l_str_errorText:= 'no answer receive';
+				l_i_sc:= 300;
+
+
+
+			280: (* Reset Kommunikation *)
+				l_fb_tcpip_client(
+					i_by_config:= 2#00000000,
+					i_b_reset:= TRUE);
+				IF l_fb_tcpip_client.o_b_busy THEN
+					l_i_sc:= 290;
+				END_IF
+
+			290: (* ABF reset fertig *)
+				l_fb_tcpip_client();
+				IF NOT l_fb_tcpip_client.o_b_busy THEN
+					l_fb_tcpip_client.i_b_reset:= FALSE;
+					l_i_sc:= 300;
+				END_IF
+
+			300: (* Übertragungsabschluss *)
+				o_b_busy:= FALSE;
+				o_b_error:= l_b_error;
+				IF NOT i_b_execute THEN
+					MEMSET(i_pvo_ADR_dataSend, 0, i_udi_SIZE_dataSend);
+					l_b_repeat:= TRUE;
+					l_i_sc := 100;
+				END_IF
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+
+
+ 	(* Fehleranzeige *)
+	a_errordisplay();
+
+	(* reset Kommunikation *)
+	l_fb_re_reset(CLK:= i_b_reset);
+	IF l_fb_re_reset.Q THEN
+		l_i_sc:= 0;
+	END_IF]]></ST>
+    </Implementation>
+    <Action Name="a_errordisplay" Id="{ad6dd582-5afc-4633-9b65-421737227301}">
+      <Implementation>
+        <ST><![CDATA[ (*a_errordisplay*)
+
+	IF o_b_error AND NOT i_by_config.2 THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_errorOffset;
+		_fb_displayErrRepA.i_str_e_text1			:= CONCAT(i_ptstr_command^, ' - ' );
+		_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, l_str_errorText);
+		_fb_displayErrRepA.i_i_e_mode				:= report;
+		_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA();
+
+		IF _fb_displayErrRepA.o_b_tryToQuit THEN
+			l_str_errorText:= '';
+			l_b_error:= FALSE;
+			o_b_error:= FALSE;
+		END_IF
+	END_IF]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

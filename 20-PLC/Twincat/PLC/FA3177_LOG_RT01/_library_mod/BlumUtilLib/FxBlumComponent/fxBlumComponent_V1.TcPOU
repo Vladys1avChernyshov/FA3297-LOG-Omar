@@ -1,0 +1,301 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fxBlumComponent_V1" Id="{c84c509c-624e-422a-be70-f78aa2b997f9}" SpecialFunc="None">
+    <Declaration><![CDATA[// FunctionBlock zur Erweiterung von BlumGroupManagment
+// Stellt die nötigen Funktionen zur Behandlung von BlumMessages bereit
+// Muss als Component in der entsprechenden Group registriert werden
+FUNCTION_BLOCK fxBlumComponent_V1 EXTENDS FxComponent_V2_mod
+
+VAR 
+	l_fb_BlumMessage			: FxMessage_V1;		// Instanz von FB_Message zum einhängen einer Nachricht ins Messagearray
+	l_e_MsgTyp					: e_MessageType;	// Art der Message, zur Konvertierung von Blum Typ in FPT Typ
+	
+	l_stc_MessageControlBlum	: stc_MsgControl;	// Backup der Message Control Struktur, nötig um Blummessages korrekt zu quittieren
+END_VAR
+
+VAR CONSTANT
+	lc_str_ReceivedSeparator	: STRING(1)	:= ':';	// Konstantes Trennzeichen, Separator, welcher in Blum Wildcards enthalten ist
+	lc_str_UsedSeparator		: STRING(1)	:= 'ÿ';	// Konstantes Trennzeichen, Separator, welcher von FlexOP genutzt wird
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+
+
+]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{a48e6ce6-b3f5-4d52-adfe-de0fb03732a7}" />
+    <Folder Name="_Public" Id="{28dc9abd-a42e-44d2-952f-f111fb1b8fe4}" />
+    <Method Name="M_DisplayErrorReport" Id="{92d84426-3d46-45c4-9238-a32ed2e73ed1}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode um eine Message zu Erstellen und abzusetzen
+METHOD PUBLIC M_DisplayErrorReport : BOOL
+VAR_INPUT
+	i_i_ErrRepType1	: INT;	(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	i_str_Text1		: STRING[255] := '#if inserttext is intended -> text is not handed over!#';	(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	i_i_ErrRepType2	: INT;	(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	i_str_Text2		: STRING[255] := '#if inserttext is intended -> text is not handed over!#';	(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	i_i_ErrRepType3	: INT;	(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	i_str_Text3		: STRING[255] := '#if inserttext is intended -> text is not handed over!#';	(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	i_i_ErrRepType4	: INT;	(* Fehlernummer (Extmeld.dat - Nr. >10) bzw. BMK-Kennung (UND = +1, UND NICHT = -1, ODER = +2, ODER NICHT = -2, UND 0-->1 = +3, UND 1-->0 = -3, ODER 0--> =+4, ODER 1-->0 = -4) *)
+	i_str_Text4		: STRING[255] := '#if inserttext is intended -> text is not handed over!#';	(* Zusatz-Fehlertext (max. 255 Zeichen) bzw. BMK *)
+	i_e_Mode		: tErrorMode;		(* Fehlerart (pstError, error, report) *)
+	i_e_QuitMode	: tErrorMode;		(* Fehlerquittierung (withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul) *)
+END_VAR
+
+VAR
+	l_str_WildCards1	: STRING(255);	// Bearbeiteter String für Ersetzungswildcards in Line 1
+	l_str_WildCards2	: STRING(255);	// Bearbeiteter String für Ersetzungswildcards in Line 2
+	l_str_WildCards3	: STRING(255);	// Bearbeiteter String für Ersetzungswildcards in Line 3
+	l_str_WildCards4	: STRING(255);	// Bearbeiteter String für Ersetzungswildcards in Line 4
+END_VAR
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Meldung löschen
+IF NOT l_fb_BlumMessage.M_Delete()
+THEN
+	// Löschen fehlgeschlagen, return
+	RETURN;
+END_IF
+
+// Art der Meldung bestimmen
+// Meldung ist ein Fehler
+IF i_e_Mode = tErrorMode.pstError
+THEN
+	l_e_MsgTyp	:= E_MessageType.e_Error;
+
+// Meldung ist eine Warnung
+ELSIF i_e_Mode = tErrorMode.error
+THEN
+	l_e_MsgTyp	:= E_MessageType.e_Warning;
+	
+// Meldung ist eine Information
+ELSIF i_e_Mode = tErrorMode.report
+THEN
+	l_e_MsgTyp	:= E_MessageType.e_Info;
+// ungültig, return
+ELSE
+	RETURN;
+END_IF
+
+// Prüfen ob empfangene und verwendete Separatoren unterschiedlich sind
+IF lc_str_ReceivedSeparator <> lc_str_UsedSeparator
+THEN
+ 
+	// Separatoren für alle Wildcards austauschen
+	Tc2_Utilities.FindAndReplaceChar(
+		pSrcString	:= ADR(i_str_Text1),
+		sDeleteChar	:= lc_str_ReceivedSeparator,
+		sInsertChar := lc_str_UsedSeparator,
+		pDstString	:= ADR(l_str_WildCards1),
+		nDstSize	:= SIZEOF(l_str_WildCards1));
+		
+	Tc2_Utilities.FindAndReplaceChar(
+		pSrcString	:= ADR(i_str_Text2),
+		sDeleteChar	:= lc_str_ReceivedSeparator,
+		sInsertChar := lc_str_UsedSeparator,
+		pDstString	:= ADR(l_str_WildCards2),
+		nDstSize	:= SIZEOF(l_str_WildCards2));
+		
+	Tc2_Utilities.FindAndReplaceChar(
+		pSrcString	:= ADR(i_str_Text3),
+		sDeleteChar	:= lc_str_ReceivedSeparator,
+		sInsertChar := lc_str_UsedSeparator,
+		pDstString	:= ADR(l_str_WildCards3),
+		nDstSize	:= SIZEOF(l_str_WildCards3));
+		
+	Tc2_Utilities.FindAndReplaceChar(
+		pSrcString	:= ADR(i_str_Text4),
+		sDeleteChar	:= lc_str_ReceivedSeparator,
+		sInsertChar := lc_str_UsedSeparator,
+		pDstString	:= ADR(l_str_WildCards4),
+		nDstSize	:= SIZEOF(l_str_WildCards4));
+ELSE
+	l_str_WildCards1 := i_str_Text1;
+	l_str_WildCards2 := i_str_Text2;
+	l_str_WildCards3 := i_str_Text3;
+	l_str_WildCards4 := i_str_Text4;
+END_IF
+
+// Neue Message initialisieren
+IF NOT l_fb_BlumMessage.M_Setup(
+	i_di_MsgNo1				:= i_i_ErrRepType1,
+	i_di_MsgNo2				:= i_i_ErrRepType2,
+	i_di_MsgNo3				:= i_i_ErrRepType3,
+	i_di_MsgNo4				:= i_i_ErrRepType4,
+	i_e_MsgType				:= l_e_MsgTyp,
+	i_str_Text				:= '',
+	i_t_DelayOn				:= T#0MS,
+	i_t_DelayOff			:= T#0MS,
+	i_b_RequestReset		:= FALSE,
+	i_b_AckInHandMode 		:= FALSE,
+	i_str_WildCard1			:= l_str_WildCards1,
+	i_str_WildCard2			:= l_str_WildCards2,
+	i_str_WildCard3			:= l_str_WildCards3,
+	i_str_WildCard4			:= l_str_WildCards4,
+	i_e_SignalMode			:= E_FxCompMsgSignalMode.e_None,
+	i_ref_stc_MsgControl	:= o_stc_MessageControl)
+THEN
+	// setup fehlgeschlagen, return
+	RETURN;
+END_IF
+
+// Message aktiv setzen
+M_DisplayErrorReport	:= l_fb_BlumMessage.M_ActivateExtMsg();
+
+// Meldungsinstanz aufrufen
+l_fb_BlumMessage();]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Execute" Id="{b30feba0-560a-4158-ada1-5712211f06ed}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute
+
+VAR
+	l_i_I			: INT;	// Schleifenzähler
+	
+	l_b_DiagErrSet	: BOOL;	// DiagInfo für Error wurde gesetzt, es wird nur eine Error Diag für BlumMessages geschrieben
+	l_b_DiagWarnSet	: BOOL;	// DiagInfo für Warnung wurde gesetzt, es wird nur eine Warn Diag für BlumMessages geschrieben
+	l_b_DiagInfSet	: BOOL;	// DiagInfo für Info wurde gesetzt, es wird nur eine Info Diag für BlumMessages geschrieben
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// DiagStati Flags zurück setzen
+l_b_DiagErrSet	:= FALSE;
+l_b_DiagWarnSet	:= FALSE;
+l_b_DiagInfSet	:= FALSE;
+
+// Message Control Struktur von Component in BlumComponent sichern
+MEMCPY(ADR(l_stc_MessageControlBlum), ADR(o_stc_MessageControl), SIZEOF(stc_MsgControl));
+
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+// Fehler
+IF l_stc_MessageControlBlum.stc_MessageData.stc_MessageStatus.by_RegisteredErr > 0
+THEN
+	// alle gesicherten registrierten Nachrichten durchschleifen
+	FOR l_i_I := 0 TO (l_stc_MessageControlBlum.stc_MessageData.stc_MessageStatus.by_RegisteredErr - 1)
+	DO
+		// Prüfen ob es sich um eine BlumMessage handelt und ob diese noch aktiv ist
+		IF 		l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I].b_IsExtMessage
+			AND l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I].b_Active
+		THEN
+			// Gesicherte Nachricht ins erste freie Arrayfeld kopieren und Anzahl der registrierten Nachrichtung inkrementieren
+			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Errors[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredErr]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I]), SIZEOF(stc_Message));
+			// boActive Flag nur setzen, wenn es die Message manuell quittiert werden muss und keine Quittieranforderung anliegt
+			o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Errors[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredErr].b_Active	:= 			l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I].e_AckMode = E_AckMode.e_ManQuitt
+																																								AND NOT o_stc_MessageControl.b_Ack;
+			o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredErr	:= o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredErr + 1;
+			
+			// beim ersten Fehler DiagStati setzen
+			IF NOT l_b_DiagErrSet
+			THEN
+				// ErrorIsActive
+				o_stc_MessageControl.stc_MessageData.stc_MessageStatus.b_ErrorIsActive := TRUE;
+				// DiagInfo schreiben
+				o_stc_MessageControl.stc_MessageData.stc_MessageDiag.str_Diag := CONCAT(o_stc_MessageControl.stc_MessageData.stc_MessageDiag.str_Diag, 'fbMessageBlum/Err|');
+				// Error Stati gesetzt
+				l_b_DiagErrSet	:= TRUE;
+			END_IF
+		END_IF
+	END_FOR
+END_IF
+
+// Warnungen
+IF l_stc_MessageControlBlum.stc_MessageData.stc_MessageStatus.by_RegisteredWarn > 0
+THEN
+	// alle gesicherten registrierten Nachrichten durchschleifen
+	FOR l_i_I := 0 TO (l_stc_MessageControlBlum.stc_MessageData.stc_MessageStatus.by_RegisteredWarn - 1)
+	DO
+		// Prüfen ob es sich um eine BlumMessage handelt und ob diese noch aktiv ist
+		IF 		l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I].b_IsExtMessage
+			AND l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I].b_Active
+		THEN
+			// Gesicherte Nachricht ins erste freie Arrayfeld kopieren und Anzahl der registrierten Nachrichtung inkrementieren
+			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Warnings[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I]), SIZEOF(stc_Message));
+			// boActive Flag nur setzen, wenn es die Message manuell quittiert werden muss und keine Quittieranforderung anliegt
+			o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Warnings[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn].b_Active := 			l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I].e_AckMode = E_AckMode.e_ManQuitt
+																																								AND NOT o_stc_MessageControl.b_Ack;
+			o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn	:= o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn + 1;
+			
+			// bei erster Warnung DiagStati setzen
+			IF NOT l_b_DiagWarnSet
+			THEN
+				// WarningIsActive
+				o_stc_MessageControl.stc_MessageData.stc_MessageStatus.b_WarningIsActive := TRUE;
+				// DiagInfo schreiben
+				o_stc_MessageControl.stc_MessageData.stc_MessageDiag.str_Diag := CONCAT(o_stc_MessageControl.stc_MessageData.stc_MessageDiag.str_Diag, 'fbMessageBlum/Warn|');
+				// Error Stati gesetzt
+				l_b_DiagWarnSet	:= TRUE;
+			END_IF
+		END_IF
+	END_FOR
+END_IF
+
+// Infos
+IF l_stc_MessageControlBlum.stc_MessageData.stc_MessageStatus.by_RegisteredInfo > 0
+THEN
+	// alle gesicherten registrierten Nachrichten durchschleifen
+	FOR l_i_I := 0 TO (l_stc_MessageControlBlum.stc_MessageData.stc_MessageStatus.by_RegisteredInfo - 1)
+	DO
+		// Prüfen ob es sich um eine BlumMessage handelt und ob diese noch aktiv ist
+		IF 		l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I].b_IsExtMessage
+			AND l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I].b_Active
+		THEN
+			// Gesicherte Nachricht ins erste freie Arrayfeld kopieren und Anzahl der registrierten Nachrichtung inkrementieren
+			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Infos[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I]), SIZEOF(stc_Message));
+			// boActive Flag nur setzen, wenn es die Message manuell quittiert werden muss und keine Quittieranforderung anliegt
+			o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Infos[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn].b_Active := 		l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I].e_AckMode = E_AckMode.e_ManQuitt
+																																							AND NOT o_stc_MessageControl.b_Ack;
+			o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo	:= o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo + 1;
+			
+			// bei erster Info DiagStati setzen
+			IF NOT l_b_DiagInfSet
+			THEN
+				// InfoIsActive
+				o_stc_MessageControl.stc_MessageData.stc_MessageStatus.b_InfoIstActive := TRUE;
+				// DiagInfo schreiben
+				o_stc_MessageControl.stc_MessageData.stc_MessageDiag.str_Diag := CONCAT(o_stc_MessageControl.stc_MessageData.stc_MessageDiag.str_Diag, 'fbMessageBlum/Info|');
+				// Error Stati gesetzt
+				l_b_DiagInfSet	:= TRUE;
+			END_IF
+		END_IF
+	END_FOR
+END_IF
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetReference" Id="{fed37d19-d1f8-4b04-a495-82cb44d8e6e1}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Setzt eigene Instanz auf die Reference zu fbDisplayErrorReport
+METHOD PROTECTED M_SetReference : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// This-Zeiger als Reference setzen (fb_DisplayErrRepA, ..C und ..H)
+general._fb_displayErrRepA.M_SetReference(i_ref_BlumComponent := THIS^);
+general._fb_displayErrRepC.M_SetReference(i_ref_BlumComponent := THIS^);
+general._fb_displayErrRepH.M_SetReference(i_ref_BlumComponent := THIS^);]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="fxBlumComponent_V1">
+      <LineId Id="3" Count="2" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fxBlumComponent_V1.M_DisplayErrorReport">
+      <LineId Id="3" Count="92" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fxBlumComponent_V1.M_Execute">
+      <LineId Id="3" Count="61" />
+      <LineId Id="111" Count="1" />
+      <LineId Id="65" Count="28" />
+      <LineId Id="113" Count="1" />
+      <LineId Id="94" Count="8" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fxBlumComponent_V1.M_SetReference">
+      <LineId Id="3" Count="2" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,53 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <DUT Name="tBps2ClientInterfaceSendInterface" Id="{9fd852e7-2f00-40f2-af09-f79496e79fd0}">
+    <Declaration><![CDATA[TYPE tBps2ClientInterfaceSendInterface :
+(*
+short description	:	BPS2 (BypassProcessingService JSON) client send interface
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+*)
+STRUCT
+	
+	(* An BPS Baustein *)
+	b_sendData								:BOOL;			(* Daten Senden *)
+	b_autoGenerateHeader					:BOOL := TRUE;	(* Den zu sendenden Header automatisch generieren (KEY, Sequence Number, ...) *)
+	b_serializationAcknowledge			:BOOL;			(* Bestätigung externe serialisierung durchgeführt *)
+	b_register								:BOOL;			(* Das BPS Kommando am Server registrieren *)
+
+	ptstr_command							:POINTER TO STRING(BPS2.c_usi_bps2HeaderNbOfChars_command);	(* Kommando der in den zu sendenden Header geschrieben wird (Nur notwendig wenn der Header automatisch generiert wird) *)
+	header									:tBps2Header;	(* Sende Header *)
+	
+	pvo_sendBuffer							:PVOID;	(* Sendepuffer *)
+	ui_sizeOfSendBuffer					:UINT;	(* Größe des Sendepuffers *)
+	serializationMode						:enBps2PayloadDeSerialisationMode := enBps2PayloadDeSerialisationMode.bps2PDM_useTypeReflectionTable;	(* Serialisationsmodus *)
+
+	pt_jsonTypeRefTable					:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol;	(* JSON Datentyp Reflektions Tabelle (Nur notwendig wenn per Tabelle serialisiert wird) *)
+	ui_nbOfElementsTypeRefTable		:UINT;	(* Anzahl der Elemente Datentyp Reflektions Tabelle *)
+
+	pvo_sendData							:PVOID;	(* Pointer auf die Quelldatenstruktur (Payload) *)
+	udi_sizeOfSendData					:UDINT;	(* Größe der Quelldatenstruktur (Payload) *)
+	
+	(* Von BPS Baustein *)
+	b_busy									:BOOL;	(* Es wird gesendet *)
+	b_serializationRequest				:BOOL;	(* Anforderung für eine externe serialisation der Payload (Wird nur verwendet wenn im serialisationsmodus angewählt) *)
+	b_dataSend								:BOOL;	(* Es wurde erfolgreich gesendet *)
+	b_error									:BOOL;	(* Es ist ein Fehler beim Senden aufgetreten *)
+	bpsErrorId								:enBps2Error;	(* Fehler ID beim Senden *)
+	jsonError								:tJsonError;		(* JSON Fehler ID falls ein JSON Fehler aufgetreten ist *)
+	udi_adsErrorId							:UDINT;				(* ADS Fehler ID falls ein ADS Fehler aufgetreten ist *)		
+
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,76 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="CheckPointer" Id="{a563b123-0f43-4515-bee2-925cfa7db3c3}" SpecialFunc="CheckPointer">
+    <Declaration><![CDATA[// Automatisch erzeugter Code: NICHT EDITIEREN
+FUNCTION CheckPointer : POINTER TO BYTE
+VAR_INPUT 
+	ptToTest : POINTER TO BYTE; // Zieladresse des Pointers
+	iSize : DINT;		        // Grösse des Typs auf den der Pointer zeigt. (z.B.: 20 für POINTER TO ARRAY [0..9] OF INT) 
+	iGran : DINT;		        // Granularität des Pointer-Zugriffs. Dies ist die Größe des größten nichtstrukturierten Datentyps in dem Typ auf den der Pointer zeigt. (z.B.: 2 für POINTER TO ARRAY [0..9] OF INT)
+	bWrite: BOOL;		        // Zeigt Lese- oder Schreibzugriff an. TRUE = Schreibzugriff.
+END_VAR
+
+// Spezifische Deklaration: Damit dieser Baustein funktioniert, dürfen AUSSCHLIESSLICH lokale Variablen deklariert werden
+VAR
+	l_p_void	: PVOID;	// Pointer to Void
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Keine Standardimplementierung. Bitte fügen Sie Ihren Code hier ein.
+
+// ########################################################
+// ### Pointerfehler wird aktuell nicht abgefangen.		###
+// ### Exception tritt weiterhin auf.					###
+// ### Fehlergrund wird ins ErrorWindow eingetragen.	###
+// ########################################################
+
+// Pointer Null-Adressen Check, Pointer hat keine valide Adressreferenz
+IF ptToTest = 0
+THEN
+    ADSLOGSTR(ADSLOG_MSGTYPE_ERROR OR ADSLOG_MSGTYPE_STRING,'CheckPointer failed due to invalid destination address.','');
+// Pointer Size Check, Pointer verweist auf einen Typ mit ungültiger Größe
+ELSIF iSize <= 0
+THEN
+    ADSLOGSTR(ADSLOG_MSGTYPE_ERROR OR ADSLOG_MSGTYPE_STRING,'CheckPointer failed due to invalid size.','');
+// Pointer Granularity Check, Pointer verweist auf einen strukturierten Typ mit ungültigen Untertypen
+ELSIF iGran<=0 THEN
+    ADSLOGSTR(ADSLOG_MSGTYPE_ERROR OR ADSLOG_MSGTYPE_STRING,'CheckPointer failed due to invalid granularity.','');
+// Pointer Speicherbereichs Check, Pointer verweist auf ungültigen Speicherbereich (#### DEAKTIVIERT, DA RECHENZEITINTENSIV ####)
+// -> Please note that the following memory area check is time consuming:
+//ELSIF F_CheckMemoryArea(pData:=ptToTest,nSize:=DINT_TO_UDINT(iSize)) = E_TcMemoryArea.Unknown THEN
+//    ADSLOGSTR(ADSLOG_MSGTYPE_ERROR OR ADSLOG_MSGTYPE_STRING,'CheckPointer failed due to unknown memory area.','');
+// Kein Pointerfehler, Pointer zurück geben und ausspringen
+ELSE
+	CheckPointer := ptToTest;
+	RETURN;
+END_IF
+
+// Falls Function nicht durch aussprung verlassen wurde, Void Pointer zurück geben
+CheckPointer	:= l_p_void;
+{flow}]]></ST>
+    </Implementation>
+    <LineIds Name="CheckPointer">
+      <LineId Id="11" Count="0" />
+      <LineId Id="54" Count="0" />
+      <LineId Id="48" Count="5" />
+      <LineId Id="27" Count="1" />
+      <LineId Id="37" Count="0" />
+      <LineId Id="29" Count="0" />
+      <LineId Id="38" Count="0" />
+      <LineId Id="30" Count="0" />
+      <LineId Id="39" Count="0" />
+      <LineId Id="31" Count="0" />
+      <LineId Id="40" Count="0" />
+      <LineId Id="32" Count="1" />
+      <LineId Id="41" Count="0" />
+      <LineId Id="34" Count="2" />
+      <LineId Id="45" Count="0" />
+      <LineId Id="42" Count="2" />
+      <LineId Id="26" Count="0" />
+      <LineId Id="46" Count="0" />
+      <LineId Id="12" Count="0" />
+      <LineId Id="47" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

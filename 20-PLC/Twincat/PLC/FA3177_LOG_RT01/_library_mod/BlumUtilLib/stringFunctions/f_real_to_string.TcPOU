@@ -1,0 +1,99 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_real_to_string" Id="{f29ea4fd-b2ab-41f2-ac47-4e5f98246b25}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_real_to_string : STRING(12)
+(*
+short description :  REAL --> STRING
+versionNo. 			:  1.00
+adaptationNo. 		:  1.00 <= for version control of system-dependent adjustments 
+date					:  2007-01-01
+programmer 			:  Gappmaier Michael
+TwinCAT support	:  TC2 / TC3
+
+(c) Julius Blum GmbH, 2007
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+	Variable vom Typ "REAL" zu einem "STRING" konvertieren
+	0-4 Kommastellen und maximal 429496
+
+*)
+VAR_INPUT
+	i_r_in													:REAL;							(* Eingangsvariable *)
+	i_i_pos_point											:INT;								(* Anzahl Nachkommastellen 0-4*)
+END_VAR
+
+VAR
+	l_b_neg													:BOOL;							(* negativ *)
+	l_udi_var												:UDINT;							(* Zwischenspeicher UDINT *)
+	l_str_var												:STRING(12);					(* Zwischenspeicher STRING(12) *)
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	IF i_r_in < 0.0 THEN
+		i_r_in:= i_r_in * -1;
+		l_b_neg:= TRUE;
+	END_IF
+
+
+	IF i_i_pos_point >= 0 AND i_i_pos_point <= 4 THEN
+		IF i_r_in < 429496.0 THEN
+			l_udi_var:= REAL_TO_UDINT(i_r_in * LREAL_TO_REAL(EXPT(10.0,i_i_pos_point)));
+			l_str_var:= UDINT_TO_STRING(l_udi_var);
+			CASE i_i_pos_point OF
+				0:
+					f_real_to_string:= l_str_var;
+				1:
+					IF l_udi_var < 10 THEN
+						f_real_to_string:= CONCAT('0,', l_str_var);
+					ELSE
+						f_real_to_string:= INSERT (l_str_var, ',', LEN(l_str_var)-i_i_pos_point);
+					END_IF
+				2:
+					IF l_udi_var < 10 THEN
+						f_real_to_string:= CONCAT('0,0', l_str_var);
+					ELSIF l_udi_var < 100 THEN
+						f_real_to_string:= CONCAT('0,', l_str_var);
+					ELSE
+						f_real_to_string:= INSERT (l_str_var, ',', LEN(l_str_var)-i_i_pos_point);
+					END_IF
+				3:
+					IF l_udi_var < 10 THEN
+						f_real_to_string:= CONCAT('0,00', l_str_var);
+					ELSIF l_udi_var < 100 THEN
+						f_real_to_string:= CONCAT('0,0', l_str_var);
+					ELSIF l_udi_var < 1000 THEN
+						f_real_to_string:= CONCAT('0,', l_str_var);
+					ELSE
+						f_real_to_string:= INSERT (l_str_var, ',', LEN(l_str_var)-i_i_pos_point);
+					END_IF
+				4:
+					IF l_udi_var < 10 THEN
+						f_real_to_string:= CONCAT('0,000', l_str_var);
+					ELSIF l_udi_var < 100 THEN
+						f_real_to_string:= CONCAT('0,00', l_str_var);
+					ELSIF l_udi_var < 1000 THEN
+						f_real_to_string:= CONCAT('0,0', l_str_var);
+					ELSIF l_udi_var < 10000 THEN
+						f_real_to_string:= CONCAT('0,', l_str_var);
+					ELSE
+						f_real_to_string:= INSERT (l_str_var, ',', LEN(l_str_var)-i_i_pos_point);
+					END_IF
+			END_CASE
+			IF l_b_neg THEN
+				f_real_to_string:= CONCAT('-', f_real_to_string);
+			END_IF
+		ELSE
+			f_real_to_string:= 'TO LARGE';
+		END_IF
+	ELSE
+		f_real_to_string:= 'WRONG POINT';
+	END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

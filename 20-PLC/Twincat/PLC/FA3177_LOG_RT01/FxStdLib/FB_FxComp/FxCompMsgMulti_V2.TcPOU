@@ -1,0 +1,178 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompMsgMulti_V2" Id="{1c0e758d-2080-42a6-9a50-7b32b66e5f14}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+==========================================================
+Kombibaustein zum Erzeugen einer Meldung, die erst als
+Warning, dann als Fehler angezeigt wird.
+==========================================================
+Die Variablen der Basisklasse werden für den Meldungstyp 
+"wrn" verwendet, die err-Variablen sind dann mit dem Kürzel
+"err" benannt.
+
+:V1.0_HG_210413:
+	- Grundentwicklung.
+	
+*(c) 2021 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompMsgMulti_V2 EXTENDS FxCompMsg_V2
+VAR_INPUT
+	   i_t_DelOnErr      :TIME:=T#0S;		//Verzögerung des Einschaltsvorgangs
+	   i_t_DelOffErr     :TIME:=T#0S;		//Nachlaufzeit (verzögerte Abschaltung)
+
+	   i_stc_SignalMode  :e_FxCompMsgSignalMode:=e_FxCompMsgSignalMode.e_None;
+	   i_b_ResetOnErr    :BOOL:=FALSE; 			//Wenn TRUE, wird mit der Aktivierung der Meldung eine Reset-Anforderung ausgelöst
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_QErr          :BOOL; 					//Fehlermeldung aktiv
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_by_MsgCode      :BYTE;					// Meldung in Zahlenform: 0:inaktiv, 1: wrn, 2: err
+	   o_stc_SignalState :e_FxCompMsgSignalMode;
+	   o_b_TrgOnErr      :BOOL;					//Einmaliger Puls "Fehler aktiv
+	   o_b_ResetReq      :BOOL; 				//Resetanforderung aktiv
+END_VAR
+VAR 
+	   l_fb_Wrn          :FxCompMsgWrn_V2;
+	   l_fb_Err          :FxCompMsgErr_V2;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+l_stc_Type := e_FxCompMsgType.e_Multi; //Message-Typ "Kombimeldung"
+SUPER^.M_Execute(); //Aufruf Basisklasse (Inf-Meldung)
+
+//Warnmmeldung
+l_fb_Wrn(
+	i_b_Activate:= i_b_Activate, 
+	i_b_Disable:= i_b_Disable, 
+	i_t_DelOn:= i_t_DelOn, 
+	i_t_DelOff:= i_t_DelOff, 
+	o_b_Active=>, 
+	i_stc_Mode:= e_FxCompMsgMode.e_Static, 
+	i_t_DurPulse:= T#0S, 
+	i_stc_SignalMode:= i_stc_SignalMode, 
+	o_stc_SignalState=> o_stc_SignalState);
+
+//Fehlermeldung
+l_fb_Err(
+	i_b_Activate:= i_b_Activate, 
+	i_b_Disable:= i_b_Disable, 
+	i_t_DelOn:= i_t_DelOnErr, 
+	i_t_DelOff:= i_t_DelOffErr, 
+	o_b_Active=>, 
+	i_b_ResetOnErr:= i_b_ResetOnErr, 
+	i_b_AllowQuitInModeHand:= FALSE, 
+	o_b_ResetReq=> o_b_ResetReq, 
+	o_b_TrgOn=> o_b_TrgOnErr);
+	
+//Anzeigen der aktiven Meldung (Exclusiv-ODER)
+o_b_QErr := l_fb_Err.o_b_Active;
+o_b_Active := l_fb_Wrn.o_b_Active AND (NOT l_fb_Err.o_b_Active);
+
+o_by_MsgCode := 0;
+IF o_b_Active THEN
+	o_by_MsgCode := 1;
+END_IF
+IF o_b_QErr THEN
+	o_by_MsgCode := 2;
+END_IF]]></ST>
+    </Implementation>
+    <Method Name="M_Init" Id="{92d19f4e-7e43-4c03-952a-5472fb788487}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SUPER^.M_Init(); //Aufruf Basisklasse 
+l_fb_Wrn.M_Init();
+l_fb_Err.M_Init();
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_ControlPar" Id="{76e109e1-9534-4a69-92f0-747eb200cda9}">
+      <Declaration><![CDATA[PROPERTY P_ControlPar : stc_FxControlPar]]></Declaration>
+      <Set Name="Set" Id="{0be2a0cd-d52a-4679-a15e-8cceb4ff973c}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[l_stc_ControlPar := P_ControlPar;
+l_fb_Wrn.P_ControlPar := P_ControlPar;
+l_fb_Err.P_ControlPar := P_ControlPar;
+]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Property Name="P_HasErr" Id="{08a3c907-1953-4918-80dc-3567b3dd043e}">
+      <Declaration><![CDATA[PROPERTY P_HasErr : BOOL]]></Declaration>
+      <Get Name="Get" Id="{64629f87-707b-4507-9cbc-226b60f0d9c5}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_HasErr:=o_b_QErr; //weiterleiten an Basisklassen-Schnittstelle]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_HasWrn" Id="{264d54b6-1190-4c80-be5c-6dc94511ba2d}">
+      <Declaration><![CDATA[PROPERTY P_HasWrn : BOOL]]></Declaration>
+      <Get Name="Get" Id="{6c3402df-abc0-4c81-961d-8a4848d4a66c}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_HasWrn:=o_b_Active; //weiterleiten an Basisklassen-Schnittstelle]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_ResetReq" Id="{df644d3b-8752-479b-bb2c-a98ae14777ff}">
+      <Declaration><![CDATA[PROPERTY P_ResetReq : BOOL]]></Declaration>
+      <Get Name="Get" Id="{f70a04db-d2c9-4d76-8689-0e5da51b795b}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_ResetReq:=o_b_ResetReq;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_SignalState" Id="{0296d099-0f58-495b-b6af-41aee4caa7b6}">
+      <Declaration><![CDATA[PROPERTY P_SignalState : e_FxCompMsgSignalMode]]></Declaration>
+      <Get Name="Get" Id="{56eaa0da-f728-4a49-ba08-aa2a0199f731}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_SignalState:=o_stc_SignalState;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxCompMsgMulti_V2">
+      <LineId Id="114" Count="37" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgMulti_V2.M_Init">
+      <LineId Id="3" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgMulti_V2.P_ControlPar.Set">
+      <LineId Id="3" Count="2" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgMulti_V2.P_HasErr.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgMulti_V2.P_HasWrn.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgMulti_V2.P_ResetReq.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgMulti_V2.P_SignalState.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

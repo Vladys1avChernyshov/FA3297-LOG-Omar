@@ -1,0 +1,155 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_scDebugger_updateDescription" Id="{812cd9f7-ef42-4f13-90fa-97f829f5382f}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_scDebugger_updateDescription :BOOL
+(*
+short description :  Aktualisiert die Beschreibung "Desc:" im obersten Eintrag des scDebugger Logging Arrays
+versionNo.        :  3.01
+adaptationNo.     :  1.00 <= for version control of system-dependent adjustments 
+date              :  2020-09-30
+programmer        :  Alge Thomas 
+
+(c) BLUM, 2020 
+
+
+changes to version      :  1.00     on <2021-05-25> by <alt>: 	-  Tasksicherer Aufruf: "_b_scDbg_updDesc_IsActive", "_ptr_scDbg_updDesc_fb_scDebugger", _str_scDbg_updDesc_description
+																					- 	alle lokalen Variablen sind jetzt global(scDbgGlobal_Configuration) deklariert -> tasksicherer Aufruf
+																					-  Code formatiert
+changes to version      :  3.00     on <2022-08-31> by <alt>: 	- 	Beispiel für Implementierung im Kommentar korrigiert
+																					-  Vor Aktualisierung der Description wird "l_ptr_str_LogArray^[1]" verkleinert um Überreste des letzten Eintrags sicher zu entfernen
+changes to version      :  ?.??     on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation   :  ?.??     on <yyyy-mm-dd> by <name>: - .... 
+*)
+
+(* Kann verwendet werden umd die Beschreibung bezogen auf den aktuellen Schritt im Log Array zu aktualisieren.
+	Ohne diese Funktion musste das bisher immer im Schritt davor schon gemacht werden da ansonsten der "fb_scDebugger" keinen Aufruf hatte und die Beschreibung nicht aktualisieren konnte.
+	Mit dieser Funktion kann das umgangen werden. Sie kann im aktiven Schritt auch mehrfach aufgerufen werden (z.B. Info schreiben wenn Timout abläuft), der letzte Aufruf wird schlagend. 
+
+
+Beispiele:
+
+
+REPEAT
+
+	l_b_repeat := FALSE;	(* repeatBit	 *)
+	CASE l_i_sc_connect OF
+
+	0:	(* init *)
+
+		f_scDebugger_updateDescription('init', ADR(l_fb_scDebugger_sc));
+		l_i_sc_connect := l_i_sc_connect + 10;
+		l_b_repeat:=TRUE;
+
+	10: (* Daten senden *)
+		f_scDebugger_updateDescription('send data', ADR(l_fb_scDebugger_sc));
+
+		l_fb_ton_timeout(in:=true,pt:=t#2s);
+		
+		l_fb_sendData(i_b_execute:=true);
+		IF NOT l_fb_sendData.o_b_busy THEN
+			l_i_sc_connect := l_i_sc_connect + 10;
+			l_b_repeat:=TRUE;
+		ELSIF l_fb_ton_timeout.Q THEN
+			f_scDebugger_updateDescription('send data: timout elapsed', ADR(l_fb_scDebugger_sc));
+			l_i_sc_connect := l_i_sc_connect + 10;
+			l_b_repeat:=TRUE;
+		END_IF
+
+	20:(* Sendevorgang anstoßen *)
+		f_scDebugger_updateDescription(CONCAT('received data -> ',l_fb_sendData.o_str_data), ADR(l_fb_scDebugger_sc));
+		l_i_sc_connect := l_i_sc_connect + 10;
+		l_b_repeat:=TRUE;
+		
+
+END_CASE
+
+	(* Schrittkettendebugging *)
+	l_fb_scDebugger_sc(
+							i_b_debug							:= i_b_debug,
+							io_i_step							:= l_i_sc_connect ,
+							io_b_stepFw							:= l_b_dbgStepFw ,
+							io_b_repeat							:= l_b_repeat ,
+							io_startRecTime					:= l_dbg_startRecTime,
+							io_logArray							:= l_dbg_scLog 
+	);
+
+	UNTIL l_b_repeat = FALSE
+END_REPEAT;
+*)
+
+
+VAR_INPUT
+	i_str_description 			:STRING(c_i_scDbg_nrOfCharDescription);
+	i_ptr_fb_scDebugger			:POINTER TO fb_scDebugger;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Verhindern von Aufufen aus höher priorisierten Tasks *)
+IF  NOT TestAndSet(_b_scDbg_updDesc_IsActive) THEN
+	(* Aufruf aus anderem Task ist gerade aktiv, Baustein verlassen *)
+	RETURN;
+END_IF
+(* Alle Eingangsvariablen auf globale Variablen legen.
+	damit mit sie nicht durch einen anderen Taskaufruf überschrieben werden können *)
+_ptr_scDbg_updDesc_fb_scDebugger := i_ptr_fb_scDebugger;
+_str_scDbg_updDesc_description 	:= i_str_description;
+
+IF i_ptr_fb_scDebugger^.l_udi_occ <> _AppInfo.OnlineChangeCnt  THEN
+	(* Blockierung aufheben *)
+	_b_scDbg_updDesc_IsActive := FALSE;
+	(* Pointer im "fb_scDebugger" wurden nicht aktualisiert, Baustein verlassen *)
+	RETURN;
+END_IF
+
+(* Nur aufrufen wenn Debugging aktiviert ist und sich die Beschreibung geändert hat *)
+IF _ptr_scDbg_updDesc_fb_scDebugger^.i_b_debug AND _ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_str_description^ <> _str_scDbg_updDesc_description THEN
+
+	(* Schrittzähler Eintrag erzeugen *)
+	IF _ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_str_stepcounterDescription^ <> '' THEN
+	(* Schrittzähler Beschreibung wurde angegeben *)
+		_str_scDbg_updDesc_stepcounterDescription := CONCAT(_ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_str_stepcounterDescription^,':');
+	ELSE
+		(* keine Beschreibung wurde angegeben, allgemeine Beschreibung einfügen *)
+		_str_scDbg_updDesc_stepcounterDescription:='Step: ';
+	END_IF
+	(* Schrittzähler Beschreibung und Schrittzählerwert zusammen setzen *)
+	_str_scDbg_updDesc_stepcounterDescription := CONCAT(_str_scDbg_updDesc_stepcounterDescription,INT_TO_STRING(_ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_i_step^));
+
+	(* Den Eingang "i_str_stepcounterDescription" vom "fb_scDebugger" aktualisieren *)
+	_ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_str_description^:=_str_scDbg_updDesc_description;
+
+	IF _str_scDbg_updDesc_stepcounterDescription = MID(STR	:= _ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_str_LogArray^[1],
+																		LEN	:= LEN(_str_scDbg_updDesc_stepcounterDescription),
+																		POS	:= _ptr_scDbg_updDesc_fb_scDebugger^.lc_i_startPositionStepCounterDescription)THEN
+		(* Aktualisiere die Beschreibung und den Logeintrag *)
+
+		(* Beschreibung erzeugen und falls nötig mit Leerzeichen auf eine Gesamtlänge von 50 Zeichen bringen *)
+		IF LEN(_str_scDbg_updDesc_description) < _ptr_scDbg_updDesc_fb_scDebugger^.lc_i_lenDescription THEN
+			(* Auf 50 Zeichen mit Leerzeichen auffüllen (Lesbarkeit) *)
+			_str_scDbg_updDesc_description := CONCAT(_str_scDbg_updDesc_description, LEFT(	STR	:= _ptr_scDbg_updDesc_fb_scDebugger^.lc_str_fill,
+																														SIZE	:= (_ptr_scDbg_updDesc_fb_scDebugger^.lc_i_lenDescription - LEN(_str_scDbg_updDesc_description))));
+		END_IF
+		
+		(* Sollte die Description die aktuelle eingtragen ist, länger sein als die neue Description, muss der String verkleinert werden *)
+		MEMSET(	destAddr := ADR(_ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_str_LogArray^[1]) +  INT_TO_DWORD(_ptr_scDbg_updDesc_fb_scDebugger^.lc_i_startPositionDescription),
+					fillByte	:= 0,
+					n			:= INT_TO_UDINT(c_i_scDbg_nrOfCharLogEntry - _ptr_scDbg_updDesc_fb_scDebugger^.lc_i_startPositionDescription));
+						
+		(* Im Logeintrag die bestehende Beschreibung durch die neu erstellte ersetzen *)
+		_ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_str_LogArray^[1]	:= REPLACE(	STR1	:= _ptr_scDbg_updDesc_fb_scDebugger^.l_ptr_str_LogArray^[1],
+																									STR2	:= _str_scDbg_updDesc_description,
+																									L		:= LEN(_str_scDbg_updDesc_description),
+																									P		:= _ptr_scDbg_updDesc_fb_scDebugger^.lc_i_startPositionDescription);
+
+		f_scDebugger_updateDescription := TRUE;
+	ELSE
+		(* Erzeuge einen neuen Logeintrag, da die Stepcounter Description unterschiedlich ist. (Verschachtelte Aufrufe) *)
+		f_scDebugger_createNewEntry(_ptr_scDbg_updDesc_fb_scDebugger);
+	END_IF
+
+END_IF
+(* Blockierung aufheben *)
+_b_scDbg_updDesc_IsActive := FALSE;]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

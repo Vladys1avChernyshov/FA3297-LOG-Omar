@@ -1,0 +1,81 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_IPscCheckTerminationString" Id="{d0c52f69-ff6b-41c8-96d3-9c4c5f25e527}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_IPscCheckTerminationString : BOOL
+(*
+short description : IP Socket Communication - Check Termination String
+versionNo. 			: 1.00
+adaptationNo. 		: 1.00 <= for version control of system-dependent adjustments 
+date					: 2019-11-11
+programmer 			: Mario Greisdorfer <grem>
+TwinCAT support	: TC2 / TC3
+
+(c) Julius Blum GmbH, 2019
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion vergleicht einen Abschlussstring (terminationString) mit dem Ende eines Beliebigen Puffers (z.B.: Empfangspuffer von Netzwerkübertragungen).
+
+Anwendung:
+----------
+	Zeiger/Größe auf Puffer und Abschlussstring setzen und Funktion aufrufen. Wenn der String gefunden wurde gibt die Funktion TRUE zurück.
+
+*)
+VAR_INPUT
+
+	i_pvo_addressOfBuffer			:PVOID;	(* Adresse von Puffer *)
+	i_udi_sizeOfBuffer				:UDINT;	(* Größe des Puffers *)
+	i_pstr_terminationString		:POINTER TO STRING(c_ui_IPscMaximumLenghtOfTerminationString);	(* Zeiger auf Abschlussstring *)
+
+END_VAR
+
+VAR
+
+	l_i_lenghtOfTerminationString	:INT;	(* Länge des Abschlussstringes *)
+	l_pstr_pointerToEndOfBuffer	:POINTER TO STRING(c_ui_IPscMaximumLenghtOfTerminationString);	(* Zeiger an das Ende des Puffers (Info: Es muss nicht sein, dass der Puffer korrekt
+																																	null terminiert ist und dadurch hier die Zeichen nach dem ende vom Puffer ebenfalls
+																																	angezeigt werden. Dies ist jedoch nur ein Anzeigefehler und beeinträchtigt die
+																																	Funktion dadurch nicht) *)
+
+END_VAR
+(*
+Beispielaufruf:
+----------
+	l_b_terminationStringFound := f_IPscCheckTerminationString(
+		i_pvo_addressOfBuffer 		:= ADR(l_receiveBuffer), 
+		i_udi_sizeOfBuffer			:= LEN(l_receiveBuffer), 
+		i_pstr_terminationString 	:= ADR(i_str_stopCondition_terminationString)
+	);
+*)]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Länge des Abschlussstringes ermitteln *)
+l_i_lenghtOfTerminationString := LEN(i_pstr_terminationString^);
+
+(* Prüfen ob die Länge des Abschlussstringes gültig ist *)
+IF l_i_lenghtOfTerminationString <= INT#0 OR l_i_lenghtOfTerminationString > UINT_TO_INT(c_ui_IPscMaximumLenghtOfTerminationString) THEN
+	RETURN;
+END_IF
+
+(* Wenn der Abschlussstring länger als der Puffer ist sofort abbrechen *)
+IF INT_TO_UDINT(l_i_lenghtOfTerminationString) > i_udi_sizeOfBuffer THEN
+	RETURN;
+END_IF
+
+(* Zeiger ans Ende des Puffers stellen *)
+l_pstr_pointerToEndOfBuffer := i_pvo_addressOfBuffer + (i_udi_sizeOfBuffer - INT_TO_UINT(l_i_lenghtOfTerminationString));
+
+(* Mittles memcompare Abschlussstring mit dem Ende des Puffers vergleichen *)
+IF MEMCMP(pBuf1 := l_pstr_pointerToEndOfBuffer, pBuf2 := i_pstr_terminationString, n := INT_TO_UDINT(l_i_lenghtOfTerminationString)) = UINT#0 THEN
+	f_IPscCheckTerminationString := TRUE;
+END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

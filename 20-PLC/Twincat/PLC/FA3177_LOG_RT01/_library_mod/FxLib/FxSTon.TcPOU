@@ -1,0 +1,136 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxSTon" Id="{e2c6c4b2-88d1-4c9f-aefd-11beee34acd1}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Speichernder TON-Baustein
+==========================================================
+-Beschreibung-
+Selbe Funktion wie der normale TON-FB von Beckhoff. Faellt i_b_In allerdings ab,
+so wird der Baustein nur pausiert und nicht resettet. 
+Ueber den zusaetzlichen i_b_Rst-Eingang kann der FB im pausierten Zustand
+zurueckgesetzt werden.
+	
+*(c) 2025 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxSTon
+VAR_INPUT
+	i_b_In 				:BOOL;		//Steigende Flanke startet den TON bzw. laesst ihn weiterlaufen. Fallende Flanke pausiert ihn bzw. resettet ihn, wenn Q TRUE ist.
+	i_t_Pt 				:TIME;		//Zeit, die der Timer insgesamt laufen soll
+	i_b_Rst 			:BOOL;		//Steigende Flanke setzt den Timer zurueck, i_b_In darf dabei nicht anliegen
+END_VAR
+VAR_OUTPUT
+	o_b_Q 				:BOOL;		//TRUE, nachdem die angegebene Zeit insgesamt abgelaufen ist
+	o_t_Et 				:TIME;		//Zeit, die der Baustein bereits gelaufen ist
+END_VAR
+VAR
+	l_t_Elapsed 		:TIME;
+	l_t_Remaining		:TIME;	
+	l_t_TimeToGo 		:TIME;
+
+	l_fb_RTrigIn 		:R_TRIG;
+	l_fb_RTrigRst 		:R_TRIG;
+	
+	l_fb_FTrigQ 		:F_TRIG;
+
+	l_fb_Ton 			:TON;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[A_General();
+A_Reset();
+]]></ST>
+    </Implementation>
+    <Action Name="A_General" Id="{70ff4a15-e417-4809-98e5-b07a4a989046}">
+      <Implementation>
+        <ST><![CDATA[//-----------------------------------------------------------------
+//Bausteinaufruf
+
+l_fb_RTrigIn(
+	CLK:= i_b_In
+); 
+
+//-----------------------------------------------------------------
+//Logik des Ablaufs
+
+IF l_fb_RTrigIn.Q THEN
+	IF l_t_Elapsed = T#0S THEN
+		//Initialisieren von Werten wenn Timer nicht in pausiertem Zustand
+		l_t_TimeToGo := i_t_Pt;
+		l_t_Remaining := l_t_TimeToGo;
+	ELSE
+		//Berechnen der Zeit, die Timer noch laufen muss, wenn in pausiertem Zustand
+		l_t_Remaining := l_t_Remaining - l_t_Elapsed;
+	END_IF
+	l_fb_Ton.PT := l_t_Remaining;
+END_IF
+
+IF i_b_In THEN
+	//Aktualisieren interner Variablen bei Aenderung der zu laufenden Zeit in pausiertem bzw. laufendem Zustand
+	IF i_t_Pt <> l_t_TimeToGo THEN
+		IF (l_t_Remaining + i_t_Pt) > l_t_TimeToGo THEN
+			l_t_Remaining := l_t_Remaining + i_t_Pt - l_t_TimeToGo;
+		ELSE
+			l_t_Remaining := T#0S;
+		END_IF
+		l_fb_Ton.PT := l_t_Remaining;
+		l_t_TimeToGo := i_t_Pt;
+	END_IF
+	//Updaten der bereits gelaufenen Zeit
+	l_t_Elapsed := l_fb_Ton.ET;
+	o_t_Et := l_t_TimeToGo - l_t_Remaining + l_t_Elapsed;
+END_IF
+
+//-----------------------------------------------------------------
+//Bausteinaufruf
+
+l_fb_Ton(
+	IN:= i_b_In,
+	Q=> o_b_Q
+);
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Reset" Id="{f5f49a70-10a3-4091-a99c-82fea10c67b8}">
+      <Implementation>
+        <ST><![CDATA[//-----------------------------------------------------------------
+//Bausteinaufrufe
+
+l_fb_FTrigQ(
+	CLK:= l_fb_Ton.Q
+);
+
+l_fb_RTrigRst(
+	CLK:= i_b_Rst
+);
+
+//-----------------------------------------------------------------
+//Logik des Resets 
+
+IF (l_fb_RTrigRst.Q AND NOT i_b_In) OR l_fb_FTrigQ.Q THEN
+	l_t_Elapsed := T#0S;
+	l_t_Remaining := T#0S;
+	l_t_TimeToGo := T#0S;
+	o_t_Et := T#0S;
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="FxSTon">
+      <LineId Id="6" Count="0" />
+      <LineId Id="19" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSTon.A_General">
+      <LineId Id="2" Count="36" />
+      <LineId Id="46" Count="0" />
+      <LineId Id="40" Count="5" />
+      <LineId Id="39" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxSTon.A_Reset">
+      <LineId Id="2" Count="19" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

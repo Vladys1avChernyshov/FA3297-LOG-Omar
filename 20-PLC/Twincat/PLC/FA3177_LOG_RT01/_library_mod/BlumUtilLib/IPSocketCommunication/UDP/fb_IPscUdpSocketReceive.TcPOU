@@ -1,0 +1,262 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_IPscUdpSocketReceive" Id="{521b4ed5-a583-4d0f-bb50-75409d7572c2}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_IPscUdpSocketReceive
+(*
+short description : IP Socket Communication - TCP Socket received
+versionNo. 			: 1.00
+adaptationNo. 		: 1.00 <= for version control of system-dependent adjustments 
+date					: 2019-11-11
+programmer 			: Mario Greisdorfer <grem>
+TwinCAT support	: TC2 / TC3
+
+(c) Julius Blum GmbH, 2019
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	TcpIP.lib, Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein empfängt Daten über den angegebenen Socket von einem Netzwerk (UDP) und schreibt diese in einen Empfangspuffer (receiveBuffer).
+	Der Socket muss vorher mit der entsprechenden Funktion angelegt werden. Wenn nichts empfangen wurde, dann schließt der Baustein seine Bearbeitung sofort
+	ab und gibt unter bytesReceived 0 zurück. Wenn entwas empfangen wurde wird auch die remoteAddress und der remotePort zurückgegeben.
+
+Anwendung:
+----------
+	Der Baustein implementiert das Execute-Busy Muster. Sämtliche Pointer und größen müssen während der Ausführung zyklisch übergeben werden.
+	Wenn der Befehl vor dem Ablauf der Timeout Zeit abgebrochen werden soll, kann das Timeout während der Ausführung auf t#0ms gestellt werden - der
+	Baustein bricht dann intern mit dem Fehler "1861 Timeout elapsed" ab.	
+
+*)
+
+VAR_INPUT
+
+	i_b_execute								:BOOL;	(* Befehl ausführen / Daten empfangen *)
+	i_pvo_receiveBuffer					:PVOID;	(* Adresse des Empfangspuffers *)
+	i_udi_sizeOfReceiveBuffer			:UDINT;	(* Größe des Empfangspuffers *)
+	i_pt_socket								:POINTER TO T_HSOCKET;	(* Pointer auf Socket *)
+
+	i_netIdTcpIpServer					:T_AmsNetId := c_IPscDefaultTcpIpServerNetId;	(* NetID des Beckhoff TCP/IP Servers *)
+	i_t_timeout								:TIME := c_t_IPscDefaultSocketOperationTimeout; (* Timeout Daten empfangen *)
+
+END_VAR
+
+VAR_OUTPUT
+
+	o_b_busy									:BOOL;	(* Baustein Busy (Befehl wird bearbeitet) *)
+	o_remoteIPv4Address					:T_IPv4Addr;(* IPv4 Adresse des remote UDP Host *)
+	o_ui_remotePort						:UINT;		(* UDP Port Adresse der remote Applikation *)
+	o_udi_bytesReceived					:UDINT;	(* Anzahl empfangener Bytes (0=Nichts empfangen) *)
+	o_b_error								:BOOL;	(* Fehler *)
+	o_udi_adsErrorId						:UDINT;	(* ADS Fehler ID *)
+
+END_VAR
+
+VAR
+
+	l_stepCounterMainSequence :(										(* Hauptschrittkette *)
+		sc_waitForExecute													:= 0,
+		sc_checkParameters												,
+		sc_receive															,
+		sc_waitUntilReceived												,
+		sc_terminateReceive												,
+		sc_commandCompletedSuccessfully								,
+		sc_errorReceive													:= 100,
+		sc_error
+	) := 0;
+
+	l_usi_iterationCounterMainSequence		:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycleMainSequence					:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+
+	l_fb_socketUdpReceiveFrom					:FB_SocketUdpReceiveFrom;	(* Beckhoff Baustein Socket Daten empfangen *)
+
+END_VAR
+
+VAR CONSTANT
+
+	lc_usi_maximumNumberOfIterationsMainSequence		:USINT := USINT#20;	(* Maximale Iterationen der Hauptschrittkette in einem Zyklus *)
+	lc_adsErrorCodes											:(							(* ADS Error codes *)
+		IPscAdsError_noError							:= 0,
+		IPscAdsError_parameterSizeNotCorrect 	:= 1797
+	) := 0;
+
+END_VAR
+(*
+Beispielaufruf:
+---------------
+
+(* Deklaration *)
+l_fb_IPscTcpSocketReceive			:fb_IPscTcpSocketReceive := (
+	(* Optional ->
+	i_netIdTcpIpServer	:= '',
+	i_t_timeout				:= t#5s
+	*)
+);
+
+(* Programmaufruf *)
+CASE l_i_stepCounter OF
+
+	0: (* Start Datenübertragung *)
+		l_fb_IPscTcpSocketReceive(
+			i_b_execute						:= TRUE,
+			i_pvo_receiveBuffer			:= ADR(l_receiveBuffer),
+			i_udi_sizeOfReceiveBuffer	:= SIZEOF(l_receiveBuffer),
+			i_pt_socket						:= ADR(l_fb_IPscTcpClientSocket.o_socket),
+		);
+		IF l_fb_IPscTcpSocketReceive.o_b_busy THEN
+			l_i_stepCounter := 1;
+		END_IF
+
+	1: (* Warte übertragung fertig *)
+		l_fb_IPscTcpSocketReceive(
+			i_b_execute						:= TRUE,
+			i_pvo_receiveBuffer			:= ADR(l_receiveBuffer),
+			i_udi_sizeOfReceiveBuffer	:= SIZEOF(l_receiveBuffer),
+			i_pt_socket						:= ADR(l_fb_IPscTcpClientSocket.o_socket),
+		);
+		IF NOT l_fb_IPscTcpSocketReceive.o_b_busy THEN
+			l_i_stepCounter := 2;
+		END_IF
+
+	2: (* Fertig *)
+		l_fb_IPscTcpSocketReceive(
+			i_b_execute						:= TRUE
+		);
+
+END_CASE
+
+*)]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_usi_iterationCounterMainSequence := 0 TO lc_usi_maximumNumberOfIterationsMainSequence DO l_b_loopCycleMainSequence := FALSE;
+
+	CASE l_stepCounterMainSequence OF
+
+		sc_waitForExecute:
+		(* Warten auf anforderung empfangen (i_b_execute) *)
+			IF i_b_execute THEN
+				o_b_error 				:= FALSE;
+				o_udi_adsErrorId 		:= UDINT#0;
+				o_udi_bytesReceived	:= UDINT#0;
+				o_b_busy 				:= TRUE;
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_checkParameters:
+		(* Parameter prüfen *)
+			IF i_udi_sizeOfReceiveBuffer > UDINT#0 THEN
+				a_nextStepMainSequence();
+			ELSE
+				o_udi_adsErrorId 				:= INT_TO_UDINT(IPscAdsError_parameterSizeNotCorrect);
+				l_stepCounterMainSequence 	:= sc_error;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_IF
+
+
+		sc_receive:
+		(* Empfangen *)
+			l_fb_socketUdpReceiveFrom(
+				sSrvNetId	:= i_netIdTcpIpServer,
+				hSocket		:= i_pt_socket^,
+				cbLen			:= i_udi_sizeOfreceiveBuffer,
+				pDest			:= i_pvo_receiveBuffer,
+				bExecute		:= TRUE,
+				tTimeout		:= i_t_timeout
+			);
+
+			IF l_fb_socketUdpReceiveFrom.bError THEN
+				l_stepCounterMainSequence 	:= sc_errorReceive;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF l_fb_socketUdpReceiveFrom.bBusy THEN
+				a_nextStepMainSequence();
+				l_b_loopCycleMainSequence := FALSE;
+			END_IF
+
+
+		sc_waitUntilReceived:
+		(* Warten bis empfangen wurde *)
+			l_fb_socketUdpReceiveFrom(
+				cbLen			:= i_udi_sizeOfreceiveBuffer,
+				pDest			:= i_pvo_receiveBuffer,
+				tTimeout		:= i_t_timeout
+			);
+
+			IF l_fb_socketUdpReceiveFrom.bError THEN
+				l_stepCounterMainSequence	:= sc_errorReceive;
+				l_b_loopCycleMainSequence	:= TRUE;
+			ELSIF NOT l_fb_socketUdpReceiveFrom.bBusy THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+		sc_terminateReceive:
+		(* Daten empfangen abschließen *)
+			o_remoteIPv4Address	:= l_fb_socketUdpReceiveFrom.sRemoteHost;
+			o_ui_remotePort		:= UDINT_TO_UINT(l_fb_socketUdpReceiveFrom.nRemotePort);
+			o_udi_bytesReceived 	:= l_fb_socketUdpReceiveFrom.nRecBytes;
+
+			l_fb_socketUdpReceiveFrom(
+				bExecute	:= FALSE
+			);
+
+			a_nextStepMainSequence();
+
+
+		sc_commandCompletedSuccessfully:
+		(* Kommandoausführung erfolgreich *)
+			o_b_busy := FALSE;
+
+			IF NOT i_b_execute THEN
+				l_stepCounterMainSequence 	:= sc_waitForExecute;
+			END_IF
+
+
+		sc_errorReceive:
+		(* Fehler bei empfangen *)
+			o_udi_adsErrorId 		:= l_fb_socketUdpReceiveFrom.nErrId;
+			o_remoteIPv4Address	:= l_fb_socketUdpReceiveFrom.sRemoteHost;
+			o_ui_remotePort		:= UDINT_TO_UINT(l_fb_socketUdpReceiveFrom.nRemotePort);
+			o_udi_bytesReceived 	:= l_fb_socketUdpReceiveFrom.nRecBytes;
+
+			l_fb_socketUdpReceiveFrom(
+				bExecute	:= FALSE
+			);
+
+			IF NOT l_fb_socketUdpReceiveFrom.bBusy THEN
+				l_stepCounterMainSequence	:= sc_error;
+				l_b_loopCycleMainSequence	:= TRUE;
+			END_IF
+
+
+		sc_error:
+		(* Fehler ausgeben *)
+			o_b_error := TRUE;
+			o_b_busy	 := FALSE;
+
+			IF NOT i_b_execute THEN
+				l_stepCounterMainSequence 	:= sc_waitForExecute;
+			END_IF
+
+	END_CASE
+
+	IF NOT l_b_loopCycleMainSequence THEN
+		EXIT;
+	END_IF
+
+END_FOR]]></ST>
+    </Implementation>
+    <Action Name="a_nextStepMainSequence" Id="{e610664f-d64a-49ee-9d98-908807a1171a}">
+      <Implementation>
+        <ST><![CDATA[(* Gehe zu nächstem Schritt Hauptschrittkette *)
+
+l_stepCounterMainSequence 	:= l_stepCounterMainSequence + INT#1;
+l_b_loopCycleMainSequence 	:= TRUE;]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

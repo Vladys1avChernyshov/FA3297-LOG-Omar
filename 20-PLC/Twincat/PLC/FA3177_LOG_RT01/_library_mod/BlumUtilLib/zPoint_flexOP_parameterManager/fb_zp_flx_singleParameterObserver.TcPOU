@@ -1,0 +1,297 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_zp_flx_singleParameterObserver" Id="{cced0ef8-424f-4185-a69f-aa9f3cc91330}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_zp_flx_singleParameterObserver
+(*
+short description	:	Einzelparameter Überwachung für FlexOp - ZPoint Koppelung
+versionNo.			:	1.00
+adaptationNo. 		:	1.00  
+date					:	2024-07-10
+programmer			:	Alge Thomas
+TwinCAT support	:  TC3
+
+(c) BLUM 2022
+changes to  g_version:?.??     on <yyyy-mm-dd> by <name>:	 	- ....
+------------------------------------------------------------------------------------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: 	- ....
+
+Kurzbeschreibung:
+An den Eingängen "i_zpoint_parameter", "i_flexOp_parameter" kann ein Parameter eines beliebigen Datentyps angehängt werden.
+Dieser Baustein überwacht dann, ob die Werte der beiden Einänge unterschiedlich sind und gibt dann eine Meldung aus.
+Für die Variablen werden automatisiert Informationen wie: Variablenname, Datentyp, Kommentar ausgelesen. Diese Infos werden dann in der Meldung angezeigt.
+Über den Schalter "i_b_useZPointParameters" kann ausgewählt werden, von welcher Quelle die Daten geladen werden sollen.
+
+*)
+VAR_INPUT
+	   i_Zpoint_parameter            :ANY;				//ZPoint Variable (Einstellwert/Rezepturwert) -> alle Datentypen möglich
+	   i_FlexOp_parameter            :ANY;				//FlexOp Variable (Einstellwert/PDM) -> alle Datentypen möglich
+	   i_Target_parameter            :ANY;				//Zielvariable auf die der Parameter geschrieben werden soll
+	   i_b_UseZPointParameters       :BOOL;		//Signal mit dem umgeschaltet werden kann, ob die Parameter vom ZPoint oder vom FlexOp beschrieben werden
+	   i_i_ErrorOffset               :INT:=INT#20;	//Offset für Fehlermeldungsbereich
+	
+END_VAR
+VAR_OUTPUT
+	   o_b_Error                     :BOOL;						//Es liegt ein Fehler an. (Werte unterschiedlich, Beschaltung falsch....)
+	   o_str_Error                   :STRING(255);						//Detailliertere Fehlerinfos
+END_VAR
+VAR
+	
+	   l_di_Count                    :DINT;						
+	//Schrittkette für das Auslesen der Symbolinformationen
+	l_i_sc_SymInfo								:(sc_init	:=0,
+													  sc_getVariableInformation ,
+													  sc_getVariableInformationDone,
+													  sc_compareDataTypes,
+													  sc_compareDataSize,
+													  sc_done,
+													  sc_error):=0;
+				
+	//Index auf den aktuellen Parameter der im Bereich a_getSymbolInformation gerade ausgelesen wird.									  
+	l_i_parameterIdx							:(parIdx_zpoint_Parameter:=0,
+														parIdx_flexOpParameter,
+														parIdx_targetParameter):=0;
+														
+	   l_AdsRWEx                     :ADSRDWRTEX := (IDXGRP := 16#40A1, IDXOFFS := 0); //ADS Baustein zum lesen/schreiben
+	   l_fb_GetVariableInformation   :fb_getVariableInformation;					//Baustein zum Auslesen von Iformationen zu einer übergebenen Variable via Datentyp ANY
+	
+	   l_PlcReadSymbolInfoByName     :Tc2_Utilities.PLC_ReadSymInfoByName;	//Baustein zum Auslesen von Symbolinformationen via Variablenname
+	   l_a_SymInfo                   :ARRAY[0..2] OF SYMINFOSTRUCT;			//Struktur mit Informationen zum Symbol
+	   l_a_uli_Mem_InitInfo          :ARRAY[0..1] OF ULINT;						//Speicher mit ADR und SIZEOF der jeweiligen Variable für die der Variablenname gelesene werden soll
+	   l_a_str_VarName               :ARRAY[0..2] OF STRING(255);						//Ermittelter Variablenname
+	   l_udi_Occ                     :UDINT := 4294967295;
+
+	
+    {attribute 'instance-path'} 
+    {attribute 'noinit'} 
+       l_str_Path                    :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+	
+	//Meldungsausgabe
+	   l_ErrorMode                   :tErrorMode;							(* pstError, error, report *)
+	   l_str_ErrorText               :STRING(255);
+	   l_ErrorQuitMode               :tErrorMode;							(* withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul *)
+	   l_i_ErrorRepType              :INT;										(* Feldernummer *)
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF (TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt <> l_udi_Occ) THEN
+	l_i_sc_SymInfo				:= sc_init;	
+	l_i_parameterIdx			:= parIdx_zpoint_Parameter;
+	l_udi_Occ					:= TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt;
+END_IF
+
+IF l_i_sc_SymInfo <> sc_done THEN
+	a_getSymbolInformation();
+	RETURN;
+END_IF
+
+
+// Werte vergleichen
+FOR l_di_Count := 0 TO i_Zpoint_parameter.diSize-1 DO
+	//Prüfung ob generell ein Unterschied zwischen beiden Systemen besteht
+	IF i_Zpoint_parameter.pvalue[l_di_Count] <> i_FlexOp_parameter.pvalue[l_di_Count] THEN
+		IF i_b_UseZPointParameters THEN 
+			//Z-Point Variable auf target schreiben
+			i_Target_parameter.pvalue[l_di_Count] := i_Zpoint_parameter.pvalue[l_di_Count];
+			//Fehler: Werte sind unterschiedlich
+			l_i_ErrorRepType := 10;
+			l_str_ErrorText := _fb_displayErrRepA.M_buildDisplayErrorReportInsertText(i_str_wc1:= l_a_str_VarName[0],
+																						i_str_wc2:= l_a_SymInfo[0].symComment,
+																						i_str_wc3:=l_a_str_VarName[1],
+																						i_str_wc4:=l_a_SymInfo[1].symComment,
+																						i_str_wc5:=l_str_Path,
+																						i_str_wc6:='',
+																						i_str_wc7:='',
+																						i_str_wc8:='');
+				
+			l_ErrorQuitMode						:= withoutQuit;																							  
+			a_errordisplay();																										  
+			o_b_Error := TRUE;
+			o_str_Error := 'Z-Point is master. parameter values are different. Please change the FlexOp parameter';
+		ELSE
+			//FlexOp Variable auf target schreiben
+			i_Target_parameter.pvalue[l_di_Count] := i_FlexOp_parameter.pvalue[l_di_Count];
+			//Fehler: Werte sind unterschiedlich
+			l_i_ErrorRepType := 10;
+			l_str_ErrorText := _fb_displayErrRepA.M_buildDisplayErrorReportInsertText(i_str_wc1:= l_a_str_VarName[0],
+																						i_str_wc2:= l_a_SymInfo[0].symComment,
+																						i_str_wc3:=l_a_str_VarName[1],
+																						i_str_wc4:=l_a_SymInfo[1].symComment,
+																						i_str_wc5:=l_str_Path,
+																						i_str_wc6:='',
+																						i_str_wc7:='',
+																						i_str_wc8:='');
+				
+			l_ErrorQuitMode						:= withoutQuit;																							  
+			a_errordisplay();																										  
+			o_b_Error := TRUE;
+			o_str_Error := 'FlexOp are master. parameter values are different. Please change the Z-Point parameter';
+		END_IF
+	END_IF
+END_FOR
+
+
+o_b_Error := FALSE;
+o_str_Error := '';
+
+]]></ST>
+    </Implementation>
+    <Action Name="a_errordisplay" Id="{b4e1cece-e99b-432e-a963-36681b732367}">
+      <Implementation>
+        <ST><![CDATA[(*	a_errordisplay *)
+
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= l_i_ErrorRepType + i_i_ErrorOffset;
+//	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, l_str_ErrorText);
+	_fb_displayErrRepA.i_str_e_text1			:= l_str_ErrorText;
+	_fb_displayErrRepA.i_i_e_mode				:= l_ErrorMode;
+	_fb_displayErrRepA.i_i_quitMode			:= l_ErrorQuitMode;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_getSymbolInformation" Id="{0db22ff4-7bf4-4f39-93b6-2d6fd0823f22}">
+      <Implementation>
+        <ST><![CDATA[
+CASE l_i_sc_SymInfo OF
+	
+
+	sc_init:	(* initial step / IDLE *)
+		(* init get sybol name *)
+		l_fb_GetVariableInformation.i_b_execute:=FALSE;
+		CASE l_i_parameterIdx OF 
+			parIdx_zpoint_Parameter:			
+				l_fb_GetVariableInformation(i_variable:= i_Zpoint_parameter);
+			parIdx_flexOpParameter:
+				l_fb_GetVariableInformation(i_variable:= i_FlexOp_parameter);
+			parIdx_targetParameter:
+				l_fb_GetVariableInformation(i_variable:= i_Target_parameter);
+		END_CASE
+		o_b_Error									:= FALSE;
+		o_str_Error									:= '';
+		IF NOT l_fb_GetVariableInformation.o_b_busy THEN
+			l_i_sc_SymInfo 								:= sc_getVariableInformation;
+		END_IF
+	
+	
+	sc_getVariableInformation:	(* start get symbol name *)
+		l_fb_GetVariableInformation.i_b_execute:=TRUE;
+		CASE l_i_parameterIdx OF 
+			parIdx_zpoint_Parameter:			
+				l_fb_GetVariableInformation(i_variable:= i_Zpoint_parameter,o_symInfo=> l_a_SymInfo[0],o_str_varName=>l_a_str_VarName[0]);
+			parIdx_flexOpParameter:
+				l_fb_GetVariableInformation(i_variable:= i_FlexOp_parameter,o_symInfo=> l_a_SymInfo[1],o_str_varName=>l_a_str_VarName[1]);
+			parIdx_targetParameter:
+				l_fb_GetVariableInformation(i_variable:= i_Target_parameter,o_symInfo=> l_a_SymInfo[2],o_str_varName=>l_a_str_VarName[2]);
+		END_CASE
+
+		IF NOT l_fb_GetVariableInformation.o_b_busy THEN
+			IF NOT l_fb_GetVariableInformation.o_b_error THEN
+				l_i_sc_SymInfo 		:= sc_getVariableInformationDone;
+			ELSE
+				l_i_ErrorRepType 	:= 1;	
+				l_str_ErrorText 	:= _fb_displayErrRepA.M_buildDisplayErrorReportInsertText(i_str_wc1:= l_str_Path,
+																												  i_str_wc2:= TO_STRING (l_fb_GetVariableInformation.o_str_error),
+																												  i_str_wc3:='',
+																												  i_str_wc4:='',
+																												  i_str_wc5:='',
+																												  i_str_wc6:='',
+																												  i_str_wc7:='',
+																												  i_str_wc8:='');				
+				o_str_Error 		:= l_fb_GetVariableInformation.o_str_error;
+				l_i_sc_SymInfo 	:= sc_error;
+			END_IF
+		END_IF
+
+	
+	sc_getVariableInformationDone: (* nächsten Parameter prüfen *)
+		CASE l_i_parameterIdx OF 
+			parIdx_zpoint_Parameter:					
+				l_i_sc_SymInfo 	:= sc_init;
+				l_i_parameterIdx 	:= parIdx_flexOpParameter;
+			parIdx_flexOpParameter:
+				l_i_sc_SymInfo 	:= sc_init;
+				l_i_parameterIdx 	:= parIdx_targetParameter;
+			parIdx_targetParameter:
+				l_i_sc_SymInfo 	:= sc_compareDataTypes;
+				l_i_parameterIdx 	:= parIdx_zpoint_Parameter;
+		END_CASE
+
+	
+	sc_compareDataTypes:
+		IF i_Zpoint_parameter.typeclass <> i_FlexOp_parameter.typeclass OR i_Zpoint_parameter.typeclass <> i_Target_parameter.TypeClass THEN
+			//Fehler: Datentypen sind unterschiedlich
+			l_i_ErrorRepType := 2;	
+			IF i_Zpoint_parameter.typeclass <> i_FlexOp_parameter.typeclass THEN
+				l_str_ErrorText := _fb_displayErrRepA.M_buildDisplayErrorReportInsertText(i_str_wc1:= l_a_str_VarName[0],
+																												  i_str_wc2:= l_a_SymInfo[0].symDataType,
+																												  i_str_wc3:=l_a_str_VarName[1],
+																												  i_str_wc4:=l_a_SymInfo[1].symDataType,
+																												  i_str_wc5:=l_str_Path,
+																												  i_str_wc6:='',
+																												  i_str_wc7:='',
+																												  i_str_wc8:='');
+			ELSE						
+				l_str_ErrorText := _fb_displayErrRepA.M_buildDisplayErrorReportInsertText(i_str_wc1:= l_a_str_VarName[0],
+																												  i_str_wc2:= l_a_SymInfo[0].symDataType,
+																												  i_str_wc3:=l_a_str_VarName[2],
+																												  i_str_wc4:=l_a_SymInfo[2].symDataType,
+																												  i_str_wc5:=l_str_Path,
+																												  i_str_wc6:='',
+																												  i_str_wc7:='',
+																												  i_str_wc8:='');																						  
+			END_IF
+			o_str_Error := 'datatypes do not match';
+			l_i_sc_SymInfo 	:= sc_error;
+		ELSE			
+			l_i_sc_SymInfo 	:= sc_compareDataSize;
+		END_IF
+
+		
+	sc_compareDataSize:
+		IF i_Zpoint_parameter.diSize <> i_FlexOp_parameter.diSize  OR i_Zpoint_parameter.diSize <> i_Target_parameter.diSize THEN
+			//Fehler:Datentyp Größe ist unterschiedlich
+			l_i_ErrorRepType := 2;	
+			IF i_Zpoint_parameter.diSize <> i_FlexOp_parameter.diSize THEN
+				l_str_ErrorText := _fb_displayErrRepA.M_buildDisplayErrorReportInsertText(i_str_wc1:= l_a_str_VarName[0],
+																												  i_str_wc2:= l_a_SymInfo[0].symDataType,
+																												  i_str_wc3:=l_a_str_VarName[1],
+																												  i_str_wc4:=l_a_SymInfo[1].symDataType,
+																												  i_str_wc5:=l_str_Path,
+																												  i_str_wc6:='',
+																												  i_str_wc7:='',
+																												  i_str_wc8:='');
+			ELSE						
+				l_str_ErrorText := _fb_displayErrRepA.M_buildDisplayErrorReportInsertText(i_str_wc1:= l_a_str_VarName[0],
+																												  i_str_wc2:= l_a_SymInfo[0].symDataType,
+																												  i_str_wc3:=l_a_str_VarName[2],
+																												  i_str_wc4:=l_a_SymInfo[2].symDataType,
+																												  i_str_wc5:=l_str_Path,
+																												  i_str_wc6:='',
+																												  i_str_wc7:='',
+																												  i_str_wc8:='');																						  
+			END_IF
+			l_i_sc_SymInfo 	:= sc_error;
+			o_str_Error := 'size is not matching';
+		ELSE
+		l_i_sc_SymInfo 	:= sc_done;
+		END_IF
+
+	
+	sc_done:	(* init finished *)
+		;
+		
+	sc_error: (* Fehler ausgeben *)
+	
+			l_ErrorMode								:= tErrorMode.Error;		
+			l_ErrorQuitMode						:= QuitFromZPoint;
+			o_b_Error								:= TRUE;
+			a_errordisplay();
+			IF _fb_displayErrRepA.o_b_tryToQuit THEN
+				l_i_sc_SymInfo := sc_init;
+			END_IF
+END_CASE]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

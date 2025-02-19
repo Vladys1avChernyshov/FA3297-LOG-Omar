@@ -1,0 +1,183 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_S_FuncGroup" Id="{36b4f18f-3678-42b0-bacd-457292258d56}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Interface zur Ansteuerung und Integration von dezentral 
+gesteuerten Baugruppen, die jedoch in den direkten Kontext 
+der Hauptsteuerung eingebunden sind.
+==========================================================
+
+Dieses Interface stellt die Device-(Server-)Seite dar, zur Kommunikation mit dem übergeordneten Controller(Client).
+
+Hiermit werden alle relevanten Grundinformationen, die für einen korrekten Betrieb einer Baugruppe in der 
+FlexTools-Steuerungsumgebung notwendig sind, an das Device übermittelt.
+
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.0_HG_200314:
+	- Grundentwicklung.
+
+*(c) 2020 FPT Systems GmbH*
+*)
+
+FUNCTION_BLOCK FCIF_S_FuncGroup EXTENDS FCIF_S
+VAR_INPUT
+	   i_stc_TimeInfo                :stc_FxPlcTimeInfo;
+	   i_b_CompError                 :BOOL;
+	   i_b_CompInitialPos            :BOOL;
+	   i_b_CompWait                  :BOOL;
+	   i_b_CompWaitUser              :BOOL;
+	   i_b_CompWaitParts             :BOOL;
+	   i_b_CompResetReq              :BOOL;
+END_VAR
+VAR_OUTPUT
+	   o_stc_ControlPar              :stc_FxControlPar;
+END_VAR
+
+VAR
+	   l_fb_MultiByteToWord          :FxMultiByteToWord_V2;
+END_VAR
+
+VAR CONSTANT
+	   lc_by_FcInterfaceFuncGroup    :BYTE:= 15; 
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_i_InterfaceType:=lc_by_FcInterfaceFuncGroup;	
+SUPER^.M_Execute(); //Aufruf Basisklasse
+]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{c7cb4b93-fc6c-4cd3-8833-1a5e69b14250}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* ClientOut (Controller) -> ServerIn (Device) *)						
+(*-------------------------------------------------------*)
+(*
+Byte	Bit	Adresse	Typ			Beschreibung	Kommentare
+Fx_ControlPar, SYS_Info	
+0		0	0.0		BOOL		DisableAll
+0		1	0.1		BOOL		PeriEnable
+0		2	0.2		BOOL		ModeHand
+0		3	0.3		BOOL		ModeAuto
+0		4	0.4		BOOL		ModeHandActive
+0		5	0.5		BOOL		ModeAutoActive
+0		6	0.6		BOOL		MsgConfirm
+0		7	0.7		BOOL		
+CMD_Hand, CMD_Auto
+1		0	1.0		BOOL		HandAction0
+1		1	1.1		BOOL		HandAction1
+1		2	1.2		BOOL		HandAction2
+1		3	1.3		BOOL		HandAction3
+1		4	1.4		BOOL		AutoStart
+1		5	1.5		BOOL		AutoStop
+1		6	1.6		BOOL		AutoReset
+1		7	1.7		BOOL		Reserve
+Reserve
+2		0	2.0		BOOL		Reserve	
+2		1	2.1		BOOL		Reserve
+2		2	2.2		BOOL		Reserve
+2		3	2.3		BOOL		Reserve
+2		4	2.4		BOOL		Reserve
+2		5	2.5		BOOL		Reserve
+2		6	2.6		BOOL		Reserve
+2		7	2.7		BOOL		Reserve
+Fx_ControlPar, CMD_Hand
+3					BYTE		UserLevel
+4					BYTE		HandFuncNo
+5					WORD		CompNoHandSel
+6					-		
+7					BYTE		Reserve
+8					BYTE		Reserve
+9					BYTE		Reserve
+*)
+
+
+//Fx_ControlPar, SYS_Info	
+o_stc_ControlPar.b_DisableAll:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+o_stc_ControlPar.b_PeriEnable:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+o_stc_ControlPar.stc_SysInfo.b_ModeHand:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+o_stc_ControlPar.stc_SysInfo.b_ModeAuto:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3;
+o_stc_ControlPar.stc_SysInfo.b_ModeHandActive:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].4;
+o_stc_ControlPar.stc_SysInfo.b_ModeAutoActive:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].5;
+o_stc_ControlPar.stc_SysInfo.b_MsgConfirm:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].6;
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//CMD_Hand, CMD_Auto
+o_stc_ControlPar.stc_CmdHand.b_Action0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].0;
+o_stc_ControlPar.stc_CmdHand.b_Action1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].1;
+o_stc_ControlPar.stc_CmdHand.b_Action2:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].2;
+o_stc_ControlPar.stc_CmdHand.b_Action3:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].3;
+o_stc_ControlPar.stc_CmdAuto.b_Start:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].4;
+o_stc_ControlPar.stc_CmdAuto.b_Stop:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].5;
+o_stc_ControlPar.stc_CmdAuto.b_Reset:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S].6;
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//Reserve
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+//Fx_ControlPar, CMD_Hand
+o_stc_ControlPar.stc_UserInfo.i_UserLevel:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S];
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+o_stc_ControlPar.stc_CmdHand.by_HandFuncNo:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S];
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+l_fb_MultiByteToWord(
+	i_by_Byte0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S], 
+	i_by_Byte1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1]);
+o_stc_ControlPar.i_CompNoHandSel:=WORD_TO_INT(l_fb_MultiByteToWord.o_w_Word);
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+2;
+
+o_stc_ControlPar.i_CompNo:=0; //In der Struktur vorhanden, wird jedoch direkt innerhalb der relevanten Baugruppe verwendet
+o_stc_ControlPar.stc_TimeInfo:=i_stc_TimeInfo; //TimeInfo wird vom FlexConnectDevice erzeugt
+
+(*-------------------------------------------------------*)
+(* ServerOut (Device) -> ClientIn (Controller) *)						
+(*-------------------------------------------------------*)
+(*
+Byte	Bit	Adresse	Typ			Beschreibung	Kommentar
+AppCompState
+0		0	0.0		BOOL		i_b_CompError		Sammelfehler der Baugruppen des EPLC-Geräts
+0		1	0.1		BOOL		i_b_CompInitialPos	Alle Baugruppen des Geräts in gvM70_i1_ROB.gc_i_Grundstellung
+0		2	0.2		BOOL		i_b_CompWait		Eine oder mehrere Baugruppen befinden sich im Wartezustand
+0		3	0.3		BOOL		i_b_CompWaitUser	Eine oder mehrere Baugruppen befinden sich im Wartezustand
+0		4	0.4		BOOL		i_b_CompWaitParts	Eine oder mehrere Baugruppen befinden sich im Wartezustand
+0		5	0.5		BOOL		i_b_CompResetReq	"Resetanforderung ausgelöst Trigger-Signal, 1s Pulslänge"
+0		6	0.6		BOOL		Reserve	
+0		7	0.7		BOOL		Reserve	
+1		0	1.0		BOOL		Reserve	
+1		1	1.1		BOOL		Reserve	
+1		2	1.2		BOOL		Reserve	
+1		3	1.3		BOOL		Reserve	
+1		4	1.4		BOOL		Reserve	
+1		5	1.5		BOOL		Reserve	
+1		6	1.6		BOOL		Reserve	
+1		7	1.7		BOOL		Reserve	
+*)
+
+//AppCompState
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].0 := i_b_CompError;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].1 := i_b_CompInitialPos;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].2 := i_b_CompWait;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].3 := i_b_CompWaitUser;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].4 := i_b_CompWaitParts;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C].5 := i_b_CompResetReq;
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+
+//Reserve
+l_i_IoOffsetS2C := l_i_IoOffsetS2C +1;
+]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="FCIF_S_FuncGroup">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FCIF_S_FuncGroup.A_Interface">
+      <LineId Id="2" Count="115" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,1804 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_KukaRobot_KRC5_US" Id="{fd178ff2-fdc9-48bc-8794-022d8246f731}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_KukaRobot_KRC5_US
+(*
+short description	:	control of a KUKA robot with KRC5
+versionNo.			:	1.30
+adaptationNo. 		:	1.00
+date					:	2022-05-17
+programmer			:	Alge Thomas
+TwinCAT support	:  TC2/TC3
+
+(c) BLUM 2022
+
+changes to version      :  1.00     on <2022-11-15> by <alt>:	 	- "_b_manipulate" hinzugefügt
+																						- GML Variante "startup" entfernt, macht nicht wirklich Sinn und führt immer wieder bei IB zu Problemen 
+																						- GML Varinate "finish current job" entfernt. Kann via "change step" auch realisiert werden und ist deshalb überflüssig
+																						- "i_di_TypDataInfo" hinzugefügt
+changes to version      :  1.01     on <2023-01-05> by <alt>:	 	- Parallele Aufrufe für Variante 30,70,71 sind jetzt erlaubt
+changes to version      :  1.02     on <2023-01-18> by <alt>:	 	- "a_startup" Schritt 310, 320 und 500 angepasst bzw. hinzugfügt für einen sauberen Jobabbruch nach GML.Reset																						
+changes to version      :  1.03     on <2023-02-01> by <alt>:	 	- Varinate 30: Typecode und Jobcode auch prüfen
+changes to version      :  1.04     on <2023-02-02> by <alt>:	 	- Variante 30: Priorität geändert. Roboter in Position hat jetzt die niedrigste Prio
+																						- a_startup: Schritt 310 und 320 getauscht. Damit Kollsion mit Jobabbruch quittiert werden kann.
+changes to version      :  1.05     on <2023-02-03> by <alt>:	 	- Jobbabruch hat nicht funktioniert a_selection: Schritt 200
+																						- Logging optimiert. GML Aufrufe werden jetzt auch aufgezeichnet
+changes to version      :  1.06     on <2023-03-03> by <alt>:	 	- "a_startup" Schritt 300, 310,500: Quittieren von Kollision, Fehler und Jobabbruch noch einmal überarbeitet
+changes to version      :  1.07     on <2023-03-28> by <alt>:	 	- Variant 71 "V_workspace inquiry" auf zweiten Workspace erweitert. "a_GML_A_workspace_inquiry" und "a_GML_V_workspace_inquriy" erstellt bzw. umbenannt
+changes to version      :  1.10     on <2023-04-04> by <alt>:	 	- "a_startup" Schritt 500: Prüfen ob der Roboter Typ,Job und Step auch richtig zurück meldet
+changes to version      :  1.11     on <2023-04-05> by <alt>:	 	- "a_startup" Schritt 120: Timeout auf 200ms erhöht weil DrivesOn nicht immer angenommen wurde
+changes to version      :  1.12     on <2023-04-07> by <alt>:	 	- "a_startup" Schritt 120: Timeout auf 300ms erhöht weil DrivesOn nicht immer angenommen wurde
+changes to version      :  1.13     on <2023-04-17> by <alt>:	 	- "a_startup" Schritt 400: "l_b_suFinished" in Schritt 1000 verschoben. -> Fehler:ungültiger Zustand Roboter
+changes to version      :  1.14     on <2023-04-28> by <alt>:	 	- "a_startup" Schritt 500: Meldung ausgeben wenn Jobabbruch nicht angenommen wurde
+																						- "a_function": Fahrfreigabe wegnehmen, wenn Job von Roboter nicht angenommen wird (l_b_errorNoJobAcknowledge)
+																						- "a_selection" Schritte 210, 220, 230 und 240: "l_fb_maxpostime.IN		:= FALSE;" hinzugefügt (doppelte Meldungen verhindern)
+																						- "a_selection" Schritt 240: Prüfen ob ein Job nach bereits gültiger Anwahl auf ungültig umgeschrieben wurde (z.B. durch f_IsInStartPos_Axis())
+																						- Logging für GML Schritte erweitert
+																						- Meldung "ungültiger paralleler GML Aufruf" detaillierter ausgeben
+changes to version      :  1.15     on <2023-05-23> by <alt>:	 	- "a_startup" Schritt 200: "l_Control.b_Reset:=l_Status.b_GeneralError;" hinzugefuegt. Soll Fehler quittieren die ein Einschalten der Antriebe verhindern.
+changes to version      :  1.16     on <2023-07-18> by <alt>:	 	- GML Schritt "change step" "AND NOT o_status.b_HsJobComplete" hinzugefügt, damit der Schritt keinen Fehler meldet, wenn der Job zwischen JobComplete und ReadyForJob hängt.
+changes to version      :  1.17     on <2023-07-29> by <alt>:	 	- GML Variante "abort current job [Reset robot program]" "IF NOT o_status.b_GeneralError THEN" abfragen bevor die Schrittkette gestartet wird. 
+																						  	Grund: Liegt am Roboter eine Störung an ($STOPMESS), kann der Interrupt zum Jobabbruch nicht ausgelöst werden.
+changes to version      :  1.18     on <2023-08-03> by <alt>:	 	- "o_control.by_Override" beim GML Reset nicht mehr auf 0 sondern auf 1 stellen. 
+;																							Kann in einem ungünstigen Moment dazu führen, dass der Roboter bei der Zuweisung von $RED_VEL einen Fehler anzeigt.
+changes to version      :  1.19     on <2024-04-23> by <alt>:	 	- SCONAT durch CONCAT ersetzt
+changes to version      :  1.20     on <2024-05-01> by <davs>:	 	- Approach und Orientation hinzugefügt. Zusatzachsen sind jetzt auch beschaltbar.
+changes to version      :  1.21     on <2024-05-14> by <davs>:	 	- Zusatzachsen werden jetzt auch von an die SPS gesendet.
+changes to version      :  1.22     on <2024-05-16> by <davs>:	 	- Versionsprüfung der Schnittstelle hinzugefügt.
+changes to version      :  1.23     on <2024-09-06> by <davs>:	 	- Velocity können jetzt vom GML an Roboter übertragen werden
+changes to version      :  1.24     on <2024-09-24> by <alt>:	 	- Schnittstellen Version Roboter auf 1.2.1 erhöht
+																						- "i_by_programOverride" hinzugefügt
+																						- "b_BCORunByPlc" wird jetzt in a_startup ausgewertet. Somit kann eine automatische SAK Fahrt durch die SPS gemacht werden. 
+changes to version      :  ?.??     on <yyyy-mm-dd> by <name>:	 	- ....
+------------------------------------------------------------------------------------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: 	- ....	
+
+
+	fb_KukaRobot_KRC5_US:
+	Diese Funktion steuert den Betrieb eines KUKA-Roboters.
+	"fb_scDebugger" der Baustein wird zusätzlich benötig.
+
+	
+*)
+
+VAR_INPUT
+	i_str_name										:STRING(50);								(* Robotername *)
+	i_b_enableToMove								:BOOL:= TRUE;								(* Fahrfreigabe *)
+	i_usi_defaultOverride						:USINT:= 25;								(* Override 1-100% *)
+	i_ui_EL6692_state								:UINT;										(* Status EtherCAT EL6692 *)
+	i_b_EL6692_TxPDO_error						:BOOL;										(* EL6692 Other side isn´t in OP state *)
+	i_b_debug										:BOOL;										(* Fehlersuche aktivieren *)
+	i_i_errorOffset								:INT:= 2020;								(* Offset zur internen Fehlernummer *)
+	i_by_toolCode									:BYTE;										(* Werkzeuginformation *)
+	i_by_programOverride							:BYTE:=100;									(* Programmoverride der von der SPS vorgegeben werden kann (FPT Bedrüfniss, bei Blum nicht in Verwendung *)
+	i_di_typDataInfo								:DINT;										(* _i_di_TypdataInfo - Typdaten (anwenderspezifisch) *)
+	i_b_control_0        						:BOOL;                  				(* _i_b_Control_0 - Kontrollbit 0 (anwendungsspezifisch) *)
+	i_b_control_1        						:BOOL;                  				(* _i_b_Control_1 - Kontrollbit 1 (anwendungsspezifisch) *)
+	i_b_control_2        						:BOOL;                  				(* _i_b_Control_2 - Kontrollbit 2 (anwendungsspezifisch) *)
+	i_b_control_3        						:BOOL;                  				(* _i_b_Control_3 - Kontrollbit 3 (anwendungsspezifisch) *)
+	i_b_control_4        						:BOOL;                  				(* _i_b_Control_4 - Kontrollbit 4 (anwendungsspezifisch) *)
+	i_b_control_5        						:BOOL;                  				(* _i_b_Control_5 - Kontrollbit 5 (anwendungsspezifisch) *)
+	i_b_control_6        						:BOOL;                  				(* _i_b_Control_6 - Kontrollbit 6 (anwendungsspezifisch) *)
+	i_b_control_7        						:BOOL;                  				(* _i_b_Control_7 - Kontrollbit 7 (anwendungsspezifisch) *)
+	i_by_control       							:ARRAY[0..7]OF	BYTE;      				(* _i_by_Control_0 - Kontrollbyte 0 (anwendungsspezifisch) *)
+	i_di_control     								:ARRAY[0..7]OF DINT;      				(* _i_di_Control_0 - Dint Wert 0 (anwendungsspezifisch) *)
+	i_ptby_plcInterfaceFromRobot				:POINTER TO ARRAY[1..256] OF BYTE;	(* Bytearray Schnittstelle vom Roboter zur SPS -> "o_status" *)
+	i_ptby_plcInterfaceToRobot					:POINTER TO ARRAY[1..256] OF BYTE;	(* Bytearray Schnittstelle von SPS zum Roboter <- "o_control" *)
+END_VAR
+
+VAR_IN_OUT
+	io_parameterStructure						:tPS_KukaRobot_KRC5_US;
+	io_Gml_DataSet									:tGmlStruct;
+END_VAR
+
+VAR_OUTPUT
+	o_control										:tKukaRobot_fromPlc_KRC5;			(* Kommunikationsinterface PLC zu Roboter. Wird via  "i_ptt_plcInterfaceToRobot" an den Roboter übertragen *)
+	o_status											:tKukaRobot_toPlc_KRC5;				(* Kommunikationsinterface Roboter zu PLC. Wird via  "i_ptt_plcInterfaceFromRobot" vom Roboter empfangen *)
+	o_toZPoint										:tmachineParameterToZPoint_robot;(* Schnittstellen zum ZPoint mit Positionsdaten und Arbeitsbereichszuständen *)
+	o_by_requested_Type							:BYTE;									(* angeforderter Typ *)
+	o_by_requested_Job							:BYTE;									(* angeforderter Job *)
+	o_by_requested_Step							:BYTE;									(* angeforderter Schritt *)
+	o_lr_positionX       						:LREAL;              				(* _o_di_PositionX - Achsposition in mm * 100 *)
+	o_lr_positionY       						:LREAL;              				(* _o_di_PositionY - Achsposition in mm * 100 *)
+	o_lr_positionZ       						:LREAL;              				(* _o_di_PositionZ - Achsposition in mm * 100 *)
+	o_lr_positionA       						:LREAL;              				(* _o_di_PositionA - Achswinkel in ° * 100 *)
+	o_lr_positionB       						:LREAL;              				(* _o_di_PositionB - Achswinkel in ° * 100 *)
+	o_lr_positionC       						:LREAL;              				(* _o_di_PositionC - Achswinkel in ° * 100 *)
+	o_lr_axis1           						:LREAL;              				(* _o_di_Axis1 - Achswinkel in ° * 100 *)
+	o_lr_axis2           						:LREAL;              				(* _o_di_Axis2 - Achswinkel in ° * 100 *)
+	o_lr_axis3           						:LREAL;              				(* _o_di_Axis3 - Achswinkel in ° * 100 *)
+	o_lr_axis4           						:LREAL;              				(* _o_di_Axis4 - Achswinkel in ° * 100 *)
+	o_lr_axis5           						:LREAL;              				(* _o_di_Axis5 - Achswinkel in ° * 100 *)
+	o_lr_axis6           						:LREAL;              				(* _o_di_Axis6 - Achswinkel in ° * 100 *)
+	o_lr_PositionE1           					:LREAL;              				(* _o_di_PositionE1 - Achsposition in mm * 100 *)
+	o_lr_PositionE2           					:LREAL;              				(* _o_di_PositionE2 - Achsposition in mm * 100 *)
+	o_lr_PositionE3           					:LREAL;              				(* _o_di_PositionE3 - Achsposition in mm * 100 *)
+	o_lr_PositionE4           					:LREAL;              				(* _o_di_PositionE4 - Achsposition in mm * 100 *)	
+	o_lr_PositionE5           					:LREAL;              				(* _o_di_PositionE5 - Achsposition in mm * 100 *)
+	o_lr_PositionE6           					:LREAL;              				(* _o_di_PositionE6 - Achsposition in mm * 100 *)
+END_VAR
+
+
+VAR
+	l_i_sc_su										:INT;										(* Schrittkette "startup" *)
+	l_fb_tonWait_su								:TON;										(* Zeit Schrittkette "startup" *)
+	l_fb_ton_suTimeout							:TON:=(pt:=t#5s);						(* Timeout Fehlerquitt *)
+	l_b_suFinished									:BOOL;									(* Startup Schrittkette fertig *)
+	l_i_sc_s											:INT;										(* Schrittkette "selection" *)
+	l_fb_ton_wait_s								:TON;										(* Zeit Schrittkette "selection" *)
+	l_b_repeat_s									:BOOL;									(* Loopbit "selection" *)
+	l_i_sc_cs										:INT;										(* Schrittkette "change step" *)
+	l_b_repeat_cs									:BOOL;									(* Loopbit "change step" *)
+	l_i_command										:INT;										(* aktuelles GML Kommando *)
+
+	l_b_workspaceState							:BOOL;									(* Zustand des zu prüfenden Arbeitsbereichs *)
+	l_b_workspaceState_2							:BOOL;									(* Zustand des zweiten zu prüfenden Arbeitsbereichs *)
+	l_b_workspaceTestFailed						:BOOL;									(* Arbeitsbereich hat falschen Zustand *)
+	l_fb_ton_timeoutTestWorkspace				:TON;										(* Wartezeit bevor eine Fehlermeldung angezeigt wird *)
+	
+	l_errorMode										:tErrorMode;							(* pstError, error, report *)
+	l_errorQuitMode								:tErrorMode;							(* withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul *)
+	l_i_errorRepType								:INT;										(* Feldernummer *)
+	l_str_errorText								:STRING(60);							(* Zusatztext *)
+	l_str_TJS_messageText						:STRING(60);							(* String der Infos zu aktuellem TJS beinhaltet *)
+	l_b_errorJobSelection						:BOOL;									(* Fehler bei der Jobanwahl, bereits ein Job aktiv *)
+	l_b_errorNoJobAcknowledge					:BOOL;									(* Fehler bei der Jobanwahl, Job wurde nicht bestätigt *)
+
+
+	l_i_gmlType										:INT;										(* aktueller Typ *)
+	l_i_gmlJob										:INT;										(* aktueller Job *)
+	l_i_gmlStep										:INT;										(* aktueller Schritt *)
+	l_i_currentHsStepNr							:INT;										(* aktuelle Schrittnummer die vom Roboter zurück gemeldet wird (nur für Logging Zwecke) *)
+	l_i_GML_UniqueID								:INT; 									(* UniqueID vom aufrufenden GML Schritt, doppelte Aufrufe durch zeitgleiches aufrufen sollten damit verhindert werden. *)
+	l_str_GML_UniqueID							:STRING;									(* UniqueID als String *)
+	l_b_gmlManualModeIsAllowed					:BOOL;									(* Handbetrieb darf aktiviert werden. (Positionierung tippen) *)
+
+	l_t_maxpostime									:TIME;									(* maximale Zeit Positionierung *)
+	l_fb_maxpostime								:TON;										(* Überwachung Positionierung *)
+
+	l_i_i												:INT;										(* Schleifenzeiger *)
+	l_i_cycleCounterZPointInterface			:INT;										(* Zykluszähler für ZPoint Interface aktualisieren *)
+	l_fb_re_ext										:R_TRIG;									(* steigende Flanke Betriebsart extern aktiviert *)
+	l_fb_re_start_direct							:R_TRIG;									(* steigende Flanke Modulstarttaster gedrückt *)
+	l_fb_re_automatic								:R_TRIG;									(* steigende Flanke Automatikbetrieb *)
+	l_fb_re_moveEnable							:R_TRIG;									(* steigende Flanke Fahrfreigabe wurde aktiviert *)
+	l_fb_fe_automatic								:F_TRIG;									(* fallende Flanke Automatikbetrieb *)
+	l_fb_fe_manualDialled						:F_TRIG;									(* fallende Flanke Handanwahl *)
+	l_b_allowedParallelGmlCall					:BOOL;									(* Dieser GML Schritt darf parallel zu anderen aufgerfuen werden *)
+	l_b_gmlReset									:BOOL;									(* GML Reset wurde ausgelöst *)
+	l_b_cancelJobAfterGmlReset					:BOOL;									(* Jobabbruch nach GML Reset *)
+	l_b_operationModeLost						:BOOL;									(* Automatikbetrieb wurde verlassen *)
+	l_b_nearPath									:BOOL;									(* Roboter nahe der Bahn *)
+	l_b_stepComplete								:BOOL;									(* aktueller Step ist fertig angefahren *)
+	l_b_repeatableJob								:BOOL;									(* Wiederholbarer Job *)
+	l_b_quitCollisionDetected					:BOOL;									(* TRUE=Kollision darf quittiert werden *)
+	{init_on_onlchange}
+	l_b_versionCheckDoneAndValid				:BOOL := FALSE;						(* Schnittstellencheck fertig *)
+END_VAR
+
+
+VAR PERSISTENT
+	lp_i_lastType									:INT;										(* letzer Typ *)
+	lp_i_lastJob									:INT;										(* letzer Job *)
+	lp_i_lastStep									:INT;										(* letzer Schritt *)
+END_VAR
+
+VAR CONSTANT
+	lc_by_stepNrFinishJob						:INT:=254;								(* Schrittnummer zum beenden des aktuellen Jobs *)
+	lc_i_zpointInterfaceRefreshIntervall	:INT:=200;								(* jeden xten Aufruf die ZPoint Schnittstelle aktualisieren *)
+	lc_i_sc_finishedTypeChange					:INT:=1000;								(* Step Typenauswahl abgeschlossen*)
+END_VAR
+
+
+
+VAR
+(* Schrittkette debuggen
+		i_b_debug 				= TRUE 		-> Schrittänderungen werden im "io_logArray" protokolliert
+		i_str_description						-> Beschreibung fürs Loggen 
+		io_i_step								-> aktueller Schrittzähler
+		i_b_singleStepMode 	= TRUE 		-> Schrittkette bleibt im Schritt stehen bis "i_b_stepFw" TRUE ist
+		i_b_stepFw     		= TRUE 		-> Schrittänderung im Einzelschrittmodus, kann auch direkt im Schritt gesetzt
+														 werden falls der Schritt auch im Einzelschrittmodus sofort verlassen werden soll. *)
+ 
+
+	(* debug *)
+	l_b_repeat_su									:BOOL;
+	l_b_dbgStepFw									:BOOL;						(* Einzelschritt ausführen *)
+	l_dbg_startRecTime							:T_ULARGE_INTEGER;		(* LDINT - Zyklusticks beim Start der Messung *)
+	l_dbg_scLog										:ARRAY [1..c_i_scDbg_maxLogEntrys] OF STRING (255); (* Array zum Mitloggen der Schrittzähler *)
+	l_b_dbg_dummyRepeat							:BOOL;
+
+	l_fb_scDebugger_su							:fb_scDebugger:=( i_str_stepcounterDescription:='l_i_sc_su');
+	l_fb_scDebugger_s								:fb_scDebugger:=( i_str_stepcounterDescription:='l_i_sc_s');
+	l_fb_scDebugger_gml							:fb_scDebugger:=( i_str_stepcounterDescription:='GML Variant');
+	l_fb_scDebugger_gmlParallelCall			:fb_scDebugger:=( i_str_stepcounterDescription:='GML prll Variant');
+
+	l_parameterStructure							:tPS_KukaRobot_KRC5_US;
+	l_gml_dataSet									:tGmlStruct;
+
+	l_parameterStructure_parallelCall		:tPS_KukaRobot_KRC5_US;
+	l_gml_dataSet_parallelCall					:tGmlStruct;
+
+END_VAR
+
+VAR CONSTANT
+	(* Schnittstellenversion *)
+	lc_i_Major 				:INT := 1;				(* Major Version *)
+	lc_i_Minor 				:INT := 2;				(* Minor Version *)
+	lc_i_Patch 				:INT := 1;				(* Patch Version *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[		IF io_Gml_DataSet.Aktiv THEN
+			l_b_allowedParallelGmlCall :=(io_parameterStructure.command = 30) OR (io_parameterStructure.command=70) OR (io_parameterStructure.command=71);
+			l_str_GML_UniqueID := CONCAT(CONCAT('UID:',INT_TO_STRING(io_Gml_DataSet.UniqueID)),' ');
+			IF  l_i_GML_UniqueID = 0 THEN
+
+				(* Verhindern von parallelen GML Aufrufen *)
+				IF NOT l_b_allowedParallelGmlCall THEN
+					l_i_GML_UniqueID:=io_Gml_DataSet.UniqueID;
+				END_IF
+
+			END_IF
+
+
+			IF io_Gml_DataSet.AktivFiSc THEN
+				io_parameterStructure.fiscGmlStepDone	:= FALSE;
+				(* GML Aufrufparmeter sichern für Diagnose *)
+				IF l_b_allowedParallelGmlCall THEN
+					IF (l_parameterStructure_parallelCall.command = io_parameterStructure.command) THEN
+						f_scDebugger_createNewEntry(ADR(l_fb_scDebugger_gmlParallelCall));
+					END_IF
+					l_parameterStructure_parallelCall		:= io_parameterStructure;
+					l_gml_dataSet_parallelCall					:= io_Gml_DataSet;
+				ELSE
+					IF (l_parameterStructure.command = io_parameterStructure.command) THEN
+						f_scDebugger_createNewEntry(ADR(l_fb_scDebugger_gml));
+					END_IF
+					l_parameterStructure		:= io_parameterStructure;
+					l_gml_dataSet				:= io_Gml_DataSet;
+				END_IF
+			END_IF
+
+
+
+			IF io_Gml_DataSet.Reset THEN
+				(* GML-Reset *)
+				o_control.by_TypeCode						:= 0;
+				o_control.by_JobCode							:= 0;
+				o_control.by_StepCode						:= 0;
+				o_control.by_Override						:= 1;
+				o_control.by_addInfo							:= 0;
+				o_control.b_CodeChange						:= FALSE;
+				l_b_cancelJobAfterGmlReset					:= TRUE;
+				l_b_operationModeLost						:= FALSE;
+				l_b_gmlManualModeIsAllowed					:= TRUE;
+				l_b_GmlReset									:= TRUE;
+				l_b_nearPath 									:= TRUE;
+				l_b_errorJobSelection 						:= FALSE;
+				l_b_errorNoJobAcknowledge					:= FALSE;
+				l_b_repeatableJob 							:= FALSE;
+				l_b_quitCollisionDetected					:=	TRUE;
+				l_i_sc_s											:= 0;
+				l_i_sc_su										:= 0;
+				l_i_GML_UniqueID								:= 0;
+
+			ELSIF (l_i_GML_UniqueID = io_Gml_DataSet.UniqueID) THEN
+
+			(* Schrittkettendebugging *)
+				l_fb_scDebugger_gml(
+										i_b_debug:=i_b_debug,
+										io_i_step:= l_parameterStructure.command,
+										io_b_stepFw:=l_b_dbgStepFw ,
+										io_b_repeat:=l_b_dbg_dummyRepeat ,
+										io_startRecTime:=l_dbg_startRecTime,
+										io_logArray:=l_dbg_scLog );
+
+
+				CASE io_parameterStructure.command OF
+
+
+					10:(*	selection *)
+						f_scDebugger_updateDescription(CONCAT(l_str_GML_UniqueID,'"selection"'), ADR(l_fb_scDebugger_gml));
+						l_b_GmlReset := FALSE;
+						IF NOT o_status.b_GeneralError AND NOT l_b_errorJobSelection THEN
+							IF l_i_sc_su = 1000 THEN	(* Initialisierung abgeschlossen *)
+								IF NOT io_parameterStructure.fiscGmlStepDone THEN
+									IF o_status.b_ReadyForJob THEN
+										(* Werte vom GML Schritt übernehmen, neue Positionierung starten *)
+										aa_selection();
+										l_i_sc_s											:= 100;
+										io_parameterStructure.fiscGmlStepDone	:= TRUE;
+									ELSIF l_i_sc_s = 240 THEN
+										(* Programmfehler: Aufruf nicht möglich wenn bereits eine Positionierung läuft.
+											Letzter Roboter Schritt wurde mit "leave shape immediatly" aufgerufen. *)
+										l_b_errorJobSelection := TRUE;
+									ELSIF  l_i_sc_s = lc_i_sc_finishedTypeChange AND l_fb_ton_wait_s.q THEN
+										(* Programmfehler: Aufruf nicht möglich wenn bereits eine Positionierung läuft
+											Letzter Roboter Schritt wurde bereits verlassen, der Job ist aber noch nicht abgeschlossen.
+											"l_fb_ton_wait_s.q" -> notwendig wenn die Stepnummer und das Signal "i_status.b_HsJobComplete" nicht zeitgleich gesetzt wurden. 
+											Das kann vorkommen, wenn für die letzte Position im Roboterjob Trigger verwendet wurde. 
+											Müssen Trigger aus Taktzeitgründen verwendetet werden, sollte JobComplete und die Stepnummer über einen Trigger gesetzt werden.
+											-> keine zeitversetzten Signale zur SPS *)
+										l_b_errorJobSelection := TRUE;
+									END_IF
+								ELSIF l_i_sc_s = 240 THEN
+									IF io_parameterStructure.variant = 1 (* leave shape immediatly *) THEN
+										(* Positionierung aktiv, GML Schritt verlassen *)
+										aa_leaveGMLStepSelectSuccessful();
+									END_IF
+								ELSIF l_i_sc_s = lc_i_sc_finishedTypeChange THEN
+									(* Positionierung abgeschlossen, GML Schritt verlassen *)
+									aa_leaveGMLStepSelectSuccessful();
+								END_IF
+							END_IF
+						END_IF
+
+
+					11:  (* change step *)
+						f_scDebugger_updateDescription(CONCAT(
+																 CONCAT(l_str_GML_UniqueID,'"change step"'),
+																 CONCAT(' new Step: ', INT_TO_STRING(io_parameterStructure.A_step))),
+																 ADR(l_fb_scDebugger_gml));
+						IF NOT o_status.b_GeneralError THEN
+							IF l_i_sc_su = 1000 THEN	(* Initialisierung abgeschlossen *)
+								IF NOT io_parameterStructure.fiscGmlStepDone THEN
+									IF o_status.b_ReadyForJob THEN
+										(* Job bereits fertig, Schritt verlassen *)
+										io_parameterStructure.fiscGmlStepDone:= TRUE;
+									ELSE
+										(* Positionierung aktiv - neue Schrittnummer von GML Schritt übernehmen *)
+										IF io_parameterStructure.A_step < o_control.by_StepCode THEN
+											l_i_errorRepType	:= 18;								(* falscher Step *)
+											l_str_errorText	:= '';
+											l_errorMode			:= tErrorMode.Error;
+											l_errorQuitMode	:= withoutQuit;
+											a_errordisplay();
+										ELSE
+											aa_selection();
+											IF l_i_sc_s = lc_i_sc_finishedTypeChange  AND NOT o_status.b_HsJobComplete THEN
+												(* Letze Positionierung ist bereits abgeschlossen, der Job aber noch nicht fertig.
+													Positionierung erneut starten. *)
+												l_i_sc_s := 200;
+											END_IF
+											io_parameterStructure.fiscGmlStepDone:= TRUE;
+										END_IF
+									END_IF
+
+								ELSE
+									IF l_i_sc_s = lc_i_sc_finishedTypeChange THEN
+										(* Positionierung abgeschlossen, GML Schritt verlassen *)
+										aa_leaveGMLStepSelectSuccessful();
+									ELSIF l_i_sc_s = 240  THEN (* Positionierung aktiv *)
+										IF io_parameterStructure.variant = 1 (* leave shape immediatly *) THEN
+											(* Positionierung aktiv, GML Schritt verlassen *)
+											aa_leaveGMLStepSelectSuccessful();
+										END_IF
+									END_IF
+								END_IF
+							END_IF
+						END_IF
+
+
+					60: (* abort current job [Reset robot program] *)
+					f_scDebugger_updateDescription(	 CONCAT(l_str_GML_UniqueID,'"abort current job"'),
+																 ADR(l_fb_scDebugger_gml));
+						l_i_gmlType 				:= 1;
+						l_i_gmlJob 					:= 0;
+						l_i_gmlStep					:= 0;
+						lp_i_lastType 				:= 0;
+						lp_i_lastJob 				:= 0;
+						lp_i_lastStep 				:= 0;
+						l_b_nearPath 				:= TRUE;
+						o_control.b_CodeChange	:= FALSE;
+						IF NOT o_status.b_GeneralError THEN
+							IF NOT io_parameterStructure.fiscGmlStepDone THEN
+								l_i_sc_s											:= 200;
+								io_parameterStructure.fiscGmlStepDone	:= TRUE;
+								l_b_quitCollisionDetected					:=	TRUE;(* Kollision in a_startup quittieren *)
+							END_IF
+							IF l_i_sc_su = 1000 THEN	(* Initialisierung abgeschlossen *)
+								IF l_i_sc_s = lc_i_sc_finishedTypeChange AND o_status.b_ReadyForJob THEN
+									(* Positionierung abgeschlossen, GML Schritt verlassen *)
+									aa_leaveGMLStepSelectSuccessful();
+								END_IF
+							END_IF
+						END_IF
+
+				END_CASE
+
+
+
+				IF io_Gml_DataSet.Ready OR io_Gml_DataSet.Jump THEN
+					(* Schritt fertig *)
+					l_parameterStructure.command:=0;
+				END_IF
+
+			ELSIF l_b_allowedParallelGmlCall THEN
+
+			(* Schrittkettendebugging *)
+				l_fb_scDebugger_gmlParallelCall(
+										i_b_debug:=i_b_debug,
+										io_i_step:= l_parameterStructure_parallelCall.command,
+										io_b_stepFw:=l_b_dbgStepFw ,
+										io_b_repeat:=l_b_dbg_dummyRepeat ,
+										io_startRecTime:=l_dbg_startRecTime,
+										io_logArray:=l_dbg_scLog );
+
+			(* Parallele Aufrufe die aktiv sein dürfen *)
+				CASE io_parameterStructure.command OF
+
+					30: (* V_robot at position or branch condition *)
+					f_scDebugger_updateDescription(CONCAT(l_str_GML_UniqueID, '"V_robot at position or branch condition"'),
+															 ADR(l_fb_scDebugger_gmlParallelCall));
+					(* io_parameterStructure.V_variant
+						3= branch on condition
+						4= branch on collision or extra condition
+						5= branch on condition 
+					*)
+					IF io_parameterStructure.variable = io_parameterStructure.branch_condition AND (io_parameterStructure.variant = 4 OR io_parameterStructure.variant = 5) THEN
+						(* Zu prüfenden Variable hat die Bedingung für die Verzweigung erfüllt *)
+						aa_leaveGMLStepSelectFailed();
+					ELSIF o_status.b_collDetect AND (io_parameterStructure.variant = 3 OR io_parameterStructure.variant = 4) THEN
+						(* Kollision erkannt *)
+						aa_leaveGMLStepSelectFailed();
+					ELSIF (o_by_requested_Type = o_status.by_HsTypeCode AND o_by_requested_Job = o_status.by_HsJobCode) AND (o_by_requested_Step = o_status.by_HsStepCode OR o_status.b_HsJobComplete) THEN
+						(* Position angefahren *)
+						aa_leaveGMLStepSelectSuccessful();
+					END_IF
+
+				70: (* A_workspace inquiry with optional error *)
+					f_scDebugger_updateDescription(	CONCAT(
+																CONCAT(l_str_GML_UniqueID,'"A_workspace inquiry"'),
+																CONCAT(' wsNr: ', INT_TO_STRING(io_parameterStructure.Workspace_Number))),
+																ADR(l_fb_scDebugger_gmlParallelCall));
+					a_GML_A_workspace_inquiry();
+
+
+				71: (* V_workspace inquiry *)
+					f_scDebugger_updateDescription(	CONCAT(l_str_GML_UniqueID,
+																CONCAT('"A_workspace inquiry"',
+																CONCAT(' wsNr1: ',
+																CONCAT(INT_TO_STRING(io_parameterStructure.Workspace_Number),
+																CONCAT(' wsNr2: ',
+																		INT_TO_STRING(io_parameterStructure.Workspace_2_Number)
+																))))),
+																ADR(l_fb_scDebugger_gmlParallelCall));
+						a_GML_V_workspace_inquriy();
+
+				ELSE
+					(* ungültige Vorwahl *)
+					_fb_displayErrRepA.i_i_numberOfLines	:= 2;
+					_fb_displayErrRepA.i_i_e_errRepType1	:= 31099;
+					_fb_displayErrRepA.i_str_e_text1 		:= 'fb_KukaRobot_KRC5_US -> unknown "command"';
+					_fb_displayErrRepA.i_i_e_errRepType2	:= 30295;
+					_fb_displayErrRepA.i_str_e_text2 		:= 'GML Object ID=';
+					_fb_displayErrRepA.i_str_e_text2 		:= CONCAT(_fb_displayErrRepA.i_str_e_text2, INT_TO_STRING(io_Gml_DataSet.ObjectID));
+					_fb_displayErrRepA.i_i_e_mode 			:= report;
+					_fb_displayErrRepA.i_i_quitMode 			:= quitFromZPoint;
+					_fb_displayErrRepA.i_b_start 				:= TRUE;
+					_fb_displayErrRepA();
+				END_CASE
+
+
+			ELSE
+				(* ungültiger paralleler GML Aufruf *)
+				_fb_displayErrRepA.i_i_numberOfLines	:= 3;
+				_fb_displayErrRepA.i_i_e_errRepType1	:= 31099;
+				_fb_displayErrRepA.i_str_e_text1 		:= 'fb_KukaRobot_KRC5_US -> not allowed parallel GML call';
+				_fb_displayErrRepA.i_i_e_errRepType2	:= 30295;
+				_fb_displayErrRepA.i_str_e_text2 		:= 'Unique ID active obj.';
+				_fb_displayErrRepA.i_str_e_text2 		:= CONCAT(_fb_displayErrRepA.i_str_e_text2, INT_TO_STRING(l_i_GML_UniqueID));
+				_fb_displayErrRepA.i_i_e_errRepType3	:= 30295;
+				_fb_displayErrRepA.i_str_e_text3 		:= 'Unique ID unpermitted obj.';
+				_fb_displayErrRepA.i_str_e_text3 		:= CONCAT(_fb_displayErrRepA.i_str_e_text3, INT_TO_STRING(io_Gml_DataSet.UniqueID));
+				_fb_displayErrRepA.i_i_e_mode 			:= report;
+				_fb_displayErrRepA.i_i_quitMode 			:= quitFromZPoint;
+				_fb_displayErrRepA.i_b_start 				:= TRUE;
+				_fb_displayErrRepA();
+			END_IF
+
+
+		ELSE
+			(* Zyklischer Aufruf *)
+			
+			(* Statusinformationen von Schnittstelle vom Roboter auf Struktur kopieren *)
+				o_status :=	f_kukaRobot_ByteArray_to_statusStruct(i_ptby_plcInterfaceFromRobot^);
+				
+			(* Schnittstellenversion überprüfen *)
+				a_checkVersioning();
+				
+			
+			(* Einschaltroutine *)
+				a_startup();
+
+			(* Funktionsaufrufe *)
+				a_function();
+
+			(* Typ- Job- Step- Auswahl *)
+				a_selection();
+
+			(* Statusabfragen *)
+				a_errorinquiry();
+
+			(* ZPoint Schnittstelle aktualisieren *)
+				a_ZPointInterface();
+			
+			(* Controlinformationen von Struktur auf Schnittstelle zum Roboter kopieren *)
+				i_ptby_plcInterfaceToRobot^ :=f_kukaRobot_controlStruct_to_ByteArray(o_control);
+		END_IF]]></ST>
+    </Implementation>
+    <Action Name="a_checkVersioning" Id="{b510df3a-1575-4160-9a2d-bf424e45b6c6}">
+      <Implementation>
+        <ST><![CDATA[
+IF l_b_versionCheckDoneAndValid THEN
+	RETURN;
+END_IF
+
+o_control.by_Major := INT_TO_BYTE(lc_i_Major);
+o_control.by_Minor := INT_TO_BYTE(lc_i_Minor);
+o_control.by_Patch := INT_TO_BYTE(lc_i_Patch);
+
+IF o_status.by_Major <> 0 AND o_status.by_Minor <> 0 OR o_status.by_Patch <> 0 THEN
+	(*Sub vom Roboter hat Schnittstelle noch nicht beschrieben*)
+	RETURN;
+END_IF
+
+
+IF o_status.by_Major <> lc_i_Major OR o_status.by_Minor <> lc_i_Minor OR o_status.by_Patch <> lc_i_Patch THEN
+	l_i_errorRepType			:= 30;
+	l_errorMode					:= PstError;
+	l_errorQuitMode			:= withoutQuit;
+	
+	l_str_errorText := CONCAT(BYTE_TO_STRING(o_status.by_Major),'.');
+	l_str_errorText := CONCAT(l_str_errorText,CONCAT(BYTE_TO_STRING(o_status.by_Minor),'.'));
+	l_str_errorText := CONCAT(l_str_errorText,CONCAT(BYTE_TO_STRING(o_status.by_Patch),':'));
+	l_str_errorText := CONCAT(l_str_errorText,CONCAT(INT_TO_STRING(lc_i_Major),'.'));
+	l_str_errorText := CONCAT(l_str_errorText,CONCAT(INT_TO_STRING(lc_i_Minor),'.'));
+	l_str_errorText := CONCAT(l_str_errorText,INT_TO_STRING(lc_i_Patch));
+	
+	a_errorDisplay();
+	RETURN;
+END_IF
+
+l_b_versionCheckDoneAndValid := TRUE;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_errordisplay" Id="{071720e8-b38d-41d2-8ea4-ae883664c60c}">
+      <Implementation>
+        <ST><![CDATA[(*	a_errordisplay *)
+
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= l_i_errorRepType + i_i_errorOffset;
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(i_str_name, ':' );
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, l_str_errorText);
+	_fb_displayErrRepA.i_i_e_mode				:= l_errorMode;
+	_fb_displayErrRepA.i_i_quitMode			:= l_errorQuitMode;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_errorinquiry" Id="{229338e1-0a41-468b-82be-0ae8d6801cd5}">
+      <Implementation>
+        <ST><![CDATA[(*	a_errorinquiry *)
+
+	l_fb_maxpostime(PT:= l_t_maxpostime);
+	
+	(*	EtherCAT Fehler *)
+		IF i_ui_EL6692_state <> 8 OR i_b_EL6692_TxPDO_error THEN
+			l_i_errorRepType			:= 29;
+			l_errorMode					:= pstError;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= '';
+			a_errordisplay();
+
+
+
+	(* Not-Halt Statussignal vom Roboter *)
+		ELSIF NOT o_status.b_NoEmergencyStop  THEN
+			l_i_errorRepType			:= 20;
+			l_errorMode					:= tErrorMode.Error;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= 'b_NoEmergencyStop (ALARM_STOP_INTERN)';
+			a_errordisplay();
+
+
+	(* Sicherheitsschleife Roboter offen  *)
+		ELSIF NOT o_status.b_SafetyOk AND _modulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak AND l_b_suFinished AND o_status.b_AutoExtern THEN
+			l_i_errorRepType			:= 21;
+			l_errorMode					:= pstError;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= 'b_SafetyOk (USER_SAF)';
+			a_errordisplay();
+
+
+	(*	Roboter nicht in Betriebsart "extern" *)
+		ELSIF NOT o_status.b_AutoExtern THEN
+			l_i_errorRepType			:= 22;
+			l_errorMode					:= tErrorMode.Error;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= 'b_AutoExtern (EXT)';
+			a_errordisplay();
+
+
+	(* Antriebe können nicht eingeschaltet werden *)
+		ELSIF NOT o_status.b_DrivesOn AND l_b_suFinished THEN
+			l_i_errorRepType			:= 0;
+			l_str_errorText			:= 'b_DrivesOn (PERI_RDY):1';
+			l_errorMode					:= tErrorMode.Error;
+			l_errorQuitMode			:= withoutQuit;
+			a_errordisplay();
+
+
+	(* Programm konnte nicht gestartet werden *)
+		ELSIF NOT o_status.b_ProgramActive AND l_b_suFinished THEN
+			l_i_errorRepType			:= 0;
+			l_str_errorText			:= 'b_ProgramActive (PRO_ACT):1';
+			l_errorMode					:= tErrorMode.Error;
+			l_errorQuitMode			:= withoutQuit;
+			a_errordisplay();
+
+
+	(* Roboter hat keine Fahrfreigabe *)
+		ELSIF NOT i_b_enableToMove THEN
+			l_i_errorRepType			:= 23;
+			l_errorMode					:= tErrorMode.Error;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= '';
+			a_errordisplay();
+
+
+	(* Roboter wurde aus Position(Bahn) von Hand verfahren, Grundstellungsfahrt Roboter und Modul nötig *)
+		ELSIF NOT l_b_nearPath THEN
+			l_i_errorRepType			:= 24;
+			l_errorMode					:= pstError;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= 'b_NearPath (NEAR_POSRET)';
+			a_errordisplay();
+
+
+
+	(* NACHFOLGENDE STÖRUNGEN/MELDUNGEN UNTERDRÜCKEN *)
+		ELSIF l_b_operationModeLost OR l_b_gmlReset THEN
+			;
+
+	(* Meldung/Störung liegt am Roboter-KCP an *)
+		ELSIF o_status.b_GeneralError AND l_b_suFinished THEN
+			l_i_errorRepType			:= 25;
+			l_errorMode					:= tErrorMode.Error;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= 'b_GeneralError (STOPMESS)';
+			a_errordisplay();
+
+
+	(* Undefinierter Status Roboter oder PLC *)
+		ELSIF l_i_sc_su <> 1000 AND l_b_suFinished AND l_parameterStructure.command = 10 THEN (*	Roboter laut SPS nicht aktiv, aber eine Auswahl (selection) *)
+			l_i_errorRepType			:= 28;
+			l_errorMode					:= tErrorMode.Error;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= '';
+			a_errordisplay();
+
+		(* Programmfehler: Aufruf nicht möglich wenn bereits eine Positionierung läuft *)
+		ELSIF l_b_errorJobSelection THEN
+			_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+			_fb_displayErrRepA.i_i_e_errRepType1	:= 31099;
+			_fb_displayErrRepA.i_str_e_text1			:= CONCAT('KUKARobotKRC5 Job active, 2. selection not allowed!GMLUID=', INT_TO_STRING(l_i_GML_UniqueID));
+			_fb_displayErrRepA.i_i_e_mode				:= pstError;
+			_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
+			_fb_displayErrRepA.i_b_start				:= TRUE;
+			_fb_displayErrRepA();
+
+	(* maximale Zeit für Positionierung abgelaufen *)
+		ELSIF l_t_maxpostime <> T#0MS THEN
+			IF l_fb_maxpostime.Q THEN
+				l_i_errorRepType			:= 26;
+				l_errorMode					:= tErrorMode.Error;
+				l_errorQuitMode			:= withoutQuit;
+				l_str_errorText			:= '';
+				a_errordisplay();
+			END_IF
+		END_IF
+
+	(*Override am KCP ist nicht auf 100% *)
+		IF NOT o_status.b_Override_100 THEN
+			l_i_errorRepType			:= 27;
+			l_errorMode					:= report;
+			l_errorQuitMode			:= withoutQuit;
+			l_str_errorText			:= '';
+			a_errordisplay();
+		END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_function" Id="{eeca81b8-823d-4ef1-9e07-73ae0a44f0d7}">
+      <Implementation>
+        <ST><![CDATA[(* a_function *)
+
+	(* Flankenbildung *)
+	l_fb_re_start_direct	(CLK:= _modulInternal[_i_currModuleNumbTaskA].Start_direct);
+	l_fb_re_automatic		(CLK:= _modulInternal[_i_currModuleNumbTaskA].Automatic);
+	l_fb_fe_automatic		(CLK:= _modulInternal[_i_currModuleNumbTaskA].Automatic);
+	l_fb_fe_manualDialled(CLK:= _modulInternal[_i_currModuleNumbTaskA].b_manualDialled);
+	l_fb_re_moveEnable	(CLK:= o_control.b_MoveEnable);
+
+	(* Betriebsart an/abgewählt *)
+	IF l_fb_fe_automatic.Q THEN
+		l_b_operationModeLost:= TRUE;
+	ELSIF l_fb_fe_manualDialled.Q THEN
+		l_b_operationModeLost:= TRUE;
+	ELSIF l_fb_re_automatic.Q THEN
+		l_b_operationModeLost:= FALSE;
+	ELSIF l_fb_re_start_direct.Q THEN
+		IF _modulInternal[_i_currModuleNumbTaskA].b_manualDialled THEN
+			l_b_operationModeLost:= FALSE;
+		END_IF
+	END_IF
+
+
+	(* Fahrfreigabe *)
+	IF o_status.b_T1 THEN
+		o_control.b_MoveEnable:= TRUE;
+	ELSIF o_status.b_T2 OR o_status.b_Automatic THEN
+		o_control.b_MoveEnable:= FALSE;
+	ELSIF l_b_errorNoJobAcknowledge THEN
+		o_control.b_MoveEnable:= FALSE;
+	ELSIF i_b_enableToMove AND NOT l_b_operationModeLost AND (NOT l_b_gmlReset OR o_status.b_BCORunByPlc) THEN
+		o_control.b_MoveEnable:= TRUE;
+	ELSE
+		o_control.b_MoveEnable:= FALSE;
+	END_IF
+				(* Kein Jobabbruch
+				o_control.b_MoveEnable:= FALSE;
+			END_IF
+		ELSE
+			
+		END_IF
+			  AND NOT l_b_operationModeLost THEN
+		o_control.b_MoveEnable:= TRUE;
+	ELSE
+		o_control.b_MoveEnable:= FALSE;
+	END_IF*)
+
+
+	(* Roboter hat Bahn verlassen, Grundstellung anfahren *)
+	IF NOT o_status.b_NearPath AND _modulInternal[_i_currModuleNumbTaskA].InitialHandlingReady THEN
+		l_b_nearPath:= FALSE;
+	END_IF
+
+
+	(* Übergabe Werzeuginformation und Controlinformationen an Roboter *)
+	o_control.by_ToolCode 	:= i_by_toolCode;
+	o_control.b_Control_0 	:= i_b_control_0;
+	o_control.b_Control_1 	:= i_b_control_1;
+	o_control.b_Control_2 	:= i_b_control_2;
+	o_control.b_Control_3 	:= i_b_control_3;
+	o_control.b_Control_4 	:= i_b_control_4;
+	o_control.b_Control_5 	:= i_b_control_5;
+	o_control.b_Control_6 	:= i_b_control_6;
+	o_control.b_Control_7 	:= i_b_control_7;
+	o_control.by_Control  	:= i_by_control;
+	o_control.di_Control   	:= i_di_control;
+	o_control.di_TypDataInfo:= i_di_TypDataInfo;
+	o_control.by_Program_OV	:= i_by_programOverride;
+	
+	(* Positionsdaten umrechnen *)
+	o_lr_positionX		:= DINT_TO_LREAL(o_status.di_PositionX) / 100.0;
+   o_lr_positionY		:= DINT_TO_LREAL(o_status.di_PositionY) / 100.0;
+   o_lr_positionZ		:= DINT_TO_LREAL(o_status.di_PositionZ) / 100.0;
+   o_lr_positionA		:= DINT_TO_LREAL(o_status.di_PositionA) / 100.0;
+   o_lr_positionB		:= DINT_TO_LREAL(o_status.di_PositionB) / 100.0;
+   o_lr_positionC		:= DINT_TO_LREAL(o_status.di_PositionC) / 100.0;
+   o_lr_axis1			:= DINT_TO_LREAL(o_status.di_Axis1) / 100.0;
+   o_lr_axis2			:= DINT_TO_LREAL(o_status.di_Axis2) / 100.0;
+   o_lr_axis3			:= DINT_TO_LREAL(o_status.di_Axis3) / 100.0;
+   o_lr_axis4			:= DINT_TO_LREAL(o_status.di_Axis4) / 100.0;
+   o_lr_axis5			:= DINT_TO_LREAL(o_status.di_Axis5) / 100.0;
+   o_lr_axis6			:= DINT_TO_LREAL(o_status.di_Axis6) / 100.0;
+   o_lr_PositionE1	:= DINT_TO_LREAL(o_status.di_PositionE1) / 100.0;
+	o_lr_PositionE2	:= DINT_TO_LREAL(o_status.di_PositionE2) / 100.0;
+   o_lr_PositionE3	:= DINT_TO_LREAL(o_status.di_PositionE3) / 100.0;
+   o_lr_PositionE4	:= DINT_TO_LREAL(o_status.di_PositionE4) / 100.0;
+	o_lr_PositionE5	:= DINT_TO_LREAL(o_status.di_PositionE5) / 100.0;
+   o_lr_PositionE6	:= DINT_TO_LREAL(o_status.di_PositionE6) / 100.0;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_GML_A_workspace_inquiry" Id="{b1d9d134-ab82-4b55-b936-2a30c5b067e1}">
+      <Implementation>
+        <ST><![CDATA[(* Prüft einen Arbeitsbereich nach den Vorgaben aus dem GML Aufruf und gibt falls gewünscht eine Fehlermeldung bei falschem Zustand aus. *)
+
+l_b_workspaceState := f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_Number);
+
+IF io_parameterStructure.displayError THEN
+	(* Mit Meldungsausgabe *)
+
+	IF NOT io_parameterStructure.fiscGmlStepDone THEN
+		l_fb_ton_timeoutTestWorkspace				(IN:=FALSE,PT:=io_parameterStructure.timeout);
+		io_parameterStructure.fiscGmlStepDone	:= TRUE;
+	END_IF
+
+	IF l_fb_ton_timeoutTestWorkspace.q THEN
+		(* Arbeitsbereich hat den falschen Zustand, Meldung ausgeben *)
+		l_i_errorRepType			:= 1;
+		l_errorMode					:= io_parameterStructure.errorMode;
+		l_errorQuitMode			:= io_parameterStructure.quitMode;
+		l_str_errorText			:= CONCAT(INT_TO_STRING(io_parameterStructure.Workspace_Number),':');
+		l_str_errorText			:= CONCAT(CONCAT(l_str_errorText,BOOL_TO_STRING(io_parameterStructure.workspace_condition)),':');
+		l_str_errorText			:= CONCAT(l_str_errorText,INT_TO_STRING(io_parameterStructure.quitMode));
+		a_errordisplay();	
+		
+		(* Quittieren der Meldung *)
+		IF io_parameterStructure.quitMode = withoutQuit THEN	
+			(* Meldung löschen und Schritt verlassen wenn Bedingung erfüllt wurde *)
+			IF l_b_workspaceState = io_parameterStructure.workspace_condition  THEN
+				aa_leaveGMLStepSelectFailed();
+			END_IF
+		ELSE
+			(* Meldung ist nur quittierbar wenn Bedingung erfüllt ist *)
+			IF _fb_displayErrRepA.o_b_tryToQuit AND l_b_workspaceState = io_parameterStructure.workspace_condition  THEN
+				aa_leaveGMLStepSelectFailed();
+			END_IF
+		END_IF
+
+	ELSIF l_b_workspaceState = io_parameterStructure.workspace_condition THEN
+		(* Abfrage, ob richtger Zustand des Arbeitsbereiches erreicht *)
+		aa_leaveGMLStepSelectSuccessful();
+	END_IF
+
+	(* Timeout für Fehlerausgabe anstarten *)
+	l_fb_ton_timeoutTestWorkspace	(IN:=TRUE);
+
+ELSE
+	(* keine Meldung anzeigen, warten bis Bedingung erfüllt ist *)
+	IF l_b_workspaceState = io_parameterStructure.workspace_condition THEN
+		aa_leaveGMLStepSelectSuccessful();
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_GML_V_workspace_inquriy" Id="{b809d18b-ef43-432a-afe6-8d9703192170}">
+      <Implementation>
+        <ST><![CDATA[CASE io_parameterStructure.V_WorkspaceJumpMode OF
+	1:(* Jump if workspace is activated *)
+		IF f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_Number) THEN
+			aa_leaveGMLStepJump();
+		ELSE
+			aa_leaveGMLStepReady();
+		END_IF
+
+	2: (* Jump if workspace is not activated *)
+		IF NOT f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_Number) THEN
+			aa_leaveGMLStepJump();
+		ELSE
+			aa_leaveGMLStepReady();
+		END_IF
+
+	3: (* Jump if at least one workspace is activated *)
+		IF f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_Number)
+		OR f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_2_Number)THEN
+			aa_leaveGMLStepJump();
+		ELSE
+			aa_leaveGMLStepReady();
+		END_IF
+
+	4: (* Jump if at least one workspace is not activate *)
+		IF NOT f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_Number)
+		OR NOT f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_2_Number)THEN
+			aa_leaveGMLStepJump();
+		ELSE
+			aa_leaveGMLStepReady();
+		END_IF
+
+	5: (* Jump if all workspaces are activated *)
+		IF f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_Number)
+		AND f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_2_Number)THEN
+			aa_leaveGMLStepJump();
+		ELSE
+			aa_leaveGMLStepReady();
+		END_IF
+
+	6: (* Jump if all workspaces are not activated *)
+		IF NOT f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_Number)
+		AND NOT f_kukaRobot_getWorkspaceState(o_status,io_parameterStructure.Workspace_2_Number)THEN
+			aa_leaveGMLStepJump();
+		ELSE
+			aa_leaveGMLStepReady();
+		END_IF
+	ELSE
+		(* ungültige Vorwahl *)
+		_fb_displayErrRepA.i_i_numberOfLines	:= 2;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= 31099;
+		_fb_displayErrRepA.i_str_e_text1 		:= 'fb_KukaRobot_KRC5_US -> unknown "V_WorkspaceJumpMode"';
+		_fb_displayErrRepA.i_i_e_errRepType2	:= 30295;
+		_fb_displayErrRepA.i_str_e_text2 		:= 'GML Object ID=';
+		_fb_displayErrRepA.i_str_e_text2 		:= CONCAT(_fb_displayErrRepA.i_str_e_text2, INT_TO_STRING(io_Gml_DataSet.ObjectID));
+		_fb_displayErrRepA.i_i_e_mode 			:= report;
+		_fb_displayErrRepA.i_i_quitMode 			:= quitFromZPoint;
+		_fb_displayErrRepA.i_b_start 				:= TRUE;
+		_fb_displayErrRepA();
+	END_CASE]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_selection" Id="{f7617775-da48-4346-ba69-5ea0fae47f26}">
+      <Implementation>
+        <ST><![CDATA[(* a_selection *)
+
+	REPEAT
+	l_b_repeat_s:= FALSE;
+		CASE l_i_sc_s OF
+	
+		(* Typ Job Step *)
+	
+
+			0:(* Reset *)
+			 f_scDebugger_updateDescription('init', ADR(l_fb_scDebugger_s));
+				l_fb_ton_wait_s(IN:= FALSE);
+				l_fb_maxpostime.IN:= FALSE;
+				lp_i_lastType	:= 0;
+				lp_i_lastJob	:= 0;
+				lp_i_lastStep	:= 0;
+				l_i_sc_s			:= l_i_sc_s + 10;
+
+			10:(* Ausgangsschritt *)
+				;
+	
+
+			100:(* gültiger Typ vorhanden *)
+			 	f_scDebugger_updateDescription(CONCAT('TypeCode valid ? TypeCode:',INT_TO_STRING(l_i_gmlType)), ADR(l_fb_scDebugger_s));
+				(* TJS-Schnittstelle zum Roboter zurücksetzen *)
+				o_control.by_TypeCode	:= 0;
+				o_control.by_JobCode		:= 0;
+				o_control.by_StepCode	:= 0;
+				IF l_i_gmlType <= 0 OR l_i_gmlType >= 255 THEN
+					l_i_errorRepType		:= 10;								(* falscher Typ *)
+					l_str_errorText		:= '0'; (* 0 = Textauswahl: Typanwahl *)
+					l_errorMode				:= tErrorMode.Error;
+					l_errorQuitMode		:= withoutQuit;
+					a_errordisplay();
+				ELSE
+					l_b_repeat_s:= TRUE;
+					l_i_sc_s := l_i_sc_s + 10;
+				END_IF
+
+			110:(* gültiger Job vorhanden *)
+			 	f_scDebugger_updateDescription(CONCAT('JobCode valid ? JobCode:',INT_TO_STRING(l_i_gmlJob)), ADR(l_fb_scDebugger_s));
+				IF l_i_gmlJob <= 0 OR l_i_gmlJob >= 255 THEN
+					l_i_errorRepType		:= 10;								(* falscher Job *)
+					l_str_errorText		:= '1'; (* 1 = Textauswahl: Jobanwahl *)
+					l_errorMode				:= tErrorMode.Error;
+					l_errorQuitMode		:= withoutQuit;
+					a_errordisplay();
+				ELSE
+					l_b_repeat_s:= TRUE;
+					l_i_sc_s:= l_i_sc_s + 10;
+				END_IF
+	
+			120:(* gültiger Step vorhanden *)
+			 	f_scDebugger_updateDescription(CONCAT('StepCode valid ? StepCode:',INT_TO_STRING(l_i_gmlStep)), ADR(l_fb_scDebugger_s));
+				IF l_i_gmlStep <= 0 OR l_i_gmlStep >= 255 THEN
+					l_i_errorRepType		:= 10;								(* falscher Step *)
+					l_str_errorText		:= '2';  (* 2 = Textauswahl: Stepanwahl *)
+					l_errorMode				:= tErrorMode.Error;
+					l_errorQuitMode		:= withoutQuit;
+					a_errordisplay();
+				ELSIF lp_i_lastType = l_i_gmlType AND
+						lp_i_lastJob = l_i_gmlJob AND
+						l_i_gmlStep > lp_i_lastStep AND
+						o_status.b_ReadyForJob THEN
+					(* Step Nummer zu groß, Job wurde bereits abgeschlossen *)
+					l_i_errorRepType		:= 18;								(* falscher Step *)
+					l_str_errorText		:= '';
+					l_errorMode				:= tErrorMode.Error;
+					l_errorQuitMode		:= withoutQuit;
+					a_errordisplay();
+				ELSE
+					l_fb_ton_wait_s(IN:= FALSE);
+					l_b_repeat_s	:= TRUE;
+					l_i_sc_s			:= l_i_sc_s + 10;
+				END_IF
+
+			130: (* Prüfen ob Roboter bereit für neuen Job ist *)
+			 	f_scDebugger_updateDescription('i_status.b_ReadyForJob = TRUE ?', ADR(l_fb_scDebugger_s));
+				l_fb_ton_wait_s(IN:= TRUE, PT:= T#500ms);
+				IF l_fb_ton_wait_s.Q THEN
+					l_i_errorRepType		:= 12;		(* Fehler ReadyForJob nicht log. 1 *)
+					l_errorMode				:= tErrorMode.Error;
+					l_errorQuitMode		:= withoutQuit;
+					a_errordisplay();
+				ELSIF o_status.b_ReadyForJob THEN
+					l_b_repeat_s	:= TRUE;
+					l_i_sc_s			:= l_i_sc_s + 10;
+				END_IF			
+
+
+			140:(* Abfrage was hat sich verändert *)
+				IF lp_i_lastType <> l_i_gmlType THEN
+			 		f_scDebugger_updateDescription(CONCAT('TypeCode changed to:',INT_TO_STRING(l_i_gmlType)), ADR(l_fb_scDebugger_s));
+					o_control.b_CodeChange:= TRUE;
+					l_i_sc_s:= 200;
+				ELSIF lp_i_lastJob <> l_i_gmlJob THEN
+			 		f_scDebugger_updateDescription(CONCAT('JobCode changed to:',INT_TO_STRING(l_i_gmlJob)), ADR(l_fb_scDebugger_s));
+					o_control.b_CodeChange:= TRUE;
+					l_i_sc_s:= 200;
+				ELSIF lp_i_lastStep <> l_i_gmlStep THEN
+			 		f_scDebugger_updateDescription(CONCAT('StepCode changed to:',INT_TO_STRING(l_i_gmlStep)), ADR(l_fb_scDebugger_s));
+					o_control.b_CodeChange:= TRUE;
+					l_i_sc_s:= 200;
+				ELSE
+			 		f_scDebugger_updateDescription('no TJS changes, done', ADR(l_fb_scDebugger_s));
+					l_i_sc_s:= lc_i_sc_finishedTypeChange;
+				END_IF
+				l_b_repeat_s:= TRUE;
+	
+
+			200:(* Typ Job Step Änderung  *)
+				IF  o_status.b_ReadyForJob THEN
+						(* neuen Job anstarten, Daten von GML übernehmen *)
+						o_control.by_TypeCode	:= INT_TO_BYTE(l_i_gmlType);
+						o_control.by_JobCode		:= INT_TO_BYTE(l_i_gmlJob);
+						IF l_b_gmlManualModeIsAllowed AND _modulInternal[_i_currModuleNumbTaskA].b_manualDialled THEN
+							o_control.by_StepCode	:= 1; (* im Tippen mit Step 1 beginnen *)
+						ELSE
+							o_control.by_StepCode	:= INT_TO_BYTE(l_i_gmlStep); (* im Automatik den Schritt direkt übernehmen *)
+						END_IF
+				ELSE
+					(* Job abschließen: Aktuellen Typ,Job,Step vom Roboter übernehmen *)
+					o_control.by_TypeCode := o_status.by_HsTypeCode;
+					o_control.by_JobCode  := o_status.by_HsJobCode;
+					IF l_b_gmlManualModeIsAllowed AND _modulInternal[_i_currModuleNumbTaskA].b_manualDialled THEN
+						o_control.by_StepCode := o_status.by_HsStepCode;(* beim aktuellen Step vom Roboter weitermachen *)
+					ELSE
+						o_control.by_StepCode:= INT_TO_BYTE(l_i_gmlStep); (* im Automatik den Schritt direkt übernehmen *)
+					END_IF
+
+				END_IF
+
+				IF l_i_gmlType = 1 AND l_i_gmlJob = 0 THEN
+					(* Beim Jobabbruch den Step unverändert lassen.
+					Verhindert einen Stop Kategorie 1 bei STOP WHEN PATH.
+					Der STOP würde sonst vor dem Interrupt für den Jobabbruch bearbeitet. *)
+					o_control.by_TypeCode	:= INT_TO_BYTE(l_i_gmlType);
+					o_control.by_JobCode		:= INT_TO_BYTE(l_i_gmlJob);
+					o_control.by_StepCode	:= o_by_requested_Step;
+				END_IF
+
+				o_by_requested_Type	:= o_control.by_TypeCode;
+				o_by_requested_Job	:= o_control.by_JobCode;
+				o_by_requested_Step	:= INT_TO_BYTE(l_i_gmlStep);
+				l_i_currentHsStepNr	:= 0;
+				f_scDebugger_updateDescription(CONCAT(CONCAT(CONCAT(CONCAT(CONCAT(
+															'Send to robot T:',BYTE_TO_STRING(o_by_requested_Type)),
+																			 ' J:'),BYTE_TO_STRING(o_by_requested_Job)),
+                                                          ' S:'),BYTE_TO_STRING(o_by_requested_Step))
+															, ADR(l_fb_scDebugger_s));
+				l_fb_ton_wait_s		(IN:= FALSE);
+				l_fb_maxpostime.IN	:= TRUE;
+				l_b_repeat_s			:= TRUE;
+				l_i_sc_s					:= 210;
+
+
+			210:(* Typ vom Roboter übernommen *)
+			 	f_scDebugger_updateDescription('wait for typeCode ack', ADR(l_fb_scDebugger_s));
+				l_fb_ton_wait_s(IN:= o_control.b_MoveEnable AND o_status.b_OnPath, PT:= T#500MS);
+				IF o_control.by_TypeCode = o_status.by_HsTypeCode THEN
+					f_scDebugger_createNewEntry( ADR(l_fb_scDebugger_s));
+			 		f_scDebugger_updateDescription(CONCAT('received TypeCode:',BYTE_TO_STRING(o_status.by_HsTypeCode)), ADR(l_fb_scDebugger_s));
+					l_fb_ton_wait_s	(IN:= FALSE);
+					l_b_repeat_s		:= TRUE;
+					l_i_sc_s				:= 220;
+				ELSIF o_status.by_HsTypeCode = 255 THEN
+					aa_build_TJS_messageText();
+					l_fb_maxpostime.IN			:= FALSE;
+					l_b_errorNoJobAcknowledge 	:= TRUE; (* Fahrfreigabe wegnehmen *)
+					l_i_errorRepType				:= 12;	(* Fehler Typauswahl *)
+					l_str_errorText				:= l_str_TJS_messageText;
+					l_errorMode						:= tErrorMode.Error;
+					l_errorQuitMode				:= withoutQuit;
+					a_errordisplay();
+				ELSIF l_fb_ton_wait_s.Q THEN
+					aa_build_TJS_messageText();
+					l_fb_maxpostime.IN			:= FALSE;
+					l_b_errorNoJobAcknowledge 	:= TRUE; (* Fahrfreigabe wegnehmen *)
+					l_i_errorRepType				:= 11;	(* Typauswahl nicht bestätigt *)
+					l_str_errorText				:= l_str_TJS_messageText;
+					l_errorMode						:= tErrorMode.Error;
+					l_errorQuitMode				:= withoutQuit;
+					a_errordisplay();
+				END_IF
+
+
+			220:(* Job vom Roboter übernommen *)
+			 	f_scDebugger_updateDescription('wait for JobCode ack', ADR(l_fb_scDebugger_s));
+				l_fb_ton_wait_s(IN:= o_control.b_MoveEnable, PT:= T#500MS);
+				IF o_control.by_JobCode = o_status.by_HsJobCode THEN		
+					f_scDebugger_createNewEntry( ADR(l_fb_scDebugger_s));
+			 		f_scDebugger_updateDescription(CONCAT('received JobCode:',BYTE_TO_STRING(o_status.by_HsJobCode)), ADR(l_fb_scDebugger_s));
+					IF l_b_repeatableJob THEN			
+						IF o_status.by_HsStepCode = 0 THEN
+							(* Wiederholbare Jobs müssen den Step zuerst mit 0 zurückmelden *)
+							l_fb_ton_wait_s	(IN:= FALSE);
+							l_b_repeat_s		:= TRUE;
+							l_i_sc_s				:= 230;
+						ELSIF l_parameterStructure.command = 11 (*changeStep*) THEN
+							(* Beim Wechsel der Schrittnummer im wiederholbaren Job, den Schritt sofort weiterschalten *)
+							l_fb_ton_wait_s	(IN:= FALSE);
+							l_b_repeat_s		:= TRUE;
+							l_i_sc_s				:= 230;
+						ELSIF l_parameterStructure.command = 20 (* finish current job *) THEN
+							(* Beim Beenden des  wiederholbaren Job, den Schritt sofort weiterschalten *)
+							l_fb_ton_wait_s	(IN:= FALSE);
+							l_b_repeat_s		:= TRUE;
+							l_i_sc_s				:= 230;
+						END_IF
+					ELSE
+						(* Nicht wiederholbare Jobs können die Stepnr sofort richtig zurückmelden ohne eine Bewegung zu fahren *)
+						l_fb_ton_wait_s		(IN:= FALSE);
+						l_b_repeat_s			:= TRUE;
+						l_i_sc_s					:= 230;
+					END_IF
+				ELSIF o_status.by_HsJobCode = 255 THEN
+					aa_build_TJS_messageText();
+					l_fb_maxpostime.IN		:= FALSE;
+					l_i_errorRepType			:= 14;		(* Fehler Jobauswahl *)
+					l_str_errorText			:= l_str_TJS_messageText;
+					l_errorMode					:= tErrorMode.Error;
+					l_errorQuitMode			:= withoutQuit;
+					a_errordisplay();
+				ELSIF l_fb_ton_wait_s.Q THEN
+					aa_build_TJS_messageText();
+					l_fb_maxpostime.IN		:= FALSE;
+					l_i_errorRepType			:= 15;		(* Jobauswahl nicht bestätigt *)
+					l_str_errorText			:= l_str_TJS_messageText;
+					l_errorMode					:= tErrorMode.Error;
+					l_errorQuitMode			:= withoutQuit;
+					a_errordisplay();
+				END_IF
+
+
+			230:(* Eigensicherheit "b_ReadyForJob" *)
+			 	f_scDebugger_updateDescription('wait for i_status.b_ReadyForJob=FALSE', ADR(l_fb_scDebugger_s));
+				l_fb_ton_wait_s(IN:= o_control.b_MoveEnable, PT:= T#50MS);
+				IF l_i_gmlType = 1 AND l_i_gmlJob = 0 AND l_i_gmlStep = 0 AND o_status.by_HsStepCode = 0 THEN
+					(* Jobabbruch wurde vom Roboter ausgeführt.
+						Eigensicherheit nicht prüfen, da ReadyForJob evtl. bereits wieder gesetzt wurde *)
+					l_fb_ton_wait_s	(IN:= FALSE);
+					l_b_repeat_s		:= TRUE;
+					l_i_sc_s				:= 240;
+				ELSIF l_i_gmlStep = lc_by_stepNrFinishJob AND o_status.by_HsStepCode > 0 THEN
+					(* "finish current job"
+						Ist der Job bereits aktiv (i_status.by_HsStepCode > 0), dann muss die Eigenischerheit nicht mehr gepfrüft werden.  *)
+					l_fb_ton_wait_s	(IN:= FALSE);
+					l_b_repeat_s		:= TRUE;
+					l_i_sc_s				:= 240;
+				ELSIF o_status.b_ReadyForJob  THEN
+					IF l_fb_ton_wait_s.q THEN
+						l_fb_maxpostime.IN	:= FALSE;
+						l_i_errorRepType		:= 13;		(* Fehler ReadyForJob dauernd log.1 *)
+						l_str_errorText		:= 'b_ReadyForJob (_o_b_ReadyForJob)';
+						l_errorMode				:= tErrorMode.Error;
+						l_errorQuitMode		:= withoutQuit;
+						a_errordisplay();
+					END_IF
+				ELSIF o_status.b_HsJobComplete THEN
+					l_fb_maxpostime.IN	:= FALSE;
+					l_i_errorRepType		:= 13;		(* Fehler b_HsJobComplete dauernd log.1 *)
+					l_str_errorText		:= 'b_HsJobComplete (_o_b_HsJobComplete)';
+					l_errorMode				:= tErrorMode.Error;
+					l_errorQuitMode		:= withoutQuit;
+					a_errordisplay();
+				ELSE
+					l_fb_ton_wait_s	(IN:= FALSE);
+					l_b_repeat_s		:= TRUE;
+					l_i_sc_s				:= 240;
+				END_IF
+
+
+			240:(* ABF Step erreicht ? *)
+				IF l_i_currentHsStepNr = 0 THEN
+					f_scDebugger_updateDescription('wait for stepCode', ADR(l_fb_scDebugger_s));
+				END_IF
+				IF l_i_currentHsStepNr <> o_status.by_HsStepCode THEN
+					(* Stepcode Änderung loggen *)
+					f_scDebugger_createNewEntry( ADR(l_fb_scDebugger_s));
+			 		f_scDebugger_updateDescription(CONCAT('received StepCode: ',BYTE_TO_STRING(o_status.by_HsStepCode)), ADR(l_fb_scDebugger_s));
+					l_i_currentHsStepNr:= o_status.by_HsStepCode;
+				END_IF
+
+				(* Automatikbetrieb aktiviert, Step Nr vom GML Schritt direkt übernehmen *)
+				IF _modulInternal[_i_currModuleNumbTaskA].Automatic  THEN
+					o_control.by_StepCode:= INT_TO_BYTE(l_i_gmlStep);
+				END_IF
+
+				(* Fahrfreigabe wurde gesetzt, StepNr zurücknehmen *)
+				IF l_fb_re_moveEnable.Q THEN
+					o_control.by_StepCode:= MIN(INT_TO_BYTE(l_i_gmlStep),MAX(1,o_status.by_HsStepCode)+1);
+				END_IF
+
+				(* Stepvorwahl im Tippbetrieb erhöhen *)
+				IF o_status.by_HsStepCode >= o_control.by_StepCode  THEN
+					IF o_control.by_StepCode < INT_TO_BYTE(l_i_gmlStep) THEN
+						IF _modulInternal[_i_currModuleNumbTaskA].b_manualDialled THEN
+							l_fb_maxpostime.IN	:= FALSE;
+							IF  l_fb_re_start_direct.q THEN
+								o_control.by_StepCode:= o_control.by_StepCode + 1; (* Beim Tippimpuls Step um 1 erhöhen *)
+								l_fb_maxpostime.IN	:= TRUE;
+								f_scDebugger_createNewEntry( ADR(l_fb_scDebugger_s));
+			 					f_scDebugger_updateDescription(CONCAT('stepping Mode, set StepCode to: ',BYTE_TO_STRING(o_control.by_StepCode)), ADR(l_fb_scDebugger_s));
+							END_IF
+						END_IF
+					END_IF
+				END_IF
+
+
+
+				o_by_requested_Step:= INT_TO_BYTE(l_i_gmlStep);
+
+				(* Stepvorwahl von GML erreicht oder Job fertig *)
+				IF INT_TO_BYTE(l_i_gmlStep) = o_status.by_HsStepCode OR o_status.b_HsJobComplete THEN
+						lp_i_lastType			:= l_i_gmlType;
+						lp_i_lastJob			:= l_i_gmlJob;
+						lp_i_lastStep			:= l_i_gmlStep;
+						l_i_gmlType				:= 0;
+						l_i_gmlJob				:= 0;
+						l_i_gmlStep				:= 0;
+						l_fb_maxpostime.IN	:= FALSE;
+						l_fb_ton_wait_s		(IN:= FALSE);
+						l_b_repeat_s			:= TRUE;
+						l_i_sc_s					:= lc_i_sc_finishedTypeChange;
+				ELSIF o_status.by_HsJobCode = 255 THEN
+					(* In einem aktiven Job, wurde ein Fehler zurück gemeldet *)
+					aa_build_TJS_messageText();
+					l_fb_maxpostime.IN		:= FALSE;
+					l_i_errorRepType			:= 14;		(* Fehler Jobauswahl *)
+					l_str_errorText			:= l_str_TJS_messageText;
+					l_errorMode					:= tErrorMode.Error;
+					l_errorQuitMode			:= withoutQuit;
+					a_errordisplay();
+				END_IF
+
+
+
+
+			lc_i_sc_finishedTypeChange:
+				(* Typauswahl abgeschlossen *)
+			 	f_scDebugger_updateDescription('wait for Job completed', ADR(l_fb_scDebugger_s));
+				l_fb_ton_wait_s(IN:= TRUE, PT:= T#2s);
+				IF o_status.b_HsJobComplete THEN
+					l_fb_ton_wait_s			(IN:= FALSE);
+					o_control.b_CodeChange	:= FALSE;
+					o_control.by_TypeCode	:= 0;
+					o_control.by_JobCode		:= 0;
+					o_control.by_StepCode	:= 0;
+					o_control.by_addInfo		:= 0;
+					o_control.di_OffsetX		:= 0;
+					o_control.di_OffsetY		:= 0;
+					o_control.di_OffsetZ		:= 0;
+					o_control.di_OffsetA		:= 0;
+					o_control.di_OffsetB		:= 0;
+					o_control.di_OffsetC		:= 0;
+					o_control.di_OffsetE1	:= 0;
+					o_control.di_OffsetE2	:= 0;
+					o_control.di_OffsetE3	:= 0;
+					o_control.di_OffsetE4	:= 0;
+					o_control.di_OffsetE5	:= 0;
+					o_control.di_OffsetE6	:= 0;
+				END_IF
+
+		END_CASE
+
+		(* Schrittkettendebugging *)
+		l_fb_scDebugger_s(
+								i_b_debug:=i_b_debug,
+								io_i_step:=l_i_sc_s ,
+								io_b_stepFw:=l_b_dbgStepFw ,
+								io_b_repeat:=l_b_repeat_s ,
+								io_startRecTime:=l_dbg_startRecTime,
+								io_logArray:=l_dbg_scLog );
+	UNTIL l_b_repeat_s = FALSE
+	END_REPEAT]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_startup" Id="{52888db2-9ab1-401c-a9c8-a24bda76806f}">
+      <Implementation>
+        <ST><![CDATA[(* a_startup *)
+
+	l_fb_ton_suTimeout();
+	IF l_fb_ton_suTimeout.Q THEN
+		l_b_suFinished:=TRUE;
+	END_IF
+
+	(* Zurücksetzen der Schrittkette beim Eintreten von bestimmten Zuständen *)
+	IF (i_ui_EL6692_state <> 8 OR i_b_EL6692_TxPDO_error)   AND l_i_sc_su > 110 THEN
+		(* EtherCat Fehler *)
+		l_i_sc_su:= 100;
+	ELSIF NOT o_status.b_NoEmergencyStop  AND l_i_sc_su > 110 THEN
+		(* Not-Stop am Roboter ausgelöst *)
+		l_i_sc_su:= 100;
+	ELSIF NOT o_status.b_SafetyOk AND l_i_sc_su > 110 THEN
+		(* Not-Halt von SPS wurde ausgelöst *)
+		l_i_sc_su:= 100;
+	ELSIF l_b_errorNoJobAcknowledge AND l_i_sc_su = 500  THEN
+		(* Startup Schrittkette nicht zurücksetzen, wird durch GRST Fahrt zurück gesetzt *)
+		;
+	ELSIF NOT o_status.b_AutoExtern AND l_i_sc_su > 110 THEN
+		(* Externe Betriebsart am Roboter wurde abgewählt *)
+		l_i_sc_su:= 100;
+	ELSIF NOT o_control.b_MoveEnable AND l_i_sc_su > 120 THEN
+		(* Fahrfreigabe wurde von der Steuerung weggenommen *)
+		l_i_sc_su:= 100;
+	ELSIF NOT o_status.b_DrivesOn AND l_i_sc_su > 200 THEN
+		(* Antriebe wurde ausgeschaltet *)
+		l_i_sc_su:= 100;
+	ELSIF NOT  o_status.b_ProgramActive AND l_i_sc_su > 400 THEN
+		(* Programm am Roboter nicht aktiv *)
+		l_i_sc_su:= 100;
+	ELSIF o_status.b_GeneralError AND l_fb_re_start_direct.Q AND l_i_sc_su >= 1000 THEN
+		(* Fehler am Roboter *)
+		l_i_sc_su:= 100;
+	ELSIF l_b_suFinished AND l_i_sc_su < 1000 THEN
+		(* Fehler in der Startup Schritkette aufgetreten, erneut starten bei Quittierversuch *)
+		IF l_fb_re_start_direct.Q THEN
+			(* Fehler quittiert *)
+			l_i_sc_su:= 100;
+		END_IF
+	END_IF
+
+	CASE l_i_sc_su OF
+
+		0:	f_scDebugger_updateDescription('init', ADR(l_fb_scDebugger_su));
+			l_i_sc_su	:= 100;
+
+
+		100: f_scDebugger_updateDescription('init', ADR(l_fb_scDebugger_su));
+			l_fb_tonWait_su			(IN:= FALSE);
+			o_control.b_DrivesOn		:=FALSE;
+			o_control.b_DrivesOff	:=TRUE;
+			o_control.b_ExtStart		:=FALSE;
+			o_control.b_Reset			:=FALSE;
+			l_fb_ton_suTimeout		(in:=FALSE,pt:=T#5S);
+			l_b_suFinished				:=FALSE;
+			l_i_sc_su					:= 110;
+
+
+		110:(* kein Not-Halt, Not-Stop, "AutoExtern" aktiv ?, EtherCat fehlerfrei ? *)
+			 f_scDebugger_updateDescription('no emergency stop, saftey ok, autoExtern ?', ADR(l_fb_scDebugger_su));
+			IF (i_ui_EL6692_state = 8 AND NOT i_b_EL6692_TxPDO_error) AND
+				o_status.b_NoEmergencyStop AND
+				o_status.b_SafetyOk AND
+				o_status.b_AutoExtern THEN
+				l_i_sc_su:= 120;
+			END_IF
+
+
+		120:(* "MoveEnable" vorhanden ? *)
+			 f_scDebugger_updateDescription('o_Control.b_MoveEnable = TRUE ?', ADR(l_fb_scDebugger_su));
+			l_fb_tonWait_su(IN:=o_control.b_MoveEnable, PT:= T#300MS);
+			IF l_fb_tonWait_su.q THEN
+				l_fb_tonWait_su	(IN:= FALSE);
+				l_i_sc_su			:= 200;
+			END_IF
+
+
+		200: (* Antriebe einschalten *)
+			 f_scDebugger_updateDescription('enable drives', ADR(l_fb_scDebugger_su));
+			l_fb_ton_suTimeout.IN:=TRUE;(*Gesamtüberwachung a_startup aktivieren *)
+
+			IF NOT o_status.b_DrivesOn THEN
+				o_Control.b_Reset:=o_Status.b_GeneralError;(* Fehler quittieren, die das Einschalten der Antriebe verhindern könnten *)
+				o_control.b_DrivesOn:=TRUE;
+			ELSE
+				o_control.b_DrivesOn:=FALSE;
+				l_i_sc_su:= 300;
+			END_IF
+
+		300: (* Kollision quittieren ? *)
+				IF o_status.b_collDetect THEN
+				(* Die Kollisionserkennung von KUKA ab KSS 8.5, löst zusätzlich zur Kollision auch ein $STOPMESS (o_status.b_GerneralError) aus.
+					Damit die Kollision nicht ungewollt durch die startup Routine gelöscht wird, muss das quittieren bewusst angefordert werden.
+					- Grundstellung ausgelöst
+					- Jobabbruch im GML
+					Bei Freigabe wird dann im nächsten Schritt $CONF_MESS (o_control.b_Reset) gesetzt und dadurch die Kollision sowie in der Folge auch $STOPMESS quittiert.
+					*)
+					IF l_b_quitCollisionDetected THEN
+						l_i_sc_su:= 310;
+					END_IF
+				ELSE
+					l_i_sc_su:= 310;
+				END_IF
+
+
+ 		310:(* Roboter Fehler quittieren *)
+			 f_scDebugger_updateDescription('quit robot errors', ADR(l_fb_scDebugger_su));
+			l_fb_tonWait_su(IN:= o_status.b_GeneralError, PT:= T#250MS);
+			IF l_fb_tonWait_su.q THEN
+				o_control.b_Reset:=TRUE;
+			ELSIF NOT o_status.b_GeneralError THEN
+				o_control.b_Reset				:= FALSE;
+				l_fb_tonWait_su	(IN:= FALSE);
+				l_i_sc_su			:= 320;
+			ELSE
+				o_control.b_Reset:=FALSE;
+			END_IF
+
+
+		320:(* Roboter ist nahe der Bahn *)
+			 f_scDebugger_updateDescription('is near path ?', ADR(l_fb_scDebugger_su));
+			IF l_b_nearPath THEN
+				l_i_sc_su						:= 400;
+			END_IF
+
+
+		400: (* Start Roboter Programm *)
+			 f_scDebugger_updateDescription('start program', ADR(l_fb_scDebugger_su));
+			IF NOT o_status.b_ProgramActive THEN
+				o_control.b_ExtStart:= TRUE;
+			ELSE
+				o_control.b_ExtStart	:= FALSE;
+				l_fb_tonWait_su		(IN:=FALSE);
+				IF NOT o_status.b_NearPath AND o_status.b_BCORunByPlc THEN	
+					(* SAK Fahrt ausführen *)		
+					l_i_sc_su	:= 410;
+				ELSE
+					(* keine SAK Fahrt notwendig, Roboter ist auf der Bahn. Job sofort abbrechen. *)	
+					l_i_sc_su	:= 500;
+				END_IF
+			END_IF
+			
+		410: (* SAK Fahrt ausführen *)
+			 f_scDebugger_updateDescription('wait for nearPath=TRUE', ADR(l_fb_scDebugger_su));
+			l_fb_tonWait_su(IN:= o_status.b_NearPath, PT:= T#500MS);
+			IF l_fb_tonWait_su.Q THEN
+				l_fb_tonWait_su		(IN:=FALSE);
+				l_i_sc_su				:= 500;
+			END_IF
+
+		500:  (* Jobabbruch auslösen *)
+			f_scDebugger_updateDescription('cancel current job', ADR(l_fb_scDebugger_su));
+			l_fb_tonWait_su(IN:= l_b_cancelJobAfterGmlReset, PT:= T#500MS);
+			IF l_b_cancelJobAfterGmlReset THEN
+				o_control.by_TypeCode		:= 1;	(* Interrupt Roboter auslösen T=1 J=0 S=0 *)
+				o_control.by_JobCode			:= 0;
+				o_control.by_StepCode		:= 0;
+				IF l_fb_tonWait_su.Q THEN
+					l_fb_ton_suTimeout.IN:=FALSE;(*Gesamtüberwachung a_startup stoppen *)
+					aa_build_TJS_messageText();
+					l_b_errorNoJobAcknowledge 	:= TRUE; (* Fahrfreigabe wegnehmen *)
+					l_i_errorRepType				:= 11;	(* Typauswahl nicht bestätigt *)
+					l_str_errorText				:= l_str_TJS_messageText;
+					l_errorMode						:= tErrorMode.Error;
+					l_errorQuitMode				:= withoutQuit;
+					a_errordisplay();
+				ELSIF o_status.b_ReadyForJob
+					AND (o_control.by_TypeCode = 0 OR o_control.by_TypeCode = 1)
+					AND  o_control.by_JobCode = 0
+					AND o_control.by_StepCode = 0
+				THEN
+					l_b_cancelJobAfterGmlReset := FALSE;
+				END_IF
+			ELSE
+				l_i_sc_su			:= 1000;
+			END_IF
+
+		1000:(* Einschaltroutine abgeschlossen *)
+			f_scDebugger_updateDescription('startup done', ADR(l_fb_scDebugger_su));
+			l_b_quitCollisionDetected 	:= FALSE;
+			l_b_suFinished					:= TRUE;
+
+
+	END_CASE
+
+		(* Schrittkettendebugging *)
+		l_fb_scDebugger_su(
+								i_b_debug:=i_b_debug,
+								io_i_step:=l_i_sc_su ,
+								io_b_stepFw:=l_b_dbgStepFw ,
+								io_b_repeat:=l_b_repeat_su ,
+								io_startRecTime:=l_dbg_startRecTime,
+								io_logArray:=l_dbg_scLog );]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_ZPointInterface" Id="{6d729257-16df-4cf5-ae51-e44b26abb145}">
+      <Implementation>
+        <ST><![CDATA[l_i_cycleCounterZPointInterface := l_i_cycleCounterZPointInterface +1;
+IF l_i_cycleCounterZPointInterface > lc_i_zpointInterfaceRefreshIntervall THEN
+	l_i_cycleCounterZPointInterface := 0;
+
+	(* Workspace Zustände *)
+	o_toZPoint.bi_In_Home 		:= o_status.b_InHome;
+	o_toZPoint.bi_Workspace_1 	:= o_status.b_Workspace_1;
+	o_toZPoint.bi_Workspace_2 	:= o_status.b_Workspace_2;
+	o_toZPoint.bi_Workspace_3 	:= o_status.b_Workspace_3;
+	o_toZPoint.bi_Workspace_4 	:= o_status.b_Workspace_4;
+	o_toZPoint.bi_Workspace_5	:= o_status.b_Workspace_5;
+	o_toZPoint.bi_Workspace_6 	:= o_status.b_Workspace_6;
+	o_toZPoint.bi_Workspace_7 	:= o_status.b_Workspace_7;
+	o_toZPoint.bi_Workspace_8 	:= o_status.b_Workspace_8;
+	o_toZPoint.bi_Workspace_9 	:= o_status.b_Workspace_9;
+	o_toZPoint.bi_Workspace_10 := o_status.b_Workspace_10;
+	o_toZPoint.bi_Workspace_11 := o_status.b_Workspace_11;
+	o_toZPoint.bi_Workspace_12 := o_status.b_Workspace_12;
+	o_toZPoint.bi_Workspace_13 := o_status.b_Workspace_13;
+	o_toZPoint.bi_Workspace_14 := o_status.b_Workspace_14;
+	o_toZPoint.bi_Workspace_15 := o_status.b_Workspace_15;
+	o_toZPoint.bi_Workspace_16 := o_status.b_Workspace_16;
+	o_toZPoint.bi_Workspace_17 := o_status.b_Workspace_17;
+	o_toZPoint.bi_Workspace_18 := o_status.b_Workspace_18;
+	o_toZPoint.bi_Workspace_19 := o_status.b_Workspace_19;
+	o_toZPoint.bi_Workspace_20 := o_status.b_Workspace_20;
+	o_toZPoint.bi_Workspace_21	:= o_status.b_Workspace_21;
+	o_toZPoint.bi_Workspace_22	:= o_status.b_Workspace_22;
+	o_toZPoint.bi_Workspace_23	:= o_status.b_Workspace_23;
+	o_toZPoint.bi_Workspace_24	:= o_status.b_Workspace_24;
+	o_toZPoint.bi_Workspace_25	:= o_status.b_Workspace_25;
+	o_toZPoint.bi_Workspace_26	:= o_status.b_Workspace_26;
+	o_toZPoint.bi_Workspace_27	:= o_status.b_Workspace_27;
+	o_toZPoint.bi_Workspace_28	:= o_status.b_Workspace_28;
+	o_toZPoint.bi_Workspace_29 := o_status.b_Workspace_29;
+	o_toZPoint.bi_Workspace_30	:= o_status.b_Workspace_30;
+	o_toZPoint.bi_Workspace_31	:= o_status.b_Workspace_31;
+	o_toZPoint.bi_Workspace_32	:= o_status.b_Workspace_32;
+	
+	(* Tool, Base und Position *)
+	o_toZPoint.by_Base			:= o_status.by_ActBase;
+	o_toZPoint.by_Tool			:= o_status.by_ActTool;
+	
+	o_toZPoint.lr_actualPosition_X	:= o_lr_positionX;
+	o_toZPoint.lr_actualPosition_Y	:= o_lr_positionY;
+	o_toZPoint.lr_actualPosition_Z	:= o_lr_positionZ;
+	o_toZPoint.lr_actualPosition_A	:= o_lr_positionA;
+	o_toZPoint.lr_actualPosition_B	:= o_lr_positionB;
+	o_toZPoint.lr_actualPosition_C	:= o_lr_positionC;
+	
+   o_toZPoint.lr_actualPosition_E1	:= o_lr_PositionE1;	
+	o_toZPoint.lr_actualPosition_E2	:= o_lr_PositionE2;
+   o_toZPoint.lr_actualPosition_E3	:= o_lr_PositionE3;	
+   o_toZPoint.lr_actualPosition_E4	:= o_lr_PositionE4;	
+	o_toZPoint.lr_actualPosition_E5	:= o_lr_PositionE5;
+   o_toZPoint.lr_actualPosition_E6	:= o_lr_PositionE6;
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="aa_build_TJS_messageText" Id="{519fcd50-cd9f-4f93-8b80-bb62241bb5f8}">
+      <Implementation>
+        <ST><![CDATA[(*Typ von der SPS zum Roboter *)
+l_str_TJS_messageText:= CONCAT(BYTE_TO_STRING(o_control.by_TypeCode),':');
+(*Job von der SPS zum Roboter *)
+l_str_TJS_messageText:= CONCAT(l_str_TJS_messageText,CONCAT(BYTE_TO_STRING(o_control.by_JobCode),':'));
+(*Step von der SPS zum Roboter *)
+l_str_TJS_messageText:= CONCAT(l_str_TJS_messageText,CONCAT(BYTE_TO_STRING(o_control.by_StepCode),':'));
+
+(*Typ vom Roboter zur SPS *)
+l_str_TJS_messageText:= CONCAT(l_str_TJS_messageText,CONCAT(BYTE_TO_STRING(o_status.by_HsTypeCode),':'));
+(*Job vom Roboter zur SPS *)
+l_str_TJS_messageText:= CONCAT(l_str_TJS_messageText,CONCAT(BYTE_TO_STRING(o_status.by_HsJobCode),':'));
+(*Step vom Roboter zur SPS *)
+l_str_TJS_messageText:= CONCAT(l_str_TJS_messageText,BYTE_TO_STRING(o_status.by_HsJobCode));
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="aa_leaveGMLStepJump" Id="{537999a6-05ef-4cda-ae1c-eec6516edb26}">
+      <Implementation>
+        <ST><![CDATA[(* Leave GML-Step with Jump *)
+
+io_parameterStructure.fiscGmlStepDone	:= FALSE;
+io_Gml_DataSet.Jump 							:= TRUE;
+IF NOT l_b_allowedParallelGmlCall THEN
+	l_i_GML_UniqueID	:= 0;
+	f_scDebugger_createNewEntry(ADR(l_fb_scDebugger_gml));
+	f_scDebugger_updateDescription(CONCAT(l_str_GML_UniqueID,'"Leave shape with Jump"'),ADR(l_fb_scDebugger_gml));
+ELSE
+	f_scDebugger_createNewEntry(ADR(l_fb_scDebugger_gmlParallelCall));
+	f_scDebugger_updateDescription(CONCAT(l_str_GML_UniqueID,'"Leave shape with Jump"'),ADR(l_fb_scDebugger_gmlParallelCall));
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="aa_leaveGMLStepReady" Id="{9b9818cd-3c8a-45bb-8c13-239fe3f471b0}">
+      <Implementation>
+        <ST><![CDATA[(* Leave GML-Step with Ready *)
+
+io_parameterStructure.fiscGmlStepDone	:= FALSE;
+io_Gml_DataSet.Ready							:= TRUE;
+IF NOT l_b_allowedParallelGmlCall THEN
+	l_i_GML_UniqueID	:= 0;
+	f_scDebugger_createNewEntry(ADR(l_fb_scDebugger_gml));
+	f_scDebugger_updateDescription(CONCAT(l_str_GML_UniqueID,'"Leave shape with Ready"'),ADR(l_fb_scDebugger_gml));
+ELSE
+	f_scDebugger_createNewEntry(ADR(l_fb_scDebugger_gmlParallelCall));
+	f_scDebugger_updateDescription(CONCAT(l_str_GML_UniqueID,'"Leave shape with Ready"'),ADR(l_fb_scDebugger_gmlParallelCall));
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="aa_leaveGMLStepSelectFailed" Id="{318b4915-2634-4463-9c71-019fe4368829}">
+      <Implementation>
+        <ST><![CDATA[(* GML Schritt je nach Parametrierung mit Jump verlassen (Failed) *)
+
+IF io_Gml_DataSet.Steptype = 0 THEN
+	(* Aktionsschritt *)
+	aa_leaveGMLStepReady();
+ELSIF io_Gml_DataSet.Steptype = 1 THEN
+	(* Verzweigungsschritt *)
+	IF io_parameterStructure.V_JumpMode THEN
+		aa_leaveGMLStepReady();
+	ELSE
+		aa_leaveGMLStepJump();
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="aa_leaveGMLStepSelectSuccessful" Id="{dbfcb807-b059-4672-9b33-4cb84675f247}">
+      <Implementation>
+        <ST><![CDATA[(* GML Schritt je nach Parametrierung mit Jump verlassen (Successful) *)
+
+IF io_Gml_DataSet.Steptype = 0 THEN
+	(* Aktionsschritt *)
+	aa_leaveGMLStepReady();
+ELSIF io_Gml_DataSet.Steptype = 1 THEN
+	(* Verzweigungsschritt *)
+	IF io_parameterStructure.V_JumpMode THEN
+		aa_leaveGMLStepJump();
+	ELSE
+		aa_leaveGMLStepReady();
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="aa_selection" Id="{ebc08480-b5d5-4e43-b716-7b3f20757885}">
+      <Implementation>
+        <ST><![CDATA[(* aa_selection *)
+
+	(* Bewegungsüberwachungszeit *)
+	IF io_parameterStructure.A_maxpostime > t#0ms THEN
+		l_t_maxpostime:= io_parameterStructure.A_maxpostime;
+	ELSE
+		l_t_maxpostime:= t#1m;	(* Defaultüberwachungszeit *)
+	END_IF
+
+	IF io_parameterStructure.command = 10 (* selection *) THEN
+
+		aa_sendSpeedParameter();
+
+		aa_sendOffsets();		
+		
+		
+		IF io_parameterStructure.A_isPalletizingMovement THEN		
+			o_control.by_Orientation := UINT_TO_BYTE(io_parameterStructure.A_orientation);
+			o_control.by_Approach := UINT_TO_BYTE(io_parameterStructure.A_approach);
+		ELSE			
+			o_control.by_Approach := o_control.by_Orientation := 2#00000000;
+		END_IF
+		
+		(* Typ Job Step CodeChange *)
+		l_i_gmlType	:= io_parameterStructure.A_type;
+		l_i_gmlJob	:= io_parameterStructure.A_job;
+		l_i_gmlStep	:= io_parameterStructure.A_step;
+		
+		IF io_parameterStructure.A_repeatableJob THEN
+		 (* Infos zu letztem Job löschen, somit kann der Job wiederholt werden auch wenn er bereits angefahren ist.
+			 Kann notwendig sein, wenn ein Job z. B. zum Verfahren mit relativen Koordinaten verwendet wird *)
+			lp_i_lastType 		:= 0;
+			lp_i_lastJob 		:= 0;
+			lp_i_lastStep 		:= 0;
+			l_b_repeatableJob := TRUE;
+		ELSE
+			l_b_repeatableJob := FALSE;
+		END_IF
+
+	ELSIF io_parameterStructure.command = 11 (* change step *) THEN
+		l_i_gmlType	:= o_control.by_TypeCode;
+		l_i_gmlJob	:= o_control.by_JobCode;
+		l_i_gmlStep	:= io_parameterStructure.A_step;
+	END_IF
+
+
+	(* grüne Balken sind im GML angewählt, kein Tippen möglich *)
+	l_b_gmlManualModeIsAllowed :=  NOT io_Gml_DataSet.ChanWoSfWoAuto AND NOT io_Gml_DataSet.ChanWoSfWoAutoIfPst0;
+
+	(* Zusatzinformation *)
+	o_control.by_addInfo		:= io_parameterStructure.A_addInfo;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="aa_sendOffsets" Id="{e835af10-975a-40a0-bd32-1f8ad902668c}">
+      <Implementation>
+        <ST><![CDATA[o_control.di_OffsetX := LREAL_TO_DINT(io_parameterStructure.A_offset_X * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+o_control.di_OffsetY := LREAL_TO_DINT(io_parameterStructure.A_offset_Y * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+o_control.di_OffsetZ := LREAL_TO_DINT(io_parameterStructure.A_offset_Z * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+o_control.di_OffsetA := LREAL_TO_DINT(io_parameterStructure.A_offset_A * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+o_control.di_OffsetB := LREAL_TO_DINT(io_parameterStructure.A_offset_B * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+o_control.di_OffsetC := LREAL_TO_DINT(io_parameterStructure.A_offset_C * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+
+
+CASE io_parameterStructure.A_useAdditionalAxis OF
+	1: o_control.di_OffsetE1 := LREAL_TO_DINT(io_parameterStructure.A_offset_E1 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+	
+	2: o_control.di_OffsetE1 := LREAL_TO_DINT(io_parameterStructure.A_offset_E1 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE2 := LREAL_TO_DINT(io_parameterStructure.A_offset_E2 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		
+	3: o_control.di_OffsetE1 := LREAL_TO_DINT(io_parameterStructure.A_offset_E1 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE2 := LREAL_TO_DINT(io_parameterStructure.A_offset_E2 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE3 := LREAL_TO_DINT(io_parameterStructure.A_offset_E3 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		
+	4: o_control.di_OffsetE1 := LREAL_TO_DINT(io_parameterStructure.A_offset_E1 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE2 := LREAL_TO_DINT(io_parameterStructure.A_offset_E2 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE3 := LREAL_TO_DINT(io_parameterStructure.A_offset_E3 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE4 := LREAL_TO_DINT(io_parameterStructure.A_offset_E4 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		
+	5: o_control.di_OffsetE1 := LREAL_TO_DINT(io_parameterStructure.A_offset_E1 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE2 := LREAL_TO_DINT(io_parameterStructure.A_offset_E2 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE3 := LREAL_TO_DINT(io_parameterStructure.A_offset_E3 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE4 := LREAL_TO_DINT(io_parameterStructure.A_offset_E4 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE5 := LREAL_TO_DINT(io_parameterStructure.A_offset_E5 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		
+	6: o_control.di_OffsetE1 := LREAL_TO_DINT(io_parameterStructure.A_offset_E1 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE2 := LREAL_TO_DINT(io_parameterStructure.A_offset_E2 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE3 := LREAL_TO_DINT(io_parameterStructure.A_offset_E3 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE4 := LREAL_TO_DINT(io_parameterStructure.A_offset_E4 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE5 := LREAL_TO_DINT(io_parameterStructure.A_offset_E5 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+		o_control.di_OffsetE6 := LREAL_TO_DINT(io_parameterStructure.A_offset_E6 * 100.0);			(* ==> *100 damit die Positionierung auf 2 Kommastellen genau erfolgen kann; Roboter-Seite /100 *)
+END_CASE]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="aa_sendSpeedParameter" Id="{c811fd4a-9127-4a5f-af08-d0bebe838a2b}">
+      <Implementation>
+        <ST><![CDATA[	(* Geschwindigkeitsvorgabe *)
+	IF io_parameterStructure.A_override = 0 THEN	(* wenn im GML=0 *)
+		o_control.by_Override 	:= USINT_TO_BYTE(i_usi_defaultOverride);						(* Default *)
+	ELSE
+		o_control.by_Override	:= USINT_TO_BYTE(io_parameterStructure.A_override);		(* von GML *)
+	END_IF
+	o_control.by_Override		:= LIMIT(1, o_control.by_Override, 100);							(* Begrenzung *)
+	
+	(*Gesch. und Beschl. angaben reseten*)
+	o_control.by_Accel_1 := 0;
+	o_control.by_Accel_2 := 0;
+	o_control.by_Accel_3 := 0;
+	o_control.by_Accel_4 := 0;
+	o_control.by_Accel_5 := 0;
+	o_control.by_Velocity_1 := 0;
+	o_control.by_Velocity_2 := 0;
+	o_control.by_Velocity_3 := 0;
+	o_control.by_Velocity_4 := 0;
+	o_control.by_Velocity_5 := 0;
+	
+	CASE io_parameterStructure.A_sendAdditionalVelocityAccelParameters OF
+		
+	1:	o_control.by_Accel_1 	:= io_parameterStructure.A_Accel_1;
+		o_control.by_Velocity_1 := io_parameterStructure.A_Velocity_1;
+		
+	2:	o_control.by_Accel_1 	:= io_parameterStructure.A_Accel_1;
+		o_control.by_Velocity_1 := io_parameterStructure.A_Velocity_1;
+		o_control.by_Accel_2 	:= io_parameterStructure.A_Accel_2;
+		o_control.by_Velocity_2 := io_parameterStructure.A_Velocity_2;
+		
+	3:	o_control.by_Accel_1 	:= io_parameterStructure.A_Accel_1;
+		o_control.by_Velocity_1 := io_parameterStructure.A_Velocity_1;
+		o_control.by_Accel_2 	:= io_parameterStructure.A_Accel_2;
+		o_control.by_Velocity_2 := io_parameterStructure.A_Velocity_2;
+		o_control.by_Accel_3 	:= io_parameterStructure.A_Accel_3;
+		o_control.by_Velocity_3 := io_parameterStructure.A_Velocity_3;
+		
+	4:	o_control.by_Accel_1 	:= io_parameterStructure.A_Accel_1;
+		o_control.by_Velocity_1 := io_parameterStructure.A_Velocity_1;
+		o_control.by_Accel_2 	:= io_parameterStructure.A_Accel_2;
+		o_control.by_Velocity_2 := io_parameterStructure.A_Velocity_2;
+		o_control.by_Accel_3 	:= io_parameterStructure.A_Accel_3;
+		o_control.by_Velocity_3 := io_parameterStructure.A_Velocity_3;
+		o_control.by_Accel_4 	:= io_parameterStructure.A_Accel_4;
+		o_control.by_Velocity_4 := io_parameterStructure.A_Velocity_4;
+		
+	5:	o_control.by_Accel_1 	:= io_parameterStructure.A_Accel_1;
+		o_control.by_Velocity_1 := io_parameterStructure.A_Velocity_1;
+		o_control.by_Accel_2 	:= io_parameterStructure.A_Accel_2;
+		o_control.by_Velocity_2 := io_parameterStructure.A_Velocity_2;
+		o_control.by_Accel_3 	:= io_parameterStructure.A_Accel_3;
+		o_control.by_Velocity_3 := io_parameterStructure.A_Velocity_3;
+		o_control.by_Accel_4 	:= io_parameterStructure.A_Accel_4;
+		o_control.by_Velocity_4 := io_parameterStructure.A_Velocity_4;
+		o_control.by_Accel_5 	:= io_parameterStructure.A_Accel_5;
+		o_control.by_Velocity_5 := io_parameterStructure.A_Velocity_5;
+
+		
+	END_CASE]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

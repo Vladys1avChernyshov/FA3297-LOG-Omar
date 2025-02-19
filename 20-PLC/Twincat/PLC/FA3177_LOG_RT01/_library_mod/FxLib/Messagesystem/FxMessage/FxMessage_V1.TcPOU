@@ -1,0 +1,1423 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxMessage_V1" Id="{7fbb4fe0-0317-4d1b-8586-7f21fceffce3}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+// Functionblock zur Instanzierung einer Message, muss zyklisch aufgerufen werden
+==========================================================
+
+:V1.0 AW 241219:
+	- Baustein neu entwickelt, Generierung FPT Messages und Verwaltung von Meldungen von externen Kunden
+	
+*(c) 2017 FPT Systems GmbH*
+*)
+
+// Methoden:
+// M_Setup: 			Richtet die Message ein, die Message kann anschließend nicht erneut eingerichtet werden, solange nicht M_Delete ausgeführt wird
+// M_SetupErr:			Wie M_Setup, jedoch speziell für Error Messages, nur für Fehler-Meldungen notwendige Parameter müssen angegeben werden
+// M_SetupWarn:			Wie M_Setup, jedoch speziell für Warn Messages, nur für Warnungs-Meldungen notwendige Parameter müssen angegeben werden
+// M_SetupInfo:			Wie M_Setup, jedoch speziell für Info Messages, nur für Informations-Meldungen notwendige Parameter müssen angegeben werden
+// M_Delete:			Löscht die Messagekonfiguration, die Nachricht muss mit Setup erneut eingerichtet werden, um Set/Activate Methoden auszuführen
+// M_Set:				Wird der Methode TRUE übergeben, wird die Message gesetzt und verbleibt aktiv, bis die Methode mit FALSE aufgerufen wird
+// M_Activate:			Setzt die Message, solange die Methode zyklisch aufgerufen wird. Wird die Methode nicht mehr aufgerufen, wird die Message im nächsten Zyklus zurückgesetzt
+// M_UpdateWildcards:	Ändert bei einer inaktiven Meldung die Wildcards, diese neuen Wildcards werden gesendet, sobald die Message erneut aktiv wird
+{attribute 'reflection'}
+FUNCTION_BLOCK FxMessage_V1
+
+VAR_INPUT
+	i_b_Activate		: BOOL;			// Setzt die Meldung aktiv, gleiche Funktion wie .M_Activate, nur über Bausteinaufruf
+	i_b_Disable			: BOOL;			// Unterdrückt die Meldung, eine aktive Nachricht wird inaktiv geschaltet
+	// Angabe dynamischer WildCards, werden nur berücksichtigt, wenn der Eingang beim Bausteinaufruf beschalten wird, Wildcards werden nur geändert, wenn Nachricht inaktiv ist
+	i_str_DynWildcard_1	: STRING(255);	// dynamische Wildcard 1
+	i_str_DynWildcard_2	: STRING(255);	// dynamische Wildcard 2
+	i_str_DynWildcard_3	: STRING(255);	// dynamische Wildcard 3
+	i_str_DynWildcard_4	: STRING(255);	// dynamische Wildcard 4
+	i_str_DynWildcard_5	: STRING(255);	// dynamische Wildcard 5
+	i_str_DynWildcard_6	: STRING(255);	// dynamische Wildcard 6
+	i_str_DynWildcard_7	: STRING(255);	// dynamische Wildcard 7
+	i_str_DynWildcard_8	: STRING(255);	// dynamische Wildcard 8
+END_VAR
+
+VAR_OUTPUT
+	o_str_FbDiag	: STRING;	// Diagnosetext für Methodenfehler
+	o_b_Active		: BOOL;		// Message ist aktiv und wird eingetragen
+END_VAR
+
+VAR
+	l_b_Setup		: BOOL;	// Meldung wurde eingerichtet
+	l_b_Set			: BOOL;	// Meldung wurde gesetzt
+	l_b_Activate	: BOOL;	// Meldung wurde in diesem Zyklus gesetzt, wird automatisch am Ende zurückgesetzt
+	l_b_Active		: BOOL;	// Meldung ist aktiv (wird ins Array eingetragen)
+
+	l_fb_TonDelayOn		: TON;	// Einschaltverzögerung für die Message
+	l_fb_TonDelayOff	: TON;	// Ausschaltverzögerung für die Message
+	l_t_DelayOn			: TIME;	// Zeit für Einschaltverzögerung
+	l_t_DelayOff		: TIME;	// Zeit für Ausschaltverzögerung
+
+	l_ref_stc_MsgCtrl	: REFERENCE TO stc_MsgControl;	// Reference zur Message Kontroll Struktur der übergeordneten Component
+	l_stc_Message		: stc_Message;					// Struktur der Meldung
+
+	l_b_Inserted		: BOOL;	// Meldung wurde ins Array eingefügt
+
+	{attribute 'instance-path'} 
+    {attribute 'noinit'} 
+	l_str_Path		: STRING(255);	// Pfad des Message Bausteins, wird zur Diagnose verwendet, wird vom System initialisiert und beschrieben
+	l_str_POUName	: STRING(255);	// POU Name des Message Bausteins
+	l_str_MsgDiag	: STRING(255);	// Message Diagnose String für diesen Baustein, wird bei M_Setup aus Pfad, Fehlernummer und Fehlerart zusammen gesetzt
+
+	l_b_AckInHand		: BOOL;	// Message kann im Handmodus quittiert werden und wird nur nach erneutem Auftreten erneut gesetzt
+	l_b_LastCycleState	: BOOL;	// Aktivitätszustand der Meldung im letzten Zyklus
+	l_b_Raise			: BOOL;	// Internen Flag um Message aktiv zu setzen
+
+	l_stc_WaitSignalMode	: E_FxCompMsgSignalMode;	// WaitMode einer Warnung
+
+	{attribute 'is_connected' := 'i_str_DynWildcard_1'}
+	l_b_DynWCConnected_1	: BOOL;	// Dynmaische Wildcard 1 wurden beim Bausteinaufruf angegeben
+	{attribute 'is_connected' := 'i_str_DynWildcard_2'}
+	l_b_DynWCConnected_2	: BOOL;	// Dynmaische Wildcard 2 wurden beim Bausteinaufruf angegeben
+	{attribute 'is_connected' := 'i_str_DynWildcard_3'}
+	l_b_DynWCConnected_3	: BOOL;	// Dynmaische Wildcard 3 wurden beim Bausteinaufruf angegeben
+	{attribute 'is_connected' := 'i_str_DynWildcard_4'}
+	l_b_DynWCConnected_4	: BOOL;	// Dynmaische Wildcard 4 wurden beim Bausteinaufruf angegeben
+	{attribute 'is_connected' := 'i_str_DynWildcard_5'}
+	l_b_DynWCConnected_5	: BOOL;	// Dynmaische Wildcard 5 wurden beim Bausteinaufruf angegeben
+	{attribute 'is_connected' := 'i_str_DynWildcard_6'}
+	l_b_DynWCConnected_6	: BOOL;	// Dynmaische Wildcard 6 wurden beim Bausteinaufruf angegeben
+	{attribute 'is_connected' := 'i_str_DynWildcard_7'}
+	l_b_DynWCConnected_7	: BOOL;	// Dynmaische Wildcard 7 wurden beim Bausteinaufruf angegeben
+	{attribute 'is_connected' := 'i_str_DynWildcard_8'}
+	l_b_DynWCConnected_8	: BOOL;	// Dynmaische Wildcard 8 wurden beim Bausteinaufruf angegeben
+	
+	l_i_LoopCount			: INT;	// Schleifenzähler
+							
+	l_udi_OnlineChangeCntLast :UDINT :=4294967295;	
+END_VAR
+
+VAR CONSTANT
+	lc_i_MaxDiagInfoDepth	: INT	:= 2;	// Maximale Tiefe des DiagInfo Strings
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+//OnlineChange -> Referenzen müssen via M_Setup... aktualisiert werden.
+IF l_udi_OnlineChangeCntLast <> _AppInfo.OnlineChangeCnt THEN
+	l_udi_OnlineChangeCntLast := _AppInfo.OnlineChangeCnt;
+	l_ref_stc_MsgCtrl 	REF= 0;
+	l_b_Setup			:= FALSE;
+END_IF 
+
+
+// Setup Flag und ValidRef prüfen
+// außerdem prüfen ob ein valides Datum geschrieben wurde
+IF	NOT	l_b_Setup
+	OR_ELSE	NOT	__ISVALIDREF(l_ref_stc_MsgCtrl)
+	OR_ELSE 	(l_ref_stc_MsgCtrl.Timestruct.wYear = 0)
+THEN
+	RETURN;
+END_IF
+
+// Set Flag zurücksetzen, falls Meldungsunterdrückung aktiv ist
+IF i_b_Disable
+THEN
+	l_b_Set := FALSE;
+END_IF
+
+// Nachricht wirk aktiv gesetzt, entweder über Methode oder Bausteineingang, außer Meldung ist unterdrückt
+l_b_Activate	:= 	(		i_b_Activate
+						OR	l_b_Activate
+					)	
+					AND NOT	i_b_Disable;
+
+// Einschaltverzögerung
+l_fb_TonDelayOn	(	IN	:= 		l_b_Set
+							OR	l_b_Activate,
+					PT	:=	l_t_DelayOn
+				);
+			
+// Ausschaltverzögerung
+l_fb_TonDelayOff	(	IN	:= 			l_b_Active
+								AND NOT l_b_Set
+								AND NOT l_b_Activate,
+						PT	:=	l_t_DelayOff
+					);
+
+// Einschaltverzögerung abgelaufen:
+// Bei AckInHand und Betriebsmodus = Hand -> Meldung nur setzen wenn diese erneut aktiv wird
+// Ist Modus AckInHand nicht aktiv oder Betriebsmodus != Hand -> Meldung direkt setzen
+l_b_Raise	:=	(	(			l_b_AckInHand
+						AND		l_ref_stc_MsgCtrl.b_ModeHand
+						AND NOT l_b_LastCycleState
+					)
+					OR
+					(		NOT l_b_AckInHand
+						OR	NOT	l_ref_stc_MsgCtrl.b_ModeHand
+					)
+				)
+				AND	l_fb_TonDelayOn.Q;
+					
+// Raise-Anforderung, Meldung noch nicht aktiv => Meldung aktiv setzen		
+IF 			l_b_Raise
+	AND NOT l_b_Active
+THEN
+	// TimeStamp übernehmen
+	M_BuildDateTimeStrings	(	o_str_Date	=> l_stc_Message.str_Date,
+								o_str_Time	=> l_stc_Message.str_Time
+							);
+							
+	// Dynamische Wildcards übernehmen
+	M_CheckDynWildcards();
+							
+	// Seriennummer eintragen und inkrementieren
+	l_stc_Message.udi_SerialNumber := gvMsgParams.g_udi_SerialCounter;
+	M_SerialCounter();
+	
+	// Meldung intern aktiv setzen
+	l_b_Active	:= TRUE;
+END_IF
+
+// Ausschaltverzögerung abgelaufen => Meldung inaktiv setzen
+// Bei Autoquittierung automatisch zurück setzen
+// Bei manueller Quittierung mit Ack Signal zurück setzen
+// Bei manueller Quittierung auch ein Rücksetzen zulassen, wenn Quittierung in Hand aktiv ist und Betriesbmode Hand gewählt ist
+IF 	(		l_fb_TonDelayOff.Q
+		AND l_stc_Message.e_AckMode	= e_AckMode.e_AutoQuitt
+	)
+	OR
+	(	(		l_fb_TonDelayOff.Q
+			OR	(		l_b_AckInHand
+					AND	l_ref_stc_MsgCtrl.b_ModeHand
+				)
+		)
+		AND l_stc_Message.e_AckMode = e_AckMode.e_ManQuitt
+		AND l_ref_stc_MsgCtrl.b_Ack
+	)
+THEN
+	// Meldung intern inaktiv setzen
+	l_b_Active	:= FALSE;
+END_IF
+
+// Aktive-Flag in Message Struktur übernehmen
+l_stc_Message.b_Active := l_b_Active;
+
+// Wenn Meldung aktiv ist, Meldung ins Array eintragen
+IF l_b_Active
+THEN
+	l_b_Inserted := M_InsertMessage();
+END_IF
+
+// Active Ausgang des FB schreiben (nur Diagnose)
+o_b_Active := l_b_Active;
+
+// Error Request setzen
+l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_ResetRequestIsActive	:= 	(		l_stc_Message.b_ResetReq
+																					AND l_b_Active
+																				)
+																				OR	l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_ResetRequestIsActive;
+																	
+// Wait Mode setzen
+CASE l_stc_WaitSignalMode
+OF
+	E_FxCompMsgSignalMode.e_Wait:
+		l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_WaitMode	:= 		l_b_Active
+																			OR	l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_WaitMode;	
+	E_FxCompMsgSignalMode.e_WaitUser:
+		l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_WaitMode	:= 		l_b_Active
+																			OR	l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_WaitUser;	
+	E_FxCompMsgSignalMode.e_WaitParts:
+		l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_WaitMode	:= 		l_b_Active
+																			OR	l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_WaitParts;		
+END_CASE
+
+										
+// Error IsActive setzen
+l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_ErrorIsActive	:=	(		l_stc_Message.e_KindOfAlarm = e_MessageType.e_Error
+																			AND l_b_Active
+																		)
+																		OR	l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_ErrorIsActive;
+																		
+// Warning IsActive setzen
+l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_WarningIsActive	:=	(		l_stc_Message.e_KindOfAlarm = e_MessageType.e_Warning
+																				AND l_b_Active
+																			)
+																			OR	l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_WarningIsActive;
+																		
+// Info IsActive setzen
+l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_InfoIstActive	:=	(		l_stc_Message.e_KindOfAlarm = e_MessageType.e_Info
+																			AND l_b_Active
+																		)
+																		OR	l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_InfoIstActive;
+
+// Inserted zurück setzen
+l_b_Inserted := FALSE;
+// Aktivitätszustand des aktuellen Zyklus speichern
+l_b_LastCycleState := l_fb_TonDelayOn.Q;
+// Activate zyklisch zurück setzen
+l_b_Activate := FALSE;]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{05f84460-13a7-4d2b-adfb-3bef4f3eaf3f}" />
+    <Folder Name="_Public" Id="{2df41292-4aa1-41ec-8ef5-dc0610267e1b}" />
+    <Method Name="M_Activate" Id="{c1e1ca5e-aed5-41c4-b02b-b59fc1eaadf4}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode, um eine Message zyklisch aktiv zu setzen
+// Die Message wird wie mit M_Set gesetzt, wird jedoch automatisch rückgesetzt, sobald kein zyklischer Aufruf mehr erfolgt
+METHOD M_Activate : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag := '';
+
+// Meldung wurde noch nicht eingerichtet
+IF NOT l_b_Setup
+THEN
+	o_str_FbDiag := '.M_Set: Meldung wurde noch nicht eingerichtet (M_Setup)';
+	RETURN;
+END_IF
+
+// Meldung aktiv setzen
+l_b_Activate := TRUE;
+
+// Return TRUE
+M_Activate := TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ActivateExtMsg" Id="{1a9136be-9d17-4973-8ef2-fe6c93bc31a5}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode, um eine Message zyklisch aktiv zu setzen
+// Die Message wird wie mit M_Set gesetzt, wird jedoch automatisch rückgesetzt, sobald kein zyklischer Aufruf mehr erfolgt
+// Diese Methode ist nur für BlumMessages gedacht. Nur in Verbindung mit der fxBlumUtilLib funktionsfähig.
+METHOD PUBLIC M_ActivateExtMsg : BOOL
+VAR
+	                      l_i_I:INT;	// Schleifenzähler
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag := '';
+
+// Meldung wurde noch nicht eingerichtet
+IF NOT l_b_Setup
+THEN
+	o_str_FbDiag := '.M_Set: Meldung wurde noch nicht eingerichtet (M_Setup)';
+	RETURN;
+END_IF
+
+// Message als ExtMessage markieren
+l_stc_Message.b_IsExtMessage := TRUE;
+
+// Prüfen um welche Art von Message es sich handelt
+CASE l_stc_Message.e_KindOfAlarm
+OF
+	
+	e_MessageType.e_Info:
+	
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo > 0
+		THEN
+		
+			// Alle bereits registrierten Messages durchschleifen
+			FOR l_i_I := 0 TO (l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo - 1)
+			DO
+				// Prüfen ob Message bereits existiert
+				IF M_CheckIfExists(io_stc_MessageOld := l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I])
+				THEN
+					// Meldung aktiv setzen
+					l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I].b_Active	:= TRUE;
+					M_ActivateExtMsg	:= TRUE;
+					RETURN;
+				END_IF
+			END_FOR
+		END_IF
+		
+		// Ist das Array bereits voll, Overflow setzen und Methode verlassen, da Nachricht nicht mehr aktiv gesetzt werden kann
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo >= gvMsgParams.gc_by_MaxMessagesComp
+		THEN
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_OverflowInfo	:= TRUE;
+			RETURN;
+		END_IF
+
+	e_MessageType.e_Warning:
+	
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn > 0
+		THEN
+		
+			// Alle bereits registrierten Messages durchschleifen
+			FOR l_i_I := 0 TO (l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn - 1)
+			DO
+				// Prüfen ob Message bereits existiert
+				IF M_CheckIfExists(io_stc_MessageOld	:= l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I])
+				THEN
+					// Meldung aktiv setzen
+					l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I].b_Active	:= TRUE;
+					M_ActivateExtMsg	:= TRUE;
+					RETURN;
+				END_IF
+			END_FOR
+		END_IF
+		
+		// Ist das Array bereits voll, Overflow setzen und Methode verlassen, da Nachricht nicht mehr aktiv gesetzt werden kann
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn >= gvMsgParams.gc_by_MaxMessagesComp
+		THEN
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_OverflowWarn	:= TRUE;
+			RETURN;
+		END_IF
+	
+	e_MessageType.e_Error:
+		
+		// Prüfen ob mindestens ein Error registriert ist
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredErr > 0
+		THEN
+		
+			// Alle bereits registrierten Messages durchschleifen
+			FOR l_i_I := 0 TO (l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredErr - 1)
+			DO
+				// Prüfen ob Message bereits existiert
+				IF M_CheckIfExists(io_stc_MessageOld := l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I])
+				THEN
+					// Meldung im ControlArray aktiv setzen
+					l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I].b_Active	:= TRUE;
+					M_ActivateExtMsg	:= TRUE;
+					RETURN;
+				END_IF
+			END_FOR
+		END_IF
+		
+		// Ist das Array bereits voll, Overflow setzen und Methode verlassen, da Nachricht nicht mehr aktiv gesetzt werden kann
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredErr >= gvMsgParams.gc_by_MaxMessagesComp
+		THEN
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_OverflowErr	:= TRUE;
+			RETURN;
+		END_IF
+		
+END_CASE
+
+// Meldung aktiv setzen
+l_b_Activate	:= TRUE;
+
+// Return TRUE
+M_ActivateExtMsg	:= TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_BuildDateTimeStrings" Id="{12b1db06-7224-46c8-8f6b-2254217bb1df}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode um je einen String für Datum und Uhrzeit aus einem TimeStruct zu bilden
+METHOD PROTECTED M_BuildDateTimeStrings : BOOL
+
+VAR
+	    l_str_Day                         :STRING(2);	// lokaler String für Tag
+	    l_str_Month                       :STRING(2);	// lokaler String für Monat
+	    l_str_Year                        :STRING(4);	// lokaler String für Jahr
+	    l_str_Hour                        :STRING(2);	// lokaler String für Stunde
+	    l_str_Minute                      :STRING(2);	// lokaler String für Minute
+	    l_str_Second                      :STRING(2);	// lokaler String für Sekunde
+	    l_str_MilliSec                    :STRING(3);	// lokaler String für Millisekunde
+END_VAR
+
+VAR_OUTPUT
+	    o_str_Date                        :STRING(10);
+	    o_str_Time                        :STRING(12);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Day/Month/Year bilden
+l_str_Day	:= TO_STRING(l_ref_stc_MsgCtrl.Timestruct.wDay);
+l_str_Month	:= TO_STRING(l_ref_stc_MsgCtrl.Timestruct.wMonth);
+l_str_Year	:= TO_STRING(l_ref_stc_MsgCtrl.Timestruct.wYear);
+// Hour/Minute/Second/Milliseecond bilden
+l_str_Hour		:= TO_STRING(l_ref_stc_MsgCtrl.Timestruct.wHour);
+l_str_Minute	:= TO_STRING(l_ref_stc_MsgCtrl.Timestruct.wMinute);
+l_str_Second	:= TO_STRING(l_ref_stc_MsgCtrl.Timestruct.wSecond);
+l_str_MilliSec	:= TO_STRING(l_ref_stc_MsgCtrl.Timestruct.wMilliseconds);
+
+// Führende Nullen prüfen
+IF LEN(l_str_Day) = 1
+THEN
+	l_str_Day := INSERT(l_str_Day, '0', 0);
+END_IF
+
+IF LEN(l_str_Month) = 1
+THEN
+	l_str_Month := INSERT(l_str_Month, '0', 0);
+END_IF
+
+IF LEN(l_str_Hour) = 1
+THEN
+	l_str_Hour := INSERT(l_str_Hour, '0', 0);
+END_IF
+
+IF LEN(l_str_Minute) = 1
+THEN
+	l_str_Minute := INSERT(l_str_Minute, '0', 0);
+END_IF
+
+IF LEN(l_str_Second) = 1
+THEN
+	l_str_Second := INSERT(l_str_Second, '0', 0);
+END_IF
+
+IF LEN(l_str_MilliSec) = 1
+THEN
+	l_str_MilliSec := INSERT(l_str_MilliSec, '00', 0);
+ELSIF LEN(l_str_MilliSec) = 2
+THEN
+	l_str_MilliSec := INSERT(l_str_MilliSec, '0', 0);
+END_IF
+
+// Fertige Strings erzeugen
+o_str_Date	:= CONCAT(l_str_Day, '.');
+o_str_Date	:= CONCAT(o_str_Date, l_str_Month);
+o_str_Date	:= CONCAT(o_str_Date, '.');
+o_str_Date	:= CONCAT(o_str_Date, l_str_Year);
+
+o_str_Time	:= CONCAT(l_str_Hour, ':');
+o_str_Time	:= CONCAT(o_str_Time, l_str_Minute);
+o_str_Time	:= CONCAT(o_str_Time, ':');
+o_str_Time	:= CONCAT(o_str_Time, l_str_Second);
+o_str_Time	:= CONCAT(o_str_Time, ':');
+o_str_Time	:= CONCAT(o_str_Time, l_str_MilliSec);
+
+// return TRUE
+M_BuildDateTimeStrings	:= TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_CheckDynWildcards" Id="{cc9d28ac-b119-4e8f-ac4c-171a81b9b8ae}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_CheckDynWildcards : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Prüfen, ob eine der Eingänge der dynamischen Wildcards beschalten ist
+IF 		l_b_DynWCConnected_1
+	OR	l_b_DynWCConnected_2
+	OR	l_b_DynWCConnected_3
+	OR	l_b_DynWCConnected_4
+	OR	l_b_DynWCConnected_5
+	OR	l_b_DynWCConnected_6
+	OR	l_b_DynWCConnected_7
+	OR	l_b_DynWCConnected_8
+THEN
+	// Bilde neuen Wildcardstring aus den Inputstrings
+	l_stc_Message.a_stc_Line[0].str_WildCards	:=	F_BuildWcString(
+														i_str_Wildcard1	:= i_str_DynWildcard_1,
+														i_str_Wildcard2	:= i_str_DynWildcard_2,
+														i_str_Wildcard3	:= i_str_DynWildcard_3,
+														i_str_Wildcard4	:= i_str_DynWildcard_4,
+														i_str_Wildcard5	:= i_str_DynWildcard_5,
+														i_str_Wildcard6	:= i_str_DynWildcard_6,
+														i_str_Wildcard7	:= i_str_DynWildcard_7,
+														i_str_Wildcard8	:= i_str_DynWildcard_8);
+	// nicht verwendet				
+	l_stc_Message.a_stc_Line[1].str_WildCards	:= '';
+	l_stc_Message.a_stc_Line[2].str_WildCards	:= '';
+	l_stc_Message.a_stc_Line[3].str_WildCards	:= '';
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_CheckIfExists" Id="{c12c861e-12d1-41ac-8a32-cf61dcb9372e}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Prüfe ob eine gleiche Nachricht bereits registriert ist
+METHOD PROTECTED M_CheckIfExists : BOOL
+
+VAR_IN_OUT
+	          io_stc_MessageOld                 :stc_Message;	// bestehende Nachricht aus dem Message Control Array
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Prüfe alle Messageeigenschaften
+IF 	 			l_stc_Message.a_stc_Line[0].str_WildCards	= io_stc_MessageOld.a_stc_Line[0].str_WildCards
+	AND_THEN 	l_stc_Message.a_stc_Line[1].str_WildCards	= io_stc_MessageOld.a_stc_Line[1].str_WildCards
+	AND_THEN 	l_stc_Message.a_stc_Line[2].str_WildCards	= io_stc_MessageOld.a_stc_Line[2].str_WildCards
+	AND_THEN 	l_stc_Message.a_stc_Line[3].str_WildCards	= io_stc_MessageOld.a_stc_Line[3].str_WildCards
+	AND_THEN 	l_stc_Message.a_stc_Line[0].di_AlarmNumber 	= io_stc_MessageOld.a_stc_Line[0].di_AlarmNumber
+	AND_THEN 	l_stc_Message.a_stc_Line[1].di_AlarmNumber 	= io_stc_MessageOld.a_stc_Line[1].di_AlarmNumber
+	AND_THEN 	l_stc_Message.a_stc_Line[2].di_AlarmNumber 	= io_stc_MessageOld.a_stc_Line[2].di_AlarmNumber
+	AND_THEN 	l_stc_Message.a_stc_Line[3].di_AlarmNumber 	= io_stc_MessageOld.a_stc_Line[3].di_AlarmNumber
+	AND_THEN 	l_stc_Message.i_CompNr 					= io_stc_MessageOld.i_CompNr
+	AND_THEN 	l_stc_Message.e_AckMode					= io_stc_MessageOld.e_AckMode
+	AND_THEN 	l_stc_Message.e_KindOfAlarm 			= io_stc_MessageOld.e_KindOfAlarm
+THEN
+	// Message identisch, return TRUE
+	M_CheckIfExists	:= TRUE;	
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Delete" Id="{29311257-1ead-4b9a-b105-a8625ee98af7}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode um die Messagekonfiguration zu löschen
+// Die Message kann anschließend mit M_Setup erneut konfiguriert werden
+METHOD PUBLIC M_Delete : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag := '';
+
+// Verzögerungszeiten zurücksetzen
+l_t_DelayOn		:= T#0MS;
+l_t_DelayOff	:= T#0MS;
+
+// Message Set Varianten zurücksetzen
+l_b_Set			:= FALSE;
+l_b_Activate	:= FALSE;
+
+// Aktiv Status zurücksetzen
+l_b_Active := FALSE;
+
+// Diag Strings zurücksetzen
+l_str_POUName	:= '';
+l_str_MsgDiag	:= '';
+
+// WarnMessage Wait Mode zurücksetzen
+l_stc_WaitSignalMode	:= E_FxCompMsgSignalMode.e_None;
+
+// Quittierung des Fehlers in Handmodus generell erlauben zurücksetzen
+l_b_AckInHand := FALSE;
+// Zwischenspeicher des letzten Zustands zurück setzen
+l_b_LastCycleState := FALSE;
+
+// Messagestruktur zurücksetzen
+MEMSET(ADR(l_stc_Message), 0, SIZEOF(l_stc_Message));
+
+// Setup Flag zurücksetzen
+l_b_Setup := FALSE;
+
+// return TRUE
+M_Delete := TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InsertMessage" Id="{5a3109e2-f9b9-447e-a104-0f89a02e8b42}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode, um eine Message ins Array der entsprechenden Message Control Structure einzutragen
+METHOD PROTECTED M_InsertMessage : BOOL]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// DiagString eintragen
+// Nur bei FPT Message, Blum Messages erzeugen aufgrund der Generierungsweise andere Diagnoseinfos
+IF NOT l_stc_Message.b_IsExtMessage
+THEN
+	l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageDiag.str_Diag := CONCAT(l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageDiag.str_Diag, l_str_MsgDiag);
+END_IF
+
+
+// Eintrag nach Messagetype unterscheiden
+CASE l_stc_Message.e_KindOfAlarm
+OF
+	// Meldung ist eine Info
+	e_MessageType.e_Info:
+	
+		// Prüfen ob noch ein Info Array Platz frei ist
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo <= (gvMsgParams.gc_by_MaxMessagesComp - 1)
+		THEN
+			// Info eintragen und Counter erhöhen
+			MEMCPY(ADR(l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Infos[l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo]), ADR(l_stc_Message), SIZEOF(stc_Message));
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo := l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo + 1;
+		ELSE
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_OverflowInfo := TRUE;
+			RETURN;
+		END_IF
+		
+		
+	// Meldung ist eine Warnung
+	e_MessageType.e_Warning:
+		
+		// Prüfen ob noch ein Warn Array Platz frei ist
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn <= (gvMsgParams.gc_by_MaxMessagesComp - 1)
+		THEN
+			// Warnung eintragen und Counter erhöhen
+			MEMCPY(ADR(l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Warnings[l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn]), ADR(l_stc_Message), SIZEOF(stc_Message));
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn := l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn + 1;
+		ELSE
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_OverflowWarn := TRUE;
+			RETURN;
+		END_IF
+		
+	// Meldung ist ein Error
+	e_MessageType.e_Error:
+		
+		// Prüfen ob noch ein Error Array Platz frei ist
+		IF l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredErr <= (gvMsgParams.gc_by_MaxMessagesComp - 1)
+		THEN
+			// Error eintragen und Counter erhöhen
+			MEMCPY(ADR(l_ref_stc_MsgCtrl.stc_MessageData.stc_Messages.a_stc_Errors[l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredErr]), ADR(l_stc_Message), SIZEOF(stc_Message));
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredErr := l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.by_RegisteredErr + 1;
+		ELSE
+			l_ref_stc_MsgCtrl.stc_MessageData.stc_MessageStatus.b_OverflowErr	:= TRUE;
+			RETURN;
+		END_IF
+END_CASE
+
+// return TRUE
+M_InsertMessage	:= TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SerialCounter" Id="{e12784fd-f3bc-4bd5-9a94-4d4432cc88b1}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode um Seriennummernzähler zu inkrementieren
+METHOD PROTECTED M_SerialCounter : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Seriennummer erhöhen, falls Obergrenze erreicht sein sollte, wieder mit 1 beginnen
+IF gvMsgParams.g_udi_SerialCounter < 4294967295 
+THEN
+	gvMsgParams.g_udi_SerialCounter	:= gvMsgParams.g_udi_SerialCounter + 1;
+ELSE
+	gvMsgParams.g_udi_SerialCounter	:= 1;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Set" Id="{b68d701f-1107-473e-a9c8-ddf9c29d5545}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode, um eine Message dauerthaft zu setzen oder rückzusetzen
+// Meldung bleibt nach einmaligem Aufruf der Methode mit TRUE dauerhaft gesetzt
+// Um die Meldung zurückzusetzen muss die Methode mit FASLE aufgerufen werden
+METHOD PUBLIC M_Set : BOOL
+VAR_INPUT
+	  i_b_Set                           :BOOL;	// Meldung setzen oder rücksetzen
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag := '';
+
+// Meldung wurde noch nicht eingerichtet
+IF NOT l_b_Setup
+THEN
+	o_str_FbDiag := '.M_Set: Meldung wurde noch nicht eingerichtet (M_Setup)';
+	RETURN;
+END_IF
+
+// Meldung noch nicht gesetzt, Set Eingang TRUE
+IF 		NOT l_b_Set
+	AND 	i_b_Set
+THEN
+	// Meldung setzen
+	l_b_Set	:= TRUE;
+	
+// Meldung bereits gesetzt, Set Eingang FALSE
+ELSIF		l_b_Set
+	AND NOT i_b_Set
+THEN
+	// Meldung rücksetzen
+	l_b_Set	:= FALSE;
+END_IF
+
+// Return TRUE
+M_Set := TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Setup" Id="{186669d5-ff2d-4d52-bb61-974815111347}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode, um eine Message einzurichten
+// Diese Methode enthält alle konfigurierbaren Parameter, wird verwendet um Blum-Messages einzurichten
+// Um die Message erneut mit anderen Parametern einrichten zu können, muss vorher einmal .M_Delete aufgerufen werden
+METHOD PUBLIC M_Setup : BOOL
+VAR_INPUT
+  i_di_MsgNo1                       : DINT;						// Nummer der Meldung in Line 1
+  i_di_MsgNo2                       : DINT			:= 0;		// Nummer der Meldung in Line 2
+  i_di_MsgNo3                       : DINT			:= 0;		// Nummer der Meldung in Line 3
+  i_di_MsgNo4                       : DINT			:= 0;		// Nummer der Meldung in Line 4
+  i_e_MsgType						: e_MessageType;			// Art der Meldung (Info/Warnung/Error)
+  i_str_Text                        : STRING(255)	:= '';		// Text der Meldung, nur PLC intern
+  i_t_DelayOn                       : TIME			:= T#0MS;	// Verzögerung, bis Message aktiv wird
+  i_t_DelayOff                      : TIME			:= T#0MS;	// Verzögerung, bis Meldung inaktiv gesetzt wird 
+  i_b_RequestReset                  : BOOL			:= FALSE;	// Die Message setzt einen ResetRequest wenn sie aktiv wird (nur bei Errors möglich, ansonsten immer FALSE)
+  i_b_AckInHandMode                 : BOOL			:= FALSE;	// Message kann im Handmodus quittiert werden und wird nur nach erneutem Auftreten erneut gesetzt (nur bei Errors möglich, ansonsten immer FALSE)
+  i_str_WildCard1                   : STRING(255)	:= '';		// Wildcard 1 für diese Message
+  i_str_WildCard2                   : STRING(255)	:= '';		// Wildcard 2 für diese Message
+  i_str_WildCard3                   : STRING(255)	:= '';		// Wildcard 3 für diese Message
+  i_str_WildCard4                   : STRING(255)	:= '';		// Wildcard 4 für diese Message
+  i_e_SignalMode					: E_FxCompMsgSignalMode	:= E_FxCompMsgSignalMode.e_None;	// SignalMode für Warte Meldungen (nur für Warnungen, ansonsten immer None)
+  i_ref_stc_MsgControl              : REFERENCE TO stc_MsgControl;								// Referece Zuweisung Component Message Control Struktur
+END_VAR
+
+VAR
+	l_str_PathBuffer	: STRING(255);											// Buffer des abgeschnitten Pfads zur Erzeugung des DiagStrings
+	l_i_InfoDepth		: INT;													// Tatsächliche DiagInfo Tiefe
+	l_a_str_Buffer		: ARRAY[0..(lc_i_MaxDiagInfoDepth - 1)] OF STRING(255);	// Array zum Buffern der extrahierten Pfad Informationen
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag 	:= '';
+
+// Prüfen ob Meldung bereits eingerichtet wurde
+IF l_b_Setup
+THEN
+	o_str_FbDiag := '.M_Setup: Meldung ist bereits eingerichtet';
+	RETURN;
+END_IF
+
+// Nummer muss einen Wert größer/gleich -4 haben und ungleich 0 sein
+IF 		i_di_MsgNo1 = 0
+	OR	i_di_MsgNo1 < -4 
+THEN
+	// ungültige Nummer
+	o_str_FbDiag := '.M_Setup: Meldungsnummer Line 1 (IN_diNr_1) muss größer -4 und ungleich 0 sein';
+	RETURN;
+END_IF
+
+// MessageType muss ungleich "None" sein
+IF i_e_MsgType = e_MessageType.e_None
+THEN
+	// ungültiger Typ
+	o_str_FbDiag := '.M_Setup: MessageType (IN_eMsgType) darf nicht "None" sein';
+	RETURN;
+END_IF
+
+// Auf valide Referenz prüfen
+IF NOT __ISVALIDREF(i_ref_stc_MsgControl)
+THEN
+	// ungültige Referenz
+	o_str_FbDiag	:= '.M_Setup: Referenz zu stc_MsgControl nicht gültig';
+	RETURN;
+END_IF
+
+// ErrorDiag String bilden
+// POU Name extrahieren
+IF NOT	Tc2_Utilities.FindAndSplitChar(
+			sSeparatorChar		:= '.',
+			pSrcString			:= ADR(l_str_Path),
+			pLeftString			:= ADR(l_str_PathBuffer),
+			nLeftSize			:= SIZEOF(l_str_PathBuffer),
+			pRightString		:= ADR(l_str_POUName),
+			nRightSize			:= SIZEOF(l_str_POUName),
+			bSearchFromRight	:= TRUE)
+THEN
+	// Fehler in Stringfunktion
+	o_str_FbDiag	:= '.M_Setup: PouName konnte nicht extrahiert werden';
+	RETURN;
+END_IF
+
+// Pfad entsprechend lc_i_MaxDiagInfoDepth zerlegen
+FOR l_i_LoopCount := 0 TO (lc_i_MaxDiagInfoDepth - 1)
+DO
+	// Pfad Info zerlegen
+	IF NOT	Tc2_Utilities.FindAndSplitChar(
+				sSeparatorChar		:= '.',
+				pSrcString			:= ADR(l_str_PathBuffer),
+				pLeftString			:= ADR(l_str_PathBuffer),
+				nLeftSize			:= SIZEOF(l_str_PathBuffer),
+				pRightString		:= ADR(l_a_str_Buffer[l_i_LoopCount]),
+				nRightSize			:= SIZEOF(l_a_str_Buffer[l_i_LoopCount]),
+				bSearchFromRight	:= TRUE)
+	THEN
+		EXIT;
+	END_IF
+	
+	// Infotiefe inkrementieren
+	l_i_InfoDepth := l_i_InfoDepth + 1;
+END_FOR
+
+// ErrorDiag je nach InfoDepth zusammenbauen
+IF l_i_InfoDepth = 0
+THEN
+	// Info Tiefe 0, nur POU Name
+	l_str_MsgDiag	:= l_str_POUName;
+ELSIF l_i_InfoDepth	= 1
+THEN
+	// Info Tiefe 1, POU Name und erste Parent-Beziehung
+	l_str_MsgDiag	:= CONCAT('.', l_str_POUName);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[0], l_str_MsgDiag);
+ELSIF l_i_InfoDepth	= 2
+THEN
+	// Info Tiefe 2, POU Name und erste und zweite Parent-Beziehung
+	l_str_MsgDiag	:= CONCAT('.', l_str_POUName);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[0], l_str_MsgDiag);
+	l_str_MsgDiag	:= CONCAT('.', l_str_MsgDiag);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[1], l_str_MsgDiag);
+END_IF
+
+// Reference zuweisen
+l_ref_stc_MsgCtrl REF= i_ref_stc_MsgControl;
+
+// Fehlerart zuweisen
+l_stc_Message.e_KindOfAlarm := i_e_MsgType;
+
+// Fehlerart spezifische Daten einfügen
+CASE i_e_MsgType OF
+	// Fehler
+	e_MessageType.e_Error:
+		// DiagInfo je nach dem ob ResetRequest gesetzt ist anfügen
+		IF i_b_RequestReset
+		THEN
+			l_str_MsgDiag := CONCAT(l_str_MsgDiag, '/ErrResetReq/');
+		ELSE
+			l_str_MsgDiag := CONCAT(l_str_MsgDiag, '/Err/');
+		END_IF
+		// SignalMode auf None setzen
+		l_stc_WaitSignalMode := E_FxCompMsgSignalMode.e_None;
+		// Quittiermode und ResetRequest festlegen
+		l_stc_Message.e_AckMode		:= e_AckMode.e_ManQuitt;
+		l_stc_Message.b_ResetReq	:= i_b_RequestReset;
+		// Quittierung um Handmodus zuweisen
+		l_b_AckInHand := i_b_AckInHandMode;
+		
+	// Warnung
+	e_MessageType.e_Warning:
+		l_str_MsgDiag := CONCAT(l_str_MsgDiag, '/Warn/');
+		// SignalMode setzen
+		l_stc_WaitSignalMode := i_e_SignalMode;
+		// Quittiermode und ResetRequest festlegen
+		l_stc_Message.e_AckMode		:= e_AckMode.e_AutoQuitt;
+		l_stc_Message.b_ResetReq	:= FALSE;
+		// Quittierung um Handmodus zuweisen
+		l_b_AckInHand := FALSE;
+		
+	// Info
+	e_MessageType.e_Info:
+		l_str_MsgDiag := CONCAT(l_str_MsgDiag, '/Info/');
+		// SignalMode auf None setzen
+		l_stc_WaitSignalMode := E_FxCompMsgSignalMode.e_None;
+		// Quittiermode und ResetRequest festlegen
+		l_stc_Message.e_AckMode		:= e_AckMode.e_AutoQuitt;
+		l_stc_Message.b_ResetReq	:= FALSE;
+		// Quittierung um Handmodus zuweisen
+		l_b_AckInHand := FALSE;
+		
+END_CASE
+
+// Fehlernummer anfügen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, TO_STRING(i_di_MsgNo1));
+// Endtrennzeichen anfügen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, '|');
+
+// Meldungsdaten zuweisen
+l_stc_Message.a_stc_Line[0].di_AlarmNumber	:= i_di_MsgNo1;
+l_stc_Message.a_stc_Line[1].di_AlarmNumber	:= i_di_MsgNo2;
+l_stc_Message.a_stc_Line[2].di_AlarmNumber	:= i_di_MsgNo3;
+l_stc_Message.a_stc_Line[3].di_AlarmNumber	:= i_di_MsgNo4;
+l_stc_Message.a_stc_Line[0].str_WildCards	:= i_str_WildCard1;
+l_stc_Message.a_stc_Line[1].str_WildCards	:= i_str_WildCard2;
+l_stc_Message.a_stc_Line[2].str_WildCards	:= i_str_WildCard3;
+l_stc_Message.a_stc_Line[3].str_WildCards	:= i_str_WildCard4;
+
+l_stc_Message.str_Text	:= i_str_Text;
+l_stc_Message.i_CompNr	:= i_ref_stc_MsgControl.i_Identifier;
+
+// Verzögerungszeiten setzen
+l_t_DelayOn		:= i_t_DelayOn;
+l_t_DelayOff	:= i_t_DelayOff;		
+
+// Meldung eingerichtet, Rückgabewert TRUE
+l_b_Setup	:= TRUE;
+M_Setup		:= TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetupErr" Id="{e1db7f62-4071-4eb2-98ca-c9cb2057c540}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode, um eine Error-Message einzurichten
+// Für Error-Messages nicht nötwendige oder obligatorische Daten werden automatisch erfasst
+// Um die Message erneut mit anderen Parametern einrichten zu können, muss vorher einmal .M_Delete aufgerufen werden
+METHOD PUBLIC M_SetupErr: BOOL
+VAR_INPUT
+	       i_di_MsgNo                        :DINT;					// Nummer der Meldung in Line 1
+	       i_str_Text                        :STRING(255)	:= '';		// Text der Meldung, nur PLC intern
+	       i_t_DelayOn                       :TIME			:= T#0MS;	// Verzögerung, bis Message aktiv wird
+	       i_t_DelayOff                      :TIME			:= T#0MS;	// Verzögerung, bis Meldung inaktiv gesetzt wird 
+	       i_b_RequestReset                  :BOOL			:= FALSE;	// Die Message setzt einen ResetRequest wenn sie aktiv wird (nur bei Errors möglich, ansonsten immer FALSE)
+	       i_b_AckInHandMode                 :BOOL			:= FALSE;	// Message kann im Handmodus quittiert werden und wird nur nach erneutem Auftreten erneut gesetzt
+	       i_str_WildCard                    :STRING(255)	:= '';		// Wildcard Line 1 für diese Message
+
+	       i_ref_stc_MsgControl              :REFERENCE TO stc_MsgControl;	// Referece Zuweisung Component Message Control Struktur
+END_VAR
+
+VAR
+	l_str_PathBuffer	: STRING(255);											// Buffer des abgeschnitten Pfads zur Erzeugung des DiagStrings
+	l_i_InfoDepth		: INT;													// Tatsächliche DiagInfo Tiefe
+	l_a_str_Buffer		: ARRAY[0..(lc_i_MaxDiagInfoDepth - 1)] OF STRING(255);	// Array zum Buffern der extrahierten Pfad Informationen
+END_VAR
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag := '';
+
+// Prüfen ob Meldung bereits eingerichtet wurde
+IF l_b_Setup
+THEN
+	o_str_FbDiag := '.M_Setup: Meldung ist bereits eingerichtet';
+	RETURN;
+END_IF
+
+// Nummer muss einen Wert größer 0 haben
+IF i_di_MsgNo <= 0
+THEN
+	// ungültige Nummer
+	o_str_FbDiag := '.M_Setup: Meldungsnummer Line 1 (IN_diNr_1) muss größer 0 sein';
+	RETURN;
+END_IF
+
+// Auf valide Referenz prüfen
+IF NOT __ISVALIDREF(i_ref_stc_MsgControl)
+THEN
+	// ungültige Referenz
+	o_str_FbDiag := '.M_Setup: Referenz zu stc_MsgControl nicht gültig';
+	RETURN;
+END_IF
+
+// ErrorDiag String bilden
+// POU Name extrahieren
+IF NOT	Tc2_Utilities.FindAndSplitChar(
+			sSeparatorChar		:= '.',
+			pSrcString			:= ADR(l_str_Path),
+			pLeftString			:= ADR(l_str_PathBuffer),
+			nLeftSize			:= SIZEOF(l_str_PathBuffer),
+			pRightString		:= ADR(l_str_POUName),
+			nRightSize			:= SIZEOF(l_str_POUName),
+			bSearchFromRight	:= TRUE)
+THEN
+	// Fehler in Stringfunktion
+	o_str_FbDiag	:= '.M_Setup: PouName konnte nicht extrahiert werden';
+	RETURN;
+END_IF
+
+// Pfad entsprechend lc_i_MaxDiagInfoDepth zerlegen
+FOR l_i_LoopCount := 0 TO (lc_i_MaxDiagInfoDepth - 1)
+DO
+	// Pfad Info zerlegen
+	IF NOT	Tc2_Utilities.FindAndSplitChar(
+				sSeparatorChar		:= '.',
+				pSrcString			:= ADR(l_str_PathBuffer),
+				pLeftString			:= ADR(l_str_PathBuffer),
+				nLeftSize			:= SIZEOF(l_str_PathBuffer),
+				pRightString		:= ADR(l_a_str_Buffer[l_i_LoopCount]),
+				nRightSize			:= SIZEOF(l_a_str_Buffer[l_i_LoopCount]),
+				bSearchFromRight	:= TRUE)
+	THEN
+		EXIT;
+	END_IF
+	
+	// Infotiefe inkrementieren
+	l_i_InfoDepth := l_i_InfoDepth + 1;
+END_FOR
+
+// ErrorDiag je nach InfoDepth zusammenbauen
+IF l_i_InfoDepth = 0
+THEN
+	// Info Tiefe 0, nur POU Name
+	l_str_MsgDiag	:= l_str_POUName;
+ELSIF l_i_InfoDepth	= 1
+THEN
+	// Info Tiefe 1, POU Name und erste Parent-Beziehung
+	l_str_MsgDiag	:= CONCAT('.', l_str_POUName);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[0], l_str_MsgDiag);
+ELSIF l_i_InfoDepth	= 2
+THEN
+	// Info Tiefe 2, POU Name und erste und zweite Parent-Beziehung
+	l_str_MsgDiag	:= CONCAT('.', l_str_POUName);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[0], l_str_MsgDiag);
+	l_str_MsgDiag	:= CONCAT('.', l_str_MsgDiag);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[1], l_str_MsgDiag);
+END_IF
+
+// Reference zuweisen
+l_ref_stc_MsgCtrl REF= i_ref_stc_MsgControl;
+
+// Messagetype zuweisen
+l_stc_Message.e_KindOfAlarm := e_MessageType.e_Error;
+
+// DiagInfo je nach dem ob ResetRequest gesetzt ist anfügen
+IF i_b_RequestReset
+THEN
+	l_str_MsgDiag := CONCAT(l_str_MsgDiag, '/ErrResetReq/');
+ELSE
+	l_str_MsgDiag := CONCAT(l_str_MsgDiag, '/Err/');
+END_IF
+// Fehlernummer anfügen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, TO_STRING(i_di_MsgNo));
+// Endtrennzeichen anfügen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, '|');
+
+// SignalMode auf None setzen
+l_stc_WaitSignalMode := E_FxCompMsgSignalMode.e_None;
+
+// Meldungsdaten zuweisen
+l_stc_Message.a_stc_Line[0].di_AlarmNumber	:= i_di_MsgNo;
+l_stc_Message.a_stc_Line[1].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[2].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[3].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[0].str_WildCards	:= i_str_WildCard;
+l_stc_Message.a_stc_Line[1].str_WildCards	:= '';
+l_stc_Message.a_stc_Line[2].str_WildCards	:= '';
+l_stc_Message.a_stc_Line[3].str_WildCards	:= '';
+
+l_stc_Message.str_Text	:= i_str_Text;
+l_stc_Message.i_CompNr	:= i_ref_stc_MsgControl.i_Identifier;
+
+// Quittiermodus und ResetRequest zuweisen
+l_stc_Message.e_AckMode		:= e_AckMode.e_ManQuitt;
+l_stc_Message.b_ResetReq	:= i_b_RequestReset;
+// Quittierung um Handmodus zuweisen
+l_b_AckInHand := i_b_AckInHandMode;
+
+// Verzögerungszeiten setzen
+l_t_DelayOn		:= i_t_DelayOn;
+l_t_DelayOff	:= i_t_DelayOff;		
+
+// Meldung eingerichtet, Rückgabewert TRUE
+l_b_Setup	:= TRUE;
+M_SetupErr	:= TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetupInfo" Id="{938da8ef-eace-4c2f-ba98-ec48429c2708}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode, um eine Info-Message einzurichten
+// Für Info-Messages nicht nötwendige oder obligatorische Daten werden automatisch erfasst
+// Um die Message erneut mit anderen Parametern einrichten zu können, muss vorher einmal .M_Delete aufgerufen werden
+METHOD PUBLIC M_SetupInfo : BOOL
+VAR_INPUT
+	       i_di_MsgNo                        :DINT;						// Nummer der Meldung in Line 1
+	       i_str_Text                        :STRING(255)	:= '';		// Text der Meldung, nur PLC intern
+	       i_t_DelayOn                       :TIME			:= T#0MS;	// Verzögerung, bis Message aktiv wird
+	       i_t_DelayOff                      :TIME			:= T#0MS;	// Verzögerung, bis Meldung inaktiv gesetzt wird 
+	       i_str_WildCard                    :STRING(255)	:= '';		// Wildcard Line 1 für diese Message
+
+	       i_ref_stc_MsgControl              :REFERENCE TO stc_MsgControl;	// Referece Zuweisung Component Message Control Struktur
+END_VAR
+
+VAR
+	l_str_PathBuffer	: STRING(255);											// Buffer des abgeschnitten Pfads zur Erzeugung des DiagStrings
+	l_i_InfoDepth		: INT;													// Tatsächliche DiagInfo Tiefe
+	l_a_str_Buffer		: ARRAY[0..(lc_i_MaxDiagInfoDepth - 1)] OF STRING(255);	// Array zum Buffern der extrahierten Pfad Informationen
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag := '';
+
+// Prüfen ob Meldung bereits eingerichtet wurde
+IF l_b_Setup
+THEN
+	o_str_FbDiag := '.M_Setup: Meldung ist bereits eingerichtet';
+	RETURN;
+END_IF
+
+// Nummer muss einen Wert größer 0 haben
+IF i_di_MsgNo <= 0
+THEN
+	// ungültige Nummer
+	o_str_FbDiag := '.M_Setup: Meldungsnummer Line 1 (IN_diNr_1) muss größer 0 sein';
+	RETURN;
+END_IF
+
+// Auf valide Referenz prüfen
+IF NOT __ISVALIDREF(i_ref_stc_MsgControl)
+THEN
+	// ungültige Referenz
+	o_str_FbDiag := '.M_Setup: Referenz zu stc_MsgControl nicht gültig';
+	RETURN;
+END_IF
+
+// ErrorDiag String bilden
+// POU Name extrahieren
+IF NOT	Tc2_Utilities.FindAndSplitChar(
+			sSeparatorChar		:= '.',
+			pSrcString			:= ADR(l_str_Path),
+			pLeftString			:= ADR(l_str_PathBuffer),
+			nLeftSize			:= SIZEOF(l_str_PathBuffer),
+			pRightString		:= ADR(l_str_POUName),
+			nRightSize			:= SIZEOF(l_str_POUName),
+			bSearchFromRight	:= TRUE)
+THEN
+	// Fehler in Stringfunktion
+	o_str_FbDiag	:= '.M_Setup: PouName konnte nicht extrahiert werden';
+	RETURN;
+END_IF
+
+// Pfad entsprechend lc_i_MaxDiagInfoDepth zerlegen
+FOR l_i_LoopCount := 0 TO (lc_i_MaxDiagInfoDepth - 1)
+DO
+	// Pfad Info zerlegen
+	IF NOT	Tc2_Utilities.FindAndSplitChar(
+				sSeparatorChar		:= '.',
+				pSrcString			:= ADR(l_str_PathBuffer),
+				pLeftString			:= ADR(l_str_PathBuffer),
+				nLeftSize			:= SIZEOF(l_str_PathBuffer),
+				pRightString		:= ADR(l_a_str_Buffer[l_i_LoopCount]),
+				nRightSize			:= SIZEOF(l_a_str_Buffer[l_i_LoopCount]),
+				bSearchFromRight	:= TRUE)
+	THEN
+		EXIT;
+	END_IF
+	
+	// Infotiefe inkrementieren
+	l_i_InfoDepth := l_i_InfoDepth + 1;
+END_FOR
+
+// ErrorDiag je nach InfoDepth zusammenbauen
+IF l_i_InfoDepth = 0
+THEN
+	// Info Tiefe 0, nur POU Name
+	l_str_MsgDiag	:= l_str_POUName;
+ELSIF l_i_InfoDepth	= 1
+THEN
+	// Info Tiefe 1, POU Name und erste Parent-Beziehung
+	l_str_MsgDiag	:= CONCAT('.', l_str_POUName);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[0], l_str_MsgDiag);
+ELSIF l_i_InfoDepth	= 2
+THEN
+	// Info Tiefe 2, POU Name und erste und zweite Parent-Beziehung
+	l_str_MsgDiag	:= CONCAT('.', l_str_POUName);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[0], l_str_MsgDiag);
+	l_str_MsgDiag	:= CONCAT('.', l_str_MsgDiag);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[1], l_str_MsgDiag);
+END_IF
+
+// Reference zuweisen
+l_ref_stc_MsgCtrl REF= i_ref_stc_MsgControl;
+
+// Messagetype zuweisen
+l_stc_Message.e_KindOfAlarm := e_MessageType.e_Info;
+
+// DiagInfo setzen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, '/Info/');
+// Fehlernummer anfügen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, TO_STRING(i_di_MsgNo));
+// Endtrennzeichen anfügen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, '|');
+
+// SignalMode auf None setzen
+l_stc_WaitSignalMode := E_FxCompMsgSignalMode.e_None;
+
+// Meldungsdaten zuweisen
+l_stc_Message.a_stc_Line[0].di_AlarmNumber	:= i_di_MsgNo;
+l_stc_Message.a_stc_Line[1].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[2].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[3].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[0].str_WildCards	:= i_str_WildCard;
+l_stc_Message.a_stc_Line[1].str_WildCards	:= '';
+l_stc_Message.a_stc_Line[2].str_WildCards	:= '';
+l_stc_Message.a_stc_Line[3].str_WildCards	:= '';
+
+l_stc_Message.str_Text	:= i_str_Text;
+l_stc_Message.i_CompNr	:= i_ref_stc_MsgControl.i_Identifier;
+
+// Quittiermodus und ResetRequest zuweisen
+l_stc_Message.e_AckMode		:= e_AckMode.e_AutoQuitt;
+l_stc_Message.b_ResetReq	:= FALSE;
+// Quittierung um Handmodus zuweisen
+l_b_AckInHand := FALSE;
+
+// Verzögerungszeiten setzen
+l_t_DelayOn		:= i_t_DelayOn;
+l_t_DelayOff	:= i_t_DelayOff;		
+
+// Meldung eingerichtet, Rückgabewert TRUE
+l_b_Setup	:= TRUE;
+M_SetupInfo	:= TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetupWarn" Id="{27d3e24b-aa6d-43e3-a044-e9f84ccaf50d}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode, um eine Message einzurichten
+// Für Warn-Messages nicht nötwendige oder obligatorische Daten werden automatisch erfasst
+// Um die Message erneut mit anderen Parametern einrichten zu können, muss vorher einmal .M_Delete aufgerufen werden
+METHOD PUBLIC M_SetupWarn: BOOL
+VAR_INPUT
+	i_di_MsgNo		: DINT;						// Nummer der Meldung in Line 1
+	i_str_Text		: STRING(255)	:= '';		// Text der Meldung, nur PLC intern
+	i_t_DelayOn		: TIME			:= T#0MS;	// Verzögerung, bis Message aktiv wird
+	i_t_DelayOff	: TIME			:= T#0MS;	// Verzögerung, bis Meldung inaktiv gesetzt wird 
+	i_str_WildCard	: STRING(255)	:= '';		// Wildcard Line 1 für diese Message
+	
+	i_e_SignalMode			: E_FxCompMsgSignalMode	:= E_FxCompMsgSignalMode.e_None;	// SignalMode für Warte Meldungen (nur für Warnungen, ansonsten immer None)
+	i_ref_stc_MsgControl	: REFERENCE TO stc_MsgControl;								// Referece Zuweisung Component Message Control Struktur
+END_VAR
+
+VAR
+	l_str_PathBuffer	: STRING(255);											// Buffer des abgeschnitten Pfads zur Erzeugung des DiagStrings
+	l_i_InfoDepth		: INT;													// Tatsächliche DiagInfo Tiefe
+	l_a_str_Buffer		: ARRAY[0..(lc_i_MaxDiagInfoDepth - 1)] OF STRING(255);	// Array zum Buffern der extrahierten Pfad Informationen
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag := '';
+
+// Prüfen ob Meldung bereits eingerichtet wurde
+IF l_b_Setup
+THEN
+	o_str_FbDiag := '.M_Setup: Meldung ist bereits eingerichtet';
+	RETURN;
+END_IF
+
+// Nummer muss einen Wert größer 0 haben
+IF i_di_MsgNo <= 0
+THEN
+	// ungültige Nummer
+	o_str_FbDiag := '.M_Setup: Meldungsnummer Line 1 (IN_diNr_1) muss größer 0 sein';
+	RETURN;
+END_IF
+
+// Auf valide Referenz prüfen
+IF NOT __ISVALIDREF(i_ref_stc_MsgControl)
+THEN
+	// ungültige Referenz
+	o_str_FbDiag := '.M_Setup: Referenz zu stc_MsgControl nicht gültig';
+	RETURN;
+END_IF
+
+// ErrorDiag String bilden
+// POU Name extrahieren
+IF NOT	Tc2_Utilities.FindAndSplitChar(
+			sSeparatorChar		:= '.',
+			pSrcString			:= ADR(l_str_Path),
+			pLeftString			:= ADR(l_str_PathBuffer),
+			nLeftSize			:= SIZEOF(l_str_PathBuffer),
+			pRightString		:= ADR(l_str_POUName),
+			nRightSize			:= SIZEOF(l_str_POUName),
+			bSearchFromRight	:= TRUE)
+THEN
+	// Fehler in Stringfunktion
+	o_str_FbDiag	:= '.M_Setup: PouName konnte nicht extrahiert werden';
+	RETURN;
+END_IF
+
+// Pfad entsprechend lc_i_MaxDiagInfoDepth zerlegen
+FOR l_i_LoopCount := 0 TO (lc_i_MaxDiagInfoDepth - 1)
+DO
+	// Pfad Info zerlegen
+	IF NOT	Tc2_Utilities.FindAndSplitChar(
+				sSeparatorChar		:= '.',
+				pSrcString			:= ADR(l_str_PathBuffer),
+				pLeftString			:= ADR(l_str_PathBuffer),
+				nLeftSize			:= SIZEOF(l_str_PathBuffer),
+				pRightString		:= ADR(l_a_str_Buffer[l_i_LoopCount]),
+				nRightSize			:= SIZEOF(l_a_str_Buffer[l_i_LoopCount]),
+				bSearchFromRight	:= TRUE)
+	THEN
+		EXIT;
+	END_IF
+	
+	// Infotiefe inkrementieren
+	l_i_InfoDepth := l_i_InfoDepth + 1;
+END_FOR
+
+// ErrorDiag je nach InfoDepth zusammenbauen
+IF l_i_InfoDepth = 0
+THEN
+	// Info Tiefe 0, nur POU Name
+	l_str_MsgDiag	:= l_str_POUName;
+ELSIF l_i_InfoDepth	= 1
+THEN
+	// Info Tiefe 1, POU Name und erste Parent-Beziehung
+	l_str_MsgDiag	:= CONCAT('.', l_str_POUName);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[0], l_str_MsgDiag);
+ELSIF l_i_InfoDepth	= 2
+THEN
+	// Info Tiefe 2, POU Name und erste und zweite Parent-Beziehung
+	l_str_MsgDiag	:= CONCAT('.', l_str_POUName);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[0], l_str_MsgDiag);
+	l_str_MsgDiag	:= CONCAT('.', l_str_MsgDiag);
+	l_str_MsgDiag	:= CONCAT(l_a_str_Buffer[1], l_str_MsgDiag);
+END_IF
+
+// Reference zuweisen
+l_ref_stc_MsgCtrl REF= i_ref_stc_MsgControl;
+
+// Messagetype zuweisen
+l_stc_Message.e_KindOfAlarm := e_MessageType.e_Warning;
+
+// DiagInfo setzen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, '/Warn/');
+// Fehlernummer anfügen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, TO_STRING(i_di_MsgNo));
+// Endtrennzeichen anfügen
+l_str_MsgDiag := CONCAT(l_str_MsgDiag, '|');
+
+// SignalMode setzen
+l_stc_WaitSignalMode := i_e_SignalMode;
+
+// Meldungsdaten zuweisen
+l_stc_Message.a_stc_Line[0].di_AlarmNumber	:= i_di_MsgNo;
+l_stc_Message.a_stc_Line[1].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[2].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[3].di_AlarmNumber	:= 0;
+l_stc_Message.a_stc_Line[0].str_WildCards	:= i_str_WildCard;
+l_stc_Message.a_stc_Line[1].str_WildCards	:= '';
+l_stc_Message.a_stc_Line[2].str_WildCards	:= '';
+l_stc_Message.a_stc_Line[3].str_WildCards	:= '';
+
+l_stc_Message.str_Text	:= i_str_Text;
+l_stc_Message.i_CompNr	:= i_ref_stc_MsgControl.i_Identifier;
+
+// Quittiermodus und ResetRequest zuweisen
+l_stc_Message.e_AckMode		:= e_AckMode.e_AutoQuitt;
+l_stc_Message.b_ResetReq	:= FALSE;
+// Quittierung um Handmodus zuweisen
+l_b_AckInHand := FALSE;
+
+// Verzögerungszeiten setzen
+l_t_DelayOn		:= i_t_DelayOn;
+l_t_DelayOff	:= i_t_DelayOff;		
+
+// Meldung eingerichtet, Rückgabewert TRUE
+l_b_Setup	:= TRUE;
+M_SetupWarn	:= TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_UpdateWildcards" Id="{e3ae0afb-d1f9-4db9-8904-e64b73760e6c}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Methode, um die Wildcards Message zu ändern
+// Die Meldung muss dabei inaktiv sein, aktive Meldungen dürfen nicht verändert werden
+METHOD PUBLIC M_UpdateWildcards : BOOL
+VAR_INPUT
+	i_str_WildCard	: STRING(255)	:= '';		// Wildcard Line 1 für diese Message
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Reset FbDiag
+o_str_FbDiag := '';
+
+// Meldung wurde noch nicht eingerichtet
+IF NOT l_b_Setup
+THEN
+	o_str_FbDiag := '.M_UpdateWildcards: Meldung wurde noch nicht eingerichtet (M_Setup)';
+	RETURN;
+END_IF
+
+// Prüfen ob Message aktiv ist
+IF l_b_Active
+THEN
+	o_str_FbDiag	:= '.M_UpdateWildcards: Meldung ist aktiv, Wildcards können nicht geändert werden';
+	RETURN;
+END_IF
+
+// Neue Wildcards eintragen
+l_stc_Message.a_stc_Line[0].str_WildCards	:= i_str_WildCard;
+l_stc_Message.a_stc_Line[1].str_WildCards	:= '';
+l_stc_Message.a_stc_Line[2].str_WildCards	:= '';
+l_stc_Message.a_stc_Line[3].str_WildCards	:= '';
+
+// Return TRUE
+M_UpdateWildcards := TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_IsActive" Id="{9b9249b0-b584-48bc-b4c7-c9fccc5d2204}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Gibt an ob die Meldung aktiv ist
+PROPERTY PUBLIC P_IsActive : BOOL]]></Declaration>
+      <Get Name="Get" Id="{ac1fb21a-4fc9-4286-9d60-0f1eeedd4529}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[// boActive (TRUE/FALSE) zurückgeben
+P_IsActive	:= l_b_Active;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_IsSet" Id="{c7476a70-521b-4f8c-a29d-c419cc15fe13}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Gibt an ob die Meldung korrekt gesetzt wurde
+PROPERTY PUBLIC P_IsSet : BOOL]]></Declaration>
+      <Get Name="Get" Id="{4fbc18bd-00e3-4ba0-9aa2-2ab61b294196}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[// boSet (TRUE/FALSE) zurückgeben
+P_IsSet	:= l_b_Set;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_IsSetUp" Id="{8a0a1ae6-4e95-4216-8e18-b4dbdb73db07}" FolderPath="_Public\">
+      <Declaration><![CDATA[// Gibt an ob die Meldung korrekt konfiguriert wurde
+PROPERTY PUBLIC P_IsSetUp : BOOL]]></Declaration>
+      <Get Name="Get" Id="{5ea53920-40f6-4fdc-8212-359c203a4bb5}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[// boSetup (TRUE/FALSE) zurückgeben
+P_IsSetUp	:= l_b_Setup;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+  </POU>
+</TcPlcObject>

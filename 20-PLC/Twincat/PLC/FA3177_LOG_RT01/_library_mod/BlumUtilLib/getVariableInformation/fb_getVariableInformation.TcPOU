@@ -1,0 +1,186 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_getVariableInformation" Id="{8a12b773-6605-4742-b56f-954f5c87210d}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_getVariableInformation
+(*
+short description	:	Liest Informationen über eine Variable aus (Name, Kommentar, Datentyp, Größe, Wert)
+versionNo.			:	1.00
+adaptationNo. 		:	1.00  
+date					:	2024-07-10
+programmer			:	Alge Thomas
+TwinCAT support	:  TC3
+
+(c) BLUM 2022
+changes to version      :  ?.??     on <yyyy-mm-dd> by <name>:	 	- ....
+------------------------------------------------------------------------------------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: 	- ....
+
+Kurzbeschreibung:
+Dieser Baustein ermittelt Informationen über die am Eingang "i_variable" angehängte Variable.
+- Variablenname
+- Datentyp
+- Speicheradresse
+- Größe
+- Wert
+- Kommentar
+*)
+VAR_INPUT
+	i_variable	:ANY;							//Variable für die die Informationen gesammelt werden sollen
+	i_b_execute	:BOOL;						//Führt die Abfrage aus
+END_VAR
+VAR_OUTPUT
+	o_b_busy		:BOOL;						//Abfrage aktiv
+	o_b_error	:BOOL;						//Es liegt ein Fehler an. (Werte unterschiedlich, Beschaltung falsch....)
+	o_str_error :STRING;						//Detailliertere Fehlerinfos
+	o_str_varName								:STRING(255);									//Ermittelter Variablenname
+	o_symInfo									:SYMINFOSTRUCT;								//Struktur mit Informationen zum Symbol
+
+
+END_VAR
+VAR
+		//Schrittkette für das Auslesen der Symbolinformationen
+	l_i_stepCounterMainSequence			:(sc_waitForExecute	:=0,
+													  sc_set_RW_parameters ,
+													  sc_adsReadWrite,
+													  sc_set_SymbolInfo_parameters ,
+													  sc_adsReadSymbolInfo,
+													  sc_done,
+													  sc_error):=0;
+													  
+	l_fb_AdsRWEx								:ADSRDWRTEX := (IDXGRP := 16#40A1, IDXOFFS := 0); //ADS Baustein zum lesen/schreiben
+	
+	l_fb_plcReadSymbolInfoByName			:Tc2_Utilities.PLC_ReadSymInfoByName;	//Baustein zum Auslesen von Symbolinformationen via Variablenname
+	l_uli_Mem_InitInfo						:ARRAY[0..1] OF ULINT;						//Speicher mit ADR und SIZEOF der jeweiligen Variable für die der Variablenname gelesene werden soll
+	l_udi_occ									:UDINT := 4294967295;
+
+	l_usi_iterationCounter							:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycle										:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)	
+    {attribute 'instance-path'} 
+    {attribute 'noinit'} 
+    l_strPath : STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 				
+
+								  
+END_VAR
+VAR CONSTANT
+		lc_usi_maximumNumberOfIterations				:USINT := USINT#50;					(* Maximale Anzahl von Iterationen der Schrittkette *)
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_usi_iterationCounter := 0 TO lc_usi_maximumNumberOfIterations DO l_b_loopCycle := FALSE;
+
+	CASE l_i_stepCounterMainSequence OF
+
+
+		sc_waitForExecute:(* Warte auf Kommando ausführen (execute) *)	
+			IF i_b_execute THEN
+				o_b_busy := TRUE;
+				(* init get sybol name *)	
+				l_uli_Mem_InitInfo[0]					:= i_variable.pValue;
+				l_uli_Mem_InitInfo[1]					:= TO_ULINT(i_variable.diSize);
+				l_fb_AdsRWEx.PORT							:= TwinCAT_SystemInfoVarList._AppInfo.AdsPort;
+				l_fb_plcReadSymbolInfoByName.PORT 	:= TwinCAT_SystemInfoVarList._AppInfo.AdsPort;
+				o_b_error									:= FALSE;
+				o_str_error									:= '';
+				a_nextStepMainSequence();
+			END_IF
+	
+	
+	sc_set_RW_parameters:	(* start get symbol name *)
+		IF (l_uli_Mem_InitInfo[0] <> 0) AND (l_uli_Mem_InitInfo[1] <> 0) THEN		
+			l_fb_AdsRWEx.DESTADDR	:= ADR(o_str_varName);
+			l_fb_AdsRWEx.READLEN		:= SIZEOF(o_str_varName);
+			l_fb_AdsRWEx.SRCADDR		:= ADR(l_uli_Mem_InitInfo);
+			l_fb_AdsRWEx.WRITELEN	:= SIZEOF(l_uli_Mem_InitInfo);
+			l_fb_AdsRWEx (WRTRD		:= FALSE);
+			l_fb_AdsRWEx (WRTRD		:= TRUE);
+			a_nextStepMainSequence();
+		ELSE
+			o_str_error := 'symbol handle not valid';
+			l_i_stepCounterMainSequence 		:= sc_error;
+		END_IF
+	
+		
+	sc_adsReadWrite: (* get symbol name *)
+		l_fb_AdsRWEx (WRTRD := FALSE);
+		IF (NOT l_fb_AdsRWEx.BUSY) THEN
+			IF (NOT l_fb_AdsRWEx.ERR) THEN
+				a_nextStepMainSequence();
+			ELSE				
+				o_str_error := CONCAT('ProgramError during reading symbol name, AdsError ADSRDWRTEX: ',TO_STRING (l_fb_AdsRWEx.ERRID));
+				l_i_stepCounterMainSequence 		:= sc_error;
+			END_IF
+		END_IF
+	
+
+	sc_set_SymbolInfo_parameters:
+		l_fb_plcReadSymbolInfoByName.SYMNAME := o_str_varName;
+		l_fb_plcReadSymbolInfoByName(START:=FALSE); 
+		l_fb_plcReadSymbolInfoByName(START:=TRUE);
+		a_nextStepMainSequence();
+
+		
+	sc_adsReadSymbolInfo:
+		l_fb_plcReadSymbolInfoByName(START:=FALSE); 
+		IF (NOT l_fb_plcReadSymbolInfoByName.BUSY) THEN
+			IF (NOT l_fb_plcReadSymbolInfoByName.ERR) THEN
+				o_symInfo							 	:= l_fb_plcReadSymbolInfoByName.SYMINFO;
+				a_nextStepMainSequence();
+			ELSE
+				o_str_error := CONCAT('ProgramError during reading symbol information, AdsError plcReadSymbolInfoByName: ',TO_STRING (l_fb_plcReadSymbolInfoByName.ERRID));
+				l_i_stepCounterMainSequence 		:= sc_error;
+			END_IF
+		END_IF
+
+
+	
+	sc_done:	(* init finished *)
+			o_b_busy := FALSE;
+			IF NOT i_b_execute THEN
+				l_i_stepCounterMainSequence := sc_waitForExecute;
+			END_IF
+		
+			
+	sc_error: (* Fehler ausgeben *)
+			o_b_error := TRUE;
+			o_b_busy	:= FALSE;
+
+			IF NOT i_b_execute THEN
+				l_i_stepCounterMainSequence := sc_waitForExecute;
+			END_IF
+END_CASE
+
+	IF NOT l_b_loopCycle THEN
+		EXIT;
+	END_IF
+
+END_FOR]]></ST>
+    </Implementation>
+    <Action Name="a_loopCycle" Id="{75253d47-534d-4a4f-bc0b-4fba2c94c6b1}">
+      <Implementation>
+        <ST><![CDATA[(* Anforderung nächsten Schritt im gleichen Zyklus aufrufen *)
+
+l_b_loopCycle := TRUE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_nextStepMainSequence" Id="{7f3e6806-85b3-4bd2-bba1-e54e17a934a2}">
+      <Implementation>
+        <ST><![CDATA[(* Gehe zu nächstem Schritt Hauptschrittkette *)
+
+l_i_stepCounterMainSequence := l_i_stepCounterMainSequence + INT#1;
+a_loopCycle();]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="fb_getVariableInformation">
+      <LineId Id="3" Count="86" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_getVariableInformation.a_loopCycle">
+      <LineId Id="2" Count="1" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_getVariableInformation.a_nextStepMainSequence">
+      <LineId Id="2" Count="2" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

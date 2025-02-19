@@ -1,0 +1,56 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_i4_GML_Programs" Id="{554d925b-ef23-47f1-b5b3-20eedf187616}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_i4_GML_Programs
+VAR
+	l_udi_occ :UDINT;
+	l_b_fisc :BOOL := TRUE;
+	l_fbGMLManagement :fbGMLManagement:=(ExtCmdActive:= TRUE);	
+	l_i_GMLStop_causedByProgramstopError :INT:=1;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_fbGMLManagement.a_begin();
+l_fbGMLManagement();
+
+(*
+==============================
+= FIRST SCAN OR ONLINECHANGE =
+==============================
+*)
+IF l_b_fisc OR (_AppInfo.OnlineChangeCnt <> l_udi_occ) THEN
+	l_udi_occ := _AppInfo.OnlineChangeCnt;
+	l_b_fisc := FALSE;
+	p_i4_handling.i_ptui_functionReady_Counter										:= ADR(_modulInternal[_i_currModuleNumbTaskA].FunctionReady_Counter_handling);
+	p_i4_handling.i_ptui_FunctionReady_Counter_initialHandlingAndHandling			:= ADR(_modulInternal[_i_currModuleNumbTaskA].FunctionReady_Counter_initialHandlingAndHandling);
+	p_i4_handling.i_ptb_callPermission												:= ADR(_modulInternal[_i_currModuleNumbTaskA].EnableHandling);
+	p_i4_handling.i_ptb_resetReady													:= ADR(_ModulInternal[_i_currModuleNumbTaskA].ResetHandlingReady);
+	p_i4_handling.i_ptb_gmlBreak													:= ADR(_modulInternal[_i_currModuleNumbTaskA].GmlBreak);
+	p_i4_handling.i_ptb_NoGmlStepActive												:= ADR(_modulInternal[_i_currModuleNumbTaskA].NoGmlStepActive);
+	p_i4_handling.i_ptb_Automatic													:= ADR(_modulInternal[_i_currModuleNumbTaskA].Automatic);
+	p_i4_handling.i_ptb_StepForward													:= ADR(_modulInternal[_i_currModuleNumbTaskA].StepForward);
+	p_i4_handling.i_ptb_ProgramStop													:= ADR(_modulInternal[_i_currModuleNumbTaskA].ProgramStop);
+	p_i4_handling.i_pti_GMLStop_causedByProgramstopError							:= ADR(l_i_GMLStop_causedByProgramstopError);
+	p_i4_handling.i_ptb_ResetSswFunctions											:= ADR(_modulInternal[_i_currModuleNumbTaskA].ResetSswAndFunctions);
+	p_i4_handling.i_ptb_InitHandlingReady											:= ADR(_modulInternal[_i_currModuleNumbTaskA].InitialHandlingReady);
+END_IF
+
+
+
+(*
+============
+= HANDLING =
+============
+*)
+IF _modulInternal[_i_currModuleNumbTaskA].EnableHandling THEN
+	IF NOT(p_i4_handling.o_b_callGmlDrawingInEC) THEN	(* V2.06 *)
+		l_fbGMLManagement.M_registerMsgComp('p_i4_handling');
+		p_i4_handling();
+	END_IF
+END_IF
+p_i4_handling.a_CyclicFunctionCalls();
+
+l_fbGMLManagement.a_end();]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

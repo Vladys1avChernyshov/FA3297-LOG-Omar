@@ -1,0 +1,175 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FB_EcGetConfSlaves" Id="{6cb24200-7a93-4746-a958-99ed98ef19da}" SpecialFunc="None">
+    <Declaration><![CDATA[//----------------------------------------------------------
+//FxStdLib
+
+FUNCTION_BLOCK FB_EcGetConfSlaves
+(* The FB_EcGetConfSlaves gets the configured EtherCAT slaves.*)
+VAR_INPUT
+	   i_NetId                               :T_AmsNetId ; 	(*AmsNetId of the EtherCAT master device.*)
+	   i_ptr_a_ArrEcConfSlaveInfo            :POINTER TO ARRAY[0..EC_MAX_SLAVES] OF ST_EcSlaveConfigData;
+	   i_ui_Slaves                           :UINT;		//Number of configured slaves
+	   i_b_Execute                           :BOOL;
+	   i_t_Timeout                           :TIME := DEFAULT_ADS_TIMEOUT;(* States the time before the function is cancelled. *)
+END_VAR
+VAR_OUTPUT
+	{attribute 'no_init'}
+	{attribute 'init_namespace'}
+	   o_str_Namespace                       :STRING;
+    {attribute 'instance-path'}
+    {attribute 'no_init'}
+	   o_str_Path                            :STRING;
+	   o_b_Busy                              :BOOL;
+	   o_b_Error                             :BOOL;
+	   o_udi_ErrorId                         :UDINT;
+	   o_ui_SlavesOut                        :UINT;		//ASO: Vergleichen mit FB_GetSlaveCount!!!
+	   o_i_ErrorState                        :INT;
+END_VAR
+VAR
+//	 l_ui_TotalSlaves                        :UINT;
+END_VAR
+VAR
+	   l_i_State                             :INT;
+	   l_fb_RTrigExecute                     :R_TRIG;
+	   l_AdsRead                             :ADSREAD;
+	   l_udi_IdxOffs                         :UDINT;
+	   l_ui_Index                            :UINT;
+	   l_ui_BlockIndex                       :UINT;
+	   l_ui_SlavesRead                       :UINT;
+	   l_LocalInfo                           :ST_EcSlaveConfigData;
+END_VAR
+VAR CONSTANT
+	   lc_dw_SdoIdxSbpSlaveconfigdatastart   :DWORD := 16#00_00_80_00;
+	   lc_dw_SdoIdxSbpConfiguredslaves       :DWORD := 16#00_00_F0_20;
+	   lc_dw_AdsioffsEcatCoeCompleteaccess   :DWORD := 16#00_00_01_00;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_fb_RTrigExecute(CLK:= i_b_Execute);
+CASE l_i_State OF
+0:
+IF l_fb_RTrigExecute.Q THEN
+	o_b_Busy := TRUE;
+	i_b_Execute := FALSE;
+	o_b_Error := FALSE;
+	o_udi_ErrorId := 0;
+	l_i_State := 120;
+	o_ui_SlavesOut := 0;
+	l_ui_SlavesRead := 0;
+	//nTotalSlaves:= 0;
+	l_ui_BlockIndex := 0;
+	l_ui_Index := 0;
+	l_AdsRead( READ:= FALSE);
+	
+	IF i_ptr_a_ArrEcConfSlaveInfo <> 0 THEN
+		MEMSET( i_ptr_a_ArrEcConfSlaveInfo, 0, SIZEOF(i_ptr_a_ArrEcConfSlaveInfo^[0]) * i_ui_Slaves);
+		IF i_ui_Slaves <> 0 AND SIZEOF(i_ptr_a_ArrEcConfSlaveInfo^) >= SIZEOF(i_ptr_a_ArrEcConfSlaveInfo^[0]) * i_ui_Slaves THEN	//Buffer size correct THEN
+				l_i_State := 100;
+		ELSE
+			o_b_Busy 	:= FALSE;
+			o_b_Error 	:= TRUE;
+			o_udi_ErrorId 	:= 1797;	//Buffer size incorrect
+			o_i_ErrorState := l_i_State;
+			l_i_State 	:= 0;
+		END_IF
+	ELSE
+		o_b_Busy 	:= FALSE;
+		o_b_Error 	:= TRUE;
+		o_udi_ErrorId 	:= 1798; // invalid parameter value(s) 
+		l_i_State 	:= 0;	
+	END_IF
+END_IF
+100:
+		(* read number of  configured slaves from master object dir  *)
+		l_udi_IdxOffs := SHL(lc_dw_SdoIdxSbpConfiguredslaves + l_ui_BlockIndex, 16) OR 16#00_00_00_00; (*subindex 0*)
+		l_AdsRead(
+			NETID:= i_NetId,
+			PORT:= EC_AMSPORT_MASTER,
+			IDXGRP:= EC_ADS_IGRP_CANOPEN_SDO,
+			IDXOFFS:= l_udi_IdxOffs,
+			LEN:= SIZEOF(l_ui_SlavesRead),
+			DESTADDR:= ADR(l_ui_SlavesRead),
+			READ:= TRUE,
+			TMOUT:= i_t_Timeout);	
+
+	IF NOT l_AdsRead.BUSY THEN
+		IF l_AdsRead.ERR THEN
+			IF l_ui_BlockIndex = 0 THEN
+				o_b_Error := TRUE;
+				o_udi_ErrorId := l_AdsRead.ERRID;
+				o_i_ErrorState := l_i_State;
+				l_i_State := 0;
+				o_b_Busy := FALSE;
+			ELSE
+				IF l_AdsRead.ERRID = 16#703 THEN
+					(* invalid offset, no next block of 128 slaves available, continue *)
+					l_i_State := 300; (*  *)
+				ELSE
+					(* report error *)
+					o_b_Error := TRUE;
+					o_udi_ErrorId := l_AdsRead.ERRID;
+					o_i_ErrorState := l_i_State;
+					o_b_Busy := FALSE;
+					l_i_State := 0; //Back to start
+				END_IF
+			END_IF
+		ELSE
+			o_ui_SlavesOut := o_ui_SlavesOut + l_ui_SlavesRead;
+			IF (l_ui_SlavesRead = 128) AND (o_ui_SlavesOut < i_ui_Slaves) THEN
+				(* read next block of 128 slaves *)
+				l_ui_BlockIndex := l_ui_BlockIndex + 1;
+				l_ui_SlavesRead := 0;
+			ELSE
+				l_i_State := 300; (*  *)
+			END_IF
+		END_IF;
+		l_AdsRead(READ:= FALSE);
+	END_IF;
+
+(* read configured slaves from master object dir  *)
+300:
+	l_udi_IdxOffs := SHL(lc_dw_SdoIdxSbpSlaveconfigdatastart+l_ui_Index,16) OR lc_dw_AdsioffsEcatCoeCompleteaccess;
+	l_AdsRead(
+		NETID:= i_NetId,
+		PORT:= EC_AMSPORT_MASTER,
+		IDXGRP:= EC_ADS_IGRP_CANOPEN_SDO,
+		IDXOFFS:= l_udi_IdxOffs,
+		LEN:= SIZEOF(l_LocalInfo),
+		DESTADDR:= ADR(l_LocalInfo),
+		READ:= TRUE,
+		TMOUT:= i_t_Timeout);
+	IF NOT l_AdsRead.BUSY THEN
+		(*check error and  noOfSlaves > max*)
+		IF l_AdsRead.ERR THEN
+			IF l_AdsRead.ERR THEN
+				o_b_Error := TRUE;
+				o_udi_ErrorId := l_AdsRead.ERRID;
+				o_i_ErrorState := l_i_State;
+				o_b_Busy := FALSE;
+				l_i_State := 0; //back to start
+				//delete data of the current slave
+				MEMSET( i_ptr_a_ArrEcConfSlaveInfo + UINT_TO_UDINT(l_ui_Index)*SIZEOF(l_LocalInfo), 0, SIZEOF(i_ptr_a_ArrEcConfSlaveInfo^[0])); 
+			END_IF;
+		ELSE
+			(* copy results to array *)
+			MEMCPY(i_ptr_a_ArrEcConfSlaveInfo + UINT_TO_UDINT(l_ui_Index)*SIZEOF(l_LocalInfo), ADR(l_LocalInfo), SIZEOF(l_LocalInfo));
+			l_ui_Index := l_ui_Index + 1;
+			IF l_ui_Index >= o_ui_SlavesOut THEN
+				o_b_Busy := FALSE;
+				l_i_State := 0; (* back to start *)
+			ELSE
+				l_i_State := 300; (* read next entry*)
+			END_IF;
+		END_IF;
+		l_AdsRead(READ:= FALSE);
+	END_IF;
+ELSE
+	; (* not supported *)
+END_CASE;]]></ST>
+    </Implementation>
+    <LineIds Name="FB_EcGetConfSlaves">
+      <LineId Id="3" Count="119" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

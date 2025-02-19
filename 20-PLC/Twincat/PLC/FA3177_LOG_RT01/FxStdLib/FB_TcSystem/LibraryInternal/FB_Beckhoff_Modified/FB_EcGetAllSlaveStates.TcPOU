@@ -1,0 +1,92 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FB_EcGetAllSlaveStates" Id="{55a5c0f1-74e5-4783-b2d1-8291ab251f29}" SpecialFunc="None">
+    <Declaration><![CDATA[//----------------------------------------------------------
+//FxStdLib
+
+{attribute 'reflection'}
+FUNCTION_BLOCK FB_EcGetAllSlaveStates
+(* The FB_EcGetAllSlaveStates gets the current states of all EtherCAT slave devices.
+ASO 24.10.16	Number of slaves is not read !*)
+VAR_INPUT
+	   i_NetId                     :T_AmsNetId; (* AmsNetId of the EtherCAT master device.*)
+	   i_ptr_a_StateBuf            :POINTER TO ARRAY[0..EC_MAX_SLAVES] OF ST_EcSlaveState;(* Contains the address of the buffer the states are copied to. *)
+	   i_udi_Slaves                :UDINT;		(* Number of scanned slaves*)
+	   i_b_Execute                 :BOOL;		(* Function block execution is triggered by a rising edge at this input.*)
+	   i_t_Timeout                 :TIME := DEFAULT_ADS_TIMEOUT;(* States the time before the function is cancelled. *)
+END_VAR
+VAR_OUTPUT
+	{attribute 'no_init'}
+	{attribute 'init_namespace'}
+	   o_str_Namespace             :STRING;
+    {attribute 'instance-path'}
+    {attribute 'no_init'}
+	   o_str_Path                  :STRING;
+	   o_b_Busy                    :BOOL;
+	   o_b_Error                   :BOOL;
+	   o_udi_ErrId                 :UDINT;
+END_VAR
+{library private}
+VAR
+	   l_udi_Step                  :UDINT;
+	   l_AdsReadEx                 :ADSREADEX;
+	   l_fb_RTrigExecute           :R_TRIG;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_fb_RTrigExecute( CLK:= i_b_Execute );
+IF l_fb_RTrigExecute.Q THEN
+	o_b_Busy 	:= TRUE;
+	o_b_Error 	:= FALSE;
+	o_udi_ErrId 	:= 0;
+	i_b_Execute := FALSE;
+	
+	IF i_udi_Slaves <> 0 THEN
+		IF SIZEOF(i_ptr_a_StateBuf^) > SIZEOF(i_ptr_a_StateBuf^[0]) * i_udi_Slaves THEN	//Buffer size correct
+		
+		l_AdsReadEx( READ:= FALSE );
+		l_AdsReadEx(NETID := i_NetId,
+					PORT := EC_AMSPORT_MASTER,
+					IDXGRP :=EC_ADS_IGRP_SLAVE_STATEMACHINE,
+					IDXOFFS :=0,
+					DESTADDR := i_ptr_a_StateBuf,
+					LEN   := SIZEOF(i_ptr_a_StateBuf^[0]) * i_udi_Slaves,
+					READ  := TRUE,
+					TMOUT := i_t_Timeout);
+		l_udi_Step 	:= 1;
+		ELSE
+			o_b_Busy 	:= FALSE;
+			o_b_Error 	:= TRUE;
+			o_udi_ErrId 	:= 1797;	//Buffer size incorrect
+			l_udi_Step 	:= 0;
+		END_IF
+	ELSE
+		o_b_Busy 	:= FALSE;
+		o_b_Error 	:= TRUE;
+		o_udi_ErrId 	:= 1798; // invalid parameter value(s) 
+		l_udi_Step 	:= 0;	
+	END_IF
+END_IF
+
+CASE l_udi_Step OF
+	0:
+		; (* idle *)
+
+	1:
+		l_AdsReadEx( READ:= FALSE );
+		IF NOT l_AdsReadEx.BUSY THEN
+			IF l_AdsReadEx.ERR THEN
+				MEMSET( i_ptr_a_StateBuf, 0, SIZEOF(i_ptr_a_StateBuf^));
+			END_IF;
+			o_b_Busy 	:= FALSE;
+			o_b_Error 	:= l_AdsReadEx.ERR;
+			o_udi_ErrId 	:= l_AdsReadEx.ERRID;
+			l_udi_Step 	:= 0;
+		END_IF
+END_CASE]]></ST>
+    </Implementation>
+    <LineIds Name="FB_EcGetAllSlaveStates">
+      <LineId Id="3" Count="48" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

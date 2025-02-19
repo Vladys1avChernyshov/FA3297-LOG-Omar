@@ -1,0 +1,204 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_adsReleaseHandle" Id="{6a60df0e-7bb1-4191-a65c-068f950e281b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_adsReleaseHandle
+(*
+short description :  ADS Release handle
+versionNo. 			:  1.01
+adaptationNo. 		:  1.00 <= for version control of system-dependent adjustments 
+date					:  2012-04-01
+programmer 			:  Mario Greisdorfer <grem>
+TwinCAT support	:  TC2 / TC3
+
+(c) Julius Blum GmbH, 2012
+
+changes to version 		: 1.00 	on <2018-08-20> by <grem>: - TwinCAT3 / 64Bit
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation 	: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein gibt ein ADS Handle wieder frei.
+
+Anwendung:
+----------
+	Baustein parametrieren, "i_b_execute" auf TRUE setzen und zyklisch aufrufen. Die Kommandoausführung
+	läuft, sobald der Ausgang "o_b_busy" auf TRUE gesetzt wurde. Sobald der Ausgang "o_b_busy" wieder FALSE wird,
+	ist die Kommandoausführung abgeschlossen.
+	Sollte während der Kommandoausführung der Ausgang "o_b_error" TRUE werden ist ein Fehler aufgetreten.
+	Beide Zustände müssen mit einer negativen Flanke (FALSE) an "i_b_execute" terminiert werden.
+
+*)
+
+VAR_INPUT
+
+	i_netIdOfTargetMachine							:T_AmsNetId;							(* NetId des Zielrechners *)
+	i_portOfTargetRuntime							:T_AmsPort;								(* Port des Zielrechners *)
+	i_dw_adsHandle										:DWORD;									(* ADS Handle *)
+	i_t_timeOut											:TIME := lc_t_defaultAdsTimeout;	(* Timeout für ADS Funktion *)
+
+	i_b_execute											:BOOL;	(* Kommando ausführen *)
+
+END_VAR
+
+VAR_OUTPUT
+
+	o_b_busy												:BOOL;	(* Kommando ausführung läuft *)
+	o_b_error											:BOOL;	(* Fehler *)
+	o_udi_adsErrorId									:UDINT;	(* ADS ErrorId *)
+
+END_VAR
+
+VAR
+
+	l_i_stepCounterMainSequence					:(	sc_waitForExecute								:= 0,		(* Schrittzähler Schrittkette *)
+																sc_releaseHandle								,
+																sc_waitUntilDataHasBeenReleased			,
+																sc_terminateReleaseHandle					,
+																sc_operationCompletedSuccessfully		,
+																sc_error											:= 100
+															) := 0;
+
+	l_usi_iterationCounter							:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycle										:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+
+	l_fb_adsWrite										:ADSWRITE;	(* Baustein ADS write *)
+
+END_VAR
+
+VAR CONSTANT
+
+	lc_usi_maximumNumberOfIterations				:USINT := USINT#50;					(* Maximale Anzahl von Iterationen der Schrittkette *)
+	lc_udi_adsIndexGroupReleaseHandle			:UDINT := ADSIGRP_SYM_RELEASEHND;(* Index goup Handle freigeben *)
+	lc_t_defaultAdsTimeout							:TIME  := DEFAULT_ADS_TIMEOUT;	(* Standard ADS Timeout *)
+
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_usi_iterationCounter := 0 TO lc_usi_maximumNumberOfIterations DO l_b_loopCycle := FALSE;
+
+	CASE l_i_stepCounterMainSequence OF
+
+
+		sc_waitForExecute:
+		(* Warte auf Kommando ausführen (execute) *)
+
+			IF i_b_execute THEN
+				o_b_busy := TRUE;
+				a_prepareForNewHandle();
+				a_nextStepMainSequence();
+			END_IF
+
+
+
+		sc_releaseHandle:
+		(* Handle freigeben *)
+
+			l_fb_adsWrite(
+				NETID		:= i_netIdOfTargetMachine,
+				PORT		:= i_portOfTargetRuntime,
+				IDXGRP	:= lc_udi_adsIndexGroupReleaseHandle,
+				IDXOFFS	:= i_dw_adsHandle,
+				LEN		:= 0,
+				SRCADDR	:= 0,
+				WRITE		:= TRUE,
+				TMOUT		:= i_t_timeOut);
+
+			IF l_fb_adsWrite.ERR THEN
+				o_udi_adsErrorId 					:= l_fb_adsWrite.ERRID;
+				l_i_stepCounterMainSequence 	:= sc_error;
+				a_loopCycle();
+			ELSIF l_fb_adsWrite.BUSY THEN
+				a_nextStepMainSequence();
+				a_deleteLoopCycle();
+			END_IF
+
+
+
+		sc_waitUntilDataHasBeenReleased:
+		(* Warten bis Handle freigegeben wurde *)
+
+			l_fb_adsWrite();
+
+			IF l_fb_adsWrite.ERR THEN
+				o_udi_adsErrorId 					:= l_fb_adsWrite.ERRID;
+				l_i_stepCounterMainSequence 	:= sc_error;
+				a_loopCycle();
+			ELSIF NOT l_fb_adsWrite.BUSY THEN
+				a_nextStepMainSequence();
+			END_IF
+
+
+
+		sc_terminateReleaseHandle:
+		(* ADS Baustein terminieren *)
+
+			l_fb_adsWrite(WRITE := FALSE);
+			a_nextStepMainSequence();
+
+
+
+		sc_operationCompletedSuccessfully:
+		(* Kommando erfolgreich ausgeführt *)
+
+			o_b_busy := FALSE;
+
+			IF NOT i_b_execute THEN
+				l_i_stepCounterMainSequence := sc_waitForExecute;
+			END_IF
+
+
+
+		sc_error:
+		(* Fehler bei Kommandoausführung (Quittieren mit negativer Flanke "i_b_execute") *)
+
+			o_b_error := TRUE;
+			o_b_busy	:= FALSE;
+
+			IF NOT i_b_execute THEN
+				l_fb_adsWrite(WRITE := FALSE);
+				l_i_stepCounterMainSequence := sc_waitForExecute;
+				a_prepareForNewHandle();
+			END_IF
+
+
+	END_CASE
+
+	IF NOT l_b_loopCycle THEN
+		EXIT;
+	END_IF
+
+END_FOR]]></ST>
+    </Implementation>
+    <Action Name="a_deleteLoopCycle" Id="{43ce00da-f3e0-4a3a-a506-dd9315819b8a}">
+      <Implementation>
+        <ST><![CDATA[(* Anforderung nächsten Schritt im gleichen Zyklus aufrufen löschen *)
+
+l_b_loopCycle := FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_loopCycle" Id="{0e73f1d1-43ef-43a1-a8fb-bcf114226f81}">
+      <Implementation>
+        <ST><![CDATA[(* Anforderung nächsten Schritt im gleichen Zyklus aufrufen *)
+
+l_b_loopCycle := TRUE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_nextStepMainSequence" Id="{c51ee363-0033-4cfb-b160-82c9454020c4}">
+      <Implementation>
+        <ST><![CDATA[(* Gehe zu nächstem Schritt Hauptschrittkette *)
+
+l_i_stepCounterMainSequence := l_i_stepCounterMainSequence + INT#1;
+a_loopCycle();]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_prepareForNewHandle" Id="{44d34e14-7c2d-494f-8bef-b254c727dd52}">
+      <Implementation>
+        <ST><![CDATA[(* Auf neues Handle vorbereiten *)
+
+o_b_error 			:= FALSE;
+o_udi_adsErrorId	:= UDINT#0;]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,86 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonGetSubrangeForWholeJson" Id="{1322abf1-020e-49a2-811e-545588f12513}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonGetSubrangeForWholeJson : BOOL
+(*
+short description	:	JSON get subrange for whole json
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion durchsucht einenen Abstrakten Syntax Baum nach elementen und gibt einen Subrange über alle Elemente aus.
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_pt_jsonAstSubrange								:POINTER TO tJsonAstSubrange;	(* JSON Subrange im AST *)
+
+	i_ptstr_jsonInputData							:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* JSON Eingangsstring *)
+	i_ui_sizeOfJsonInputData						:UINT;	(* Größe des JSON Eingangsstringes in bytes *)
+	
+	i_pt_lexTokenList									:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonLexToken {flag nowatch};	(* Lexikalische Token liste *)
+	i_ui_nbOfElementsLexTokenList					:UINT;	(* Anzal der Elemente in der Lexikalische Token liste *)
+	
+	i_pt_abstractSyntaxTree							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonAstNode {flag nowatch};		(* AST *)
+	i_ui_nbOfElementsAbstractSyntaxTree			:UINT;	(* Anzahl der Elemente im AST *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_error		:tJsonError;	(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+END_VAR
+
+VAR
+	
+	l_ui_astIdx						:UINT;	(* Index in den AST*)
+	l_ui_astPeekIdx				:UINT;	(* Peek Index in den AST *)
+	l_ui_lenghtOfContainerName	:UINT;	(* Länge des Container Namens *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[i_pt_jsonAstSubrange^.ui_startIdx := UINT#1;
+
+(* Durch alle Einträge des AST iterieren *)
+FOR l_ui_astIdx := UINT#1 TO i_ui_nbOfElementsAbstractSyntaxTree DO
+
+	(* Schleife verlassen wenn Liste zu Ende *)
+	IF i_pt_abstractSyntaxTree^[l_ui_astIdx].nodeType = enJsonAstNodeType.jsonANT_none THEN
+		EXIT;
+	END_IF
+	
+END_FOR
+
+(* Prüfen ob ein Eintrag gefunden wurde *)
+IF l_ui_astIdx <= UINT#1 THEN
+	io_error.error := enJsonError.jasonErrGetSubrange_noElementInAST;
+	RETURN;
+END_IF
+
+i_pt_jsonAstSubrange^.ui_endIdx := l_ui_astIdx - UINT#1;
+
+f_jsonGetSubrangeForWholeJson := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

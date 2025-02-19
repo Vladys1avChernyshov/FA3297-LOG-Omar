@@ -1,0 +1,112 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonGenerator_appendOpenArray" Id="{bdec443e-8edf-4a24-8c32-84d930ab6f19}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonGenerator_appendOpenArray : BOOL
+(*
+short description	:	JSON generator: append open array
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion hängt an einen JSON Ausgangsstring ein offenes Array an (Rechteckklammer auf).
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_str_containerName					:STRING(JSON_Configuration.c_ui_jsonSubrangeMaxLenghtOfContainerName);	(* Name des anzufügenden JSON Arrays (Wenn Leerstring wird kein Name angefügt) *)
+	
+	i_ptstr_jsonOutputData				:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch}; (* JSON Ausgangsstring *)
+	i_ui_sizeOfJsonOutputData			:UINT;	(* Größe des JSON Ausgangstrings Puffer in bytes *)
+		
+END_VAR
+
+VAR_IN_OUT
+	
+	io_generatorContext		:tJsonGeneratorContext;	(* Generator Kontext *)
+	io_error						:tJsonError;				(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+END_VAR
+
+VAR
+	
+	l_ui_lenghtOfCurrentSymbol	:UINT;	(* Länge (Anzahl Zeichen) des aktuellen Symbols *)
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Komma an Ausgangsstring anhängen, wenn nötig *)
+IF io_generatorContext.ui_objIdx > UINT#0 AND io_generatorContext.b_lastObjClosed THEN
+	
+	IF i_ui_sizeOfJsonOutputData < io_generatorContext.ui_currentOffset THEN
+		io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+		RETURN;
+	END_IF
+
+	i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#2C(* , *);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;	
+	
+END_IF
+
+l_ui_lenghtOfCurrentSymbol := f_jsonLEN2(ADR(i_str_containerName));
+
+(* Objekt Namen anhängen, wenn angegeben *)
+IF l_ui_lenghtOfCurrentSymbol > UINT#0 THEN
+	
+	(* Prüfen ob das Symbol und die Zusatzzeichen in den Ausgangsstring passen (+2, weil der offset -1 impliziert) *)
+	IF i_ui_sizeOfJsonOutputData < (io_generatorContext.ui_currentOffset + (l_ui_lenghtOfCurrentSymbol + UINT#2)) THEN
+		io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+		RETURN;
+	END_IF
+	
+	i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#22(* " *);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+	
+	MEMCPY(
+		destAddr := i_ptstr_jsonOutputData + io_generatorContext.ui_currentOffset,
+		srcAddr 	:= ADR(i_str_containerName),
+		n 			:= l_ui_lenghtOfCurrentSymbol
+	);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + l_ui_lenghtOfCurrentSymbol;
+	
+	i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#22(* " *);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+	
+	i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#3A(* : *);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+	
+END_IF
+
+IF i_ui_sizeOfJsonOutputData < io_generatorContext.ui_currentOffset THEN
+	io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+	RETURN;
+END_IF
+
+i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#5B(* [ *);
+io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+
+io_generatorContext.ui_currentIndentationLevel := io_generatorContext.ui_currentIndentationLevel + UINT#1;
+io_generatorContext.b_lastObjClosed := FALSE;
+
+f_jsonGenerator_appendOpenArray := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

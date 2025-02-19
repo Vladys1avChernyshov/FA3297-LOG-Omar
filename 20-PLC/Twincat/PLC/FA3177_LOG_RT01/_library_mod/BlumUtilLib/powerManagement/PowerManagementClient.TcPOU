@@ -1,0 +1,30 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="PowerManagementClient" Id="{b28762c2-922a-4f22-b64e-93bddcaed03e}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK PowerManagementClient
+VAR_INPUT
+	ShutdownPlc	: BOOL;
+	i_portOfRuntimeForShutdown : T_AmsPort := 851;										(*Port der Runtime, die den Shutdown auslöst*)
+END_VAR
+VAR_OUTPUT
+END_VAR
+VAR
+	l_fb_shutdown				:NT_Shutdown:= (TMOUT:= T#30S, DELAY:= 3);				(* PLC herunterfahren *)
+	l_ton_shutdown				:TON:=(PT:= T#5S);										(* Verzögerungszeit *)
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+
+(* workaround da NT_Shutdown nicht korrekt funktioniert und den PLC nicht verzögert, sondern sofort runterfährt!*)
+(*l_Center2Client.b_shutdownPLC*)
+IF ShutdownPlc THEN
+	l_ton_shutdown.IN := TRUE;
+END_IF
+l_ton_shutdown();
+l_fb_shutdown( 
+	START := l_ton_shutdown.Q AND
+			_AppInfo.AdsPort = i_portOfRuntimeForShutdown);]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

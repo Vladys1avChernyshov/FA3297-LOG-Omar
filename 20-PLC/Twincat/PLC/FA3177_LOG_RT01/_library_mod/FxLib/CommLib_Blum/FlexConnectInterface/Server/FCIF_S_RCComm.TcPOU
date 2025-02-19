@@ -1,0 +1,181 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_S_RCComm" Id="{4f25f2f3-f1a9-4aed-9a16-d7d7a6d550c7}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Interface zum Austausch von Kommunikationsvariablen mit
+dem Roboterprogramm.
+==========================================================
+Über dieses Interface können Variablen vom Typ BOOL und DINT mit dem Roboterprogramm
+ausgetauscht werden. Die Schnittstelle unterstützt beide Richtungen.
+Die Anzahl der benutzten Variablen kann anwendungsspezifisch parametriert werden. 
+2 variable Blöcke: 
+	Bereich 1: BOOL (organisiert in Byte)
+	Bereich 2: DINT
+
+:V1.2.0_DH_200423 (Library-Grundentwicklung):
+	- Bugfix Arraygröße DINT und gleichziehen der Anpassung für BOOL Arraygröße
+	- Bugfix und Reset Fehler "falsche Parametrierung" bei korrekter Parametrierung
+	
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.1_SW_181227:
+	- Erweiterung der BOOl Variablen von 80 auf 160
+	- Umstruktuerierung der (8BOOL (Byte) Variablen zu einzelnen Variablen in einem Array (einfachere und übersichtlichere Zuweisungen)
+	
+:V1.0.0_HG_180427:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FCIF_S_RCComm EXTENDS FCIF_S
+VAR_INPUT
+	   i_i_Count8Bool                :INT;	//Anzahl der 8BOOL-Gruppen (in beide Richtungen)
+	   i_i_CountDint                 :INT;	//Anzahl der DINT-Variablen (in beide Richtungen)
+
+	   i_a_b_RcCommOutBoolArr        :ARRAY [0..((gvParam.gc_i_FcInterfaceRccommMax_8bool*8)-1)] OF BOOL; //BOOL-Variablen von der PLC an die RC
+	   i_a_di_RcCommOutDintArr       :ARRAY [0..gvParam.gc_i_FcInterfaceRccommMaxDint-1] OF DINT;	//DINT-Variablen von der PLC an die RC
+	
+END_VAR
+VAR_OUTPUT
+	   o_a_b_RcCommInBool            :ARRAY [0..((gvParam.gc_i_FcInterfaceRccommMax_8bool*8)-1)] OF BOOL;		//BOOL-Variablen von der RC an die PLC
+	   o_a_di_RcCommInDintArr        :ARRAY [0..gvParam.gc_i_FcInterfaceRccommMaxDint-1] OF DINT;		//DINT-Variablen von der RC an die PLC
+END_VAR
+
+VAR
+	   l_fb_FxMultiByteToDword01     :FxMultiByteToDWord_V2;
+	   l_fb_FxDwordToMultiByte01     :FxDWordToMultiByte_V2;
+	   l_fb_FxByteToMultiBool_1      :FxByteToMultiBool_V2;
+	   l_fb_FxMultiBoolToByte_V2_0   :FxMultiBoolToByte_V2;
+END_VAR
+
+VAR CONSTANT
+	   lc_by_FcInterfaceRcComm       :BYTE:= 14;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_i_InterfaceType:=lc_by_FcInterfaceRcComm;	
+
+IF (i_i_Count8Bool>=0) AND (i_i_Count8Bool<=gvParam.gc_i_FcInterfaceRccommMax_8bool) AND (i_i_CountDint>=0) AND (i_i_CountDint<=gvParam.gc_i_FcInterfaceRccommMaxDint) THEN
+	SUPER^.M_Execute(); //Aufruf Basisklasse
+	IF o_i_ErrCode = gvParam.gc_i_FcInterfaceErrInvifparam THEN
+		o_i_ErrCode := 0;	//Reset Error falsche Parametrierung
+	END_IF
+ELSE
+	o_i_ErrCode := gvParam.gc_i_FcInterfaceErrInvifparam; 
+END_IF
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{6d392362-d765-496e-ae81-37b1950e43af}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* ClientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+
+(*
+Byte		Typ			Kategorie	
+0			BYTE		Reserve
+1			BYTE		Reserve
+RCCommBOOL
+2			BOOL		RCCommIn8BOOL0	(RC->PLC)
+3			BOOL		RCCommIn8BOOL1
+4			BOOL		RCCommIn8BOOL2
+…			BOOL		…
+n			BOOL		RCCommInByten
+RCCommDINT
+x			BYTE		RCCommInDINT0
+x+4			BYTE		RCCommInDINT1
+x+8			BYTE		RCCommInDINT2
+…			BYTE		…
+x+n			BYTE		RCCommInDINTn
+*)
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1; //Reserve
+l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1; //Reserve
+
+FOR l_i_I:=0 TO i_i_Count8Bool-1 DO
+	
+	l_fb_FxByteToMultiBool_1(i_by_Byte:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S]);
+	
+	o_a_b_RcCommInBool[(l_i_I*8)]:=l_fb_FxByteToMultiBool_1.o_b_Bit0;
+	o_a_b_RcCommInBool[(l_i_I*8)+1]:=l_fb_FxByteToMultiBool_1.o_b_Bit1;
+	o_a_b_RcCommInBool[(l_i_I*8)+2]:=l_fb_FxByteToMultiBool_1.o_b_Bit2;
+	o_a_b_RcCommInBool[(l_i_I*8)+3]:=l_fb_FxByteToMultiBool_1.o_b_Bit3;
+	o_a_b_RcCommInBool[(l_i_I*8)+4]:=l_fb_FxByteToMultiBool_1.o_b_Bit4;
+	o_a_b_RcCommInBool[(l_i_I*8)+5]:=l_fb_FxByteToMultiBool_1.o_b_Bit5;
+	o_a_b_RcCommInBool[(l_i_I*8)+6]:=l_fb_FxByteToMultiBool_1.o_b_Bit6;
+	o_a_b_RcCommInBool[(l_i_I*8)+7]:=l_fb_FxByteToMultiBool_1.o_b_Bit7;
+	
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+END_FOR
+
+FOR l_i_I:=0 TO i_i_CountDint-1 DO
+
+	l_fb_FxMultiByteToDword01(
+		i_by_Byte0:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S], 
+		i_by_Byte1:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+1], 
+		i_by_Byte2:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+2], 
+		i_by_Byte3:= i_ref_a_by_ServerInArr[l_i_IoOffsetC2S+3]);
+	o_a_di_RcCommInDintArr[l_i_I]:= DWORD_TO_DINT(l_fb_FxMultiByteToDword01.o_dw_Dword);	
+	l_i_IoOffsetC2S:=l_i_IoOffsetC2S+4;
+
+END_FOR
+
+(*-------------------------------------------------------*)
+(* ServerOut -> ClientIn *)						
+(*-------------------------------------------------------*)
+
+(*
+Byte		Typ			Beschreibung	Kommentar
+SizeInfo
+0			BYTE		Count8BOOL		Größe des Datenbereichs der BOOL-Variablen in Byte (8Bool=1)
+1			BYTE		CountDINT		Größe des Datenbereichs der DINT-Variablen in Byte (1DINT=1)
+RCCommBOOL
+2			BYTE		RCCommOut8BOOL0	(PLC->RC)
+3			BYTE		RCCommOut8BOOL1	Einzelbits zur Kommunikation mit dem KRL-Programm (jeweils in 8BOOL-Gruppen)
+4			BYTE		RCCommOut8BOOL2	
+…			BYTE		…	
+n			BYTE		RCCommOut8BOOLn	
+RCCommDINT
+x			DWORD		RCCommOutDINT0	
+x+4			DWORD		RCCommOutDINT1	
+x+8			DWORD		RCCommOutDINT2	
+…			DWORD		…	
+x+n			DWORD		RCCommOutDINTn	
+*)
+
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := INT_TO_BYTE(i_i_Count8Bool);	
+l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := INT_TO_BYTE(i_i_CountDint);	
+l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+FOR l_i_I:=0 TO i_i_Count8Bool-1 DO
+	
+	l_fb_FxMultiBoolToByte_V2_0(
+		i_b_Bit0:=  i_a_b_RcCommOutBoolArr[(l_i_I*8)],
+		i_b_Bit1:=  i_a_b_RcCommOutBoolArr[(l_i_I*8)+1],
+		i_b_Bit2:=  i_a_b_RcCommOutBoolArr[(l_i_I*8)+2],
+		i_b_Bit3:=  i_a_b_RcCommOutBoolArr[(l_i_I*8)+3],
+		i_b_Bit4:=  i_a_b_RcCommOutBoolArr[(l_i_I*8)+4],
+		i_b_Bit5:=  i_a_b_RcCommOutBoolArr[(l_i_I*8)+5],
+		i_b_Bit6:=  i_a_b_RcCommOutBoolArr[(l_i_I*8)+6],
+		i_b_Bit7:=  i_a_b_RcCommOutBoolArr[(l_i_I*8)+7]);
+		
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C] := l_fb_FxMultiBoolToByte_V2_0.o_by_Byte;	
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+END_FOR
+
+FOR l_i_I:=0 TO i_i_CountDint-1 DO
+	l_fb_FxDwordToMultiByte01(i_dw_Dword:=DINT_TO_DWORD(i_a_di_RcCommOutDintArr[l_i_I]));
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C]   := l_fb_FxDwordToMultiByte01.o_by_Byte0; 
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C+1] := l_fb_FxDwordToMultiByte01.o_by_Byte1; 
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C+2] := l_fb_FxDwordToMultiByte01.o_by_Byte2; 
+	i_ref_a_by_ServerOutArr[l_i_IoOffsetS2C+3] := l_fb_FxDwordToMultiByte01.o_by_Byte3; 
+	l_i_IoOffsetS2C:=l_i_IoOffsetS2C+4;
+END_FOR
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

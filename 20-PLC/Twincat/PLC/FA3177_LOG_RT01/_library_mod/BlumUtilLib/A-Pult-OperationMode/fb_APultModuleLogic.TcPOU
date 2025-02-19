@@ -1,0 +1,227 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_APultModuleLogic" Id="{00320364-7da1-490f-b748-693756de4293}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_APultModuleLogic
+(*
+short description	:	Baustein der die Bedienung eines einzelnen Moduls auf einem A-Pult abbildet
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2025-01-14
+programmer			:	Alge Thomas
+
+(c) Blum, 2025
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> BY <name>: - ....
+*)
+
+VAR_INPUT
+	i_b_LampTest                                                :BOOL;				(* Lampentest aktiv *)
+	i_b_StartButton                                             :BOOL;				(* Starttaster A-Pult *)
+	i_b_ManualSelection                                         :BOOL;				(* Knebelschalter auf Hand *)
+	i_b_AutomaticSelection                                      :BOOL;				(* Knebelschalter auf Automatik *)
+	i_b_ProtectiveDoorsLocked                                   :BOOL:=TRUE;		(* Schutzgitter verriegelt *)
+	i_b_Pulse2Hz                                                :BOOL;				(* Blinktakt 0,5s *)
+	i_stc_GroupState                                            :uGroupState;		(* GroupState für dieses Modul *)
+	i_b_StopAutomatic                                           :BOOL;				(* Wird dieser Eingang TRUE, so wird "o_b_automatic" auf FALSE gesetzt.
+																Diese Funktion ist notwendig, damit in der GRST-Fahrt immer nur 1-Apult den Automatikmodus bestimmt.
+																Wenn in der GRST-Fahrt der Tippbetrieb aktiviert wird, hat dies keinen Einfluss auf den i_by_GroupState. 
+																Hier bleibt das Signal "ModeAutoResetActive" gesetzt. Somit können die anderen Instanzen von moduleLogic im 
+																OperationModeSelection nicht reagieren.*)
+END_VAR
+VAR_OUTPUT
+	o_b_ModuleLamp                                              :BOOL;	(* Ansteuerung der Modullampe *)
+	o_b_StartReset                                              :BOOL;	(* Impuls zum Auslösen eines Resets *)
+	o_b_StartAuto                                               :BOOL;	(* Impuls zum Starten des Automatikbetriebs *)
+	o_b_StopAuto                                                :BOOL;	(* Impuls zum Stoppen des Automatikbetriebs *)
+	o_b_MessageConfirm                                          :BOOL;	(* Impuls zum Quittieren von Meldungen *)
+	o_b_Automatic                                               :BOOL; 	(* Automatiksignal mit der Logik wie es in der modulInternal Schnittstelle abgebildet ist. *)
+	o_b_StepForward                                             :BOOL;	(* Tippsignal für GML *)
+	o_b_InitSelection                                           :BOOL; 	(* Wahlschalter befindet sich auf 0 Stellung *)
+END_VAR
+VAR
+	l_b_ModeReset                                               :BOOL; 	(* In der ControlPar gibt es diesen Status nicht, er wird hier deshalb künstlich gebildet. *)
+	l_b_ModeSteppingActive                                      :BOOL;	(* Tippbetrieb aktiv - (Wahlschalter auf Hand, Modul aktiviert) *)
+	l_b_StartAutoRequest                                        :BOOL;	(* Internes Signal das gesetzt wird, wenn ein Start angefordert wird, die Baugruppe aber noch Fehler hat *)
+
+	(* A-Pult Signale aufbereiten *)
+	l_fb_RTrigStartButton                                       :R_TRIG;
+	l_fb_FTrigStartButtond                                      :F_TRIG;
+	l_fb_RTrigInitSelection                                     :R_TRIG;
+	l_fb_FTrigInitSelection                                     :F_TRIG;
+	l_fb_RTrigAutomaticSelection                                :R_TRIG;
+	l_fb_FTrigAutomaticSelection                                :F_TRIG;
+	l_fb_RTrigManualSelection                                   :R_TRIG;
+	l_fb_FTrigManualSelection                                   :F_TRIG;
+	
+	(* FPT GroupState Signale aufbereiten *)
+	l_fb_RTrigModeAutoResetActive                               :R_TRIG;
+	l_fb_RTrigModeAutoActive                                    :R_TRIG;
+	l_fb_TonStartReset                                          :TON:=(PT:=T#2S);
+	l_fb_TofStartReset                                          :TOF:=(PT:=T#1S);
+	l_fb_FTrigStartReset                                        :F_TRIG;
+	l_fb_TonStartAutoRequest                                    :TON:=(pt:=T#3S);
+	(* debug *)
+	l_b_DbgDebug												:BOOL:=TRUE;		(* Fehlersuche aktivieren *)
+	l_b_DbgLoop													:BOOL;				(* Loopbit *)
+	l_i_DbgSc													:INT;
+	l_b_DbgStepFw												:BOOL;				(* Einzelschritt ausführen *)
+	l_stc_DbgStartRecTime										:T_ULARGE_INTEGER;	(* LDINT - Zyklusticks beim Start der Messung *)
+	l_a_str_DbgScLog											:ARRAY [1..c_i_scDbg_maxLogEntrys] OF STRING (c_i_scDbg_nrOfCharLogEntry); (* Array zum Mitloggen der Schrittzähler *)	
+	l_fb_ScDebugger_sc											:fb_scDebugger:=(i_str_stepcounterDescription:='l_i_sc');
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+
+
+(* Signalaufbereitung für Starttaster *)
+o_b_InitSelection := NOT i_b_AutomaticSelection AND NOT i_b_ManualSelection;
+
+l_fb_TonStartReset(in:=i_b_startButton AND o_b_InitSelection);
+l_fb_TofStartReset(in:= l_fb_TonStartReset.Q);
+l_fb_FTrigStartReset(clk:=l_fb_TonStartReset.q);
+l_fb_RTrigStartButton(clk:=i_b_StartButton);
+l_fb_FTrigStartButtond(clk:=i_b_StartButton);
+l_fb_RTrigAutomaticSelection(clk:=i_b_AutomaticSelection);
+l_fb_FTrigAutomaticSelection(clk:=i_b_AutomaticSelection);
+l_fb_RTrigInitSelection(clk:=o_b_InitSelection);
+l_fb_FTrigInitSelection(clk:=o_b_InitSelection);
+l_fb_RTrigManualSelection(clk:=i_b_ManualSelection);
+l_fb_FTrigManualSelection(clk:=i_b_ManualSelection);
+l_fb_RTrigModeAutoActive(clk:=i_stc_GroupState.State.bit_ModeAutoActive);
+l_fb_TonStartAutoRequest(in:= l_b_StartAutoRequest);
+
+//Generierung speicherndes Signal für blinken bei wiederholtem Tipp Start
+IF (l_fb_RTrigInitSelection.Q AND i_stc_GroupState.State.bit_ModeAutoResetActive) OR (i_b_manualSelection AND l_fb_RTrigModeAutoActive.Q) THEN 
+	l_b_ModeSteppingActive:= TRUE;
+ELSIF (i_b_manualSelection OR i_stc_GroupState.State.bit_ModeAuto) AND (l_fb_RTrigAutomaticSelection.Q OR l_fb_RTrigStartButton.Q) THEN
+	l_b_ModeSteppingActive:= FALSE;
+END_IF
+
+
+IF i_b_AutomaticSelection AND l_fb_RTrigStartButton.Q AND NOT i_stc_GroupState.State.bit_ModeAutoActive AND NOT i_stc_GroupState.State.bit_ModeAutoResetActive THEN
+	l_b_StartAutoRequest := TRUE;
+ELSIF l_fb_TonStartAutoRequest.Q OR i_stc_GroupState.State.bit_ModeAutoActive THEN
+		(* Anforderung nach 3s Timeout zurück nehmen *)
+		l_b_StartAutoRequest := FALSE;
+END_IF
+o_b_StartAuto := l_b_StartAutoRequest AND NOT i_stc_GroupState.State.bit_GroupError;
+o_b_StopAuto := l_fb_FTrigAutomaticSelection.q OR l_fb_FTrigManualSelection.q  AND i_stc_GroupState.State.bit_ModeAutoActive;
+o_b_StartReset := l_fb_FTrigStartReset.Q;
+o_b_MessageConfirm := l_fb_RTrigStartButton.Q;
+
+a_moduleLamp();
+a_generateModulInternalSignals();]]></ST>
+    </Implementation>
+    <Action Name="a_generateModulInternalSignals" Id="{20c420eb-7529-42e7-9794-ba6efdd6eb06}">
+      <Implementation>
+        <ST><![CDATA[//Bildung des Signals "automatic" welches in der _modulinternal Schnittstelle definiert ist.
+//TRUE wenn: Anlage im Automatikbetrieb oder GRST ausgelöst wird und der Knebelschalter auf Mittelstellung bleibt. Auch während der GRST Fahrt im Automatikbetrieb TRUE
+
+//ModeAutoResetActive - Wird TRUE wenn am FlexOP der Button "Reset" (ControlPar.Reset) gedrückt wird.
+//Bleibt gesetzt, solange der Resetablauf aktiv ist. Erst wenn alle Komponenten der Gruppe "InitialPosition=TRUE" zurück melden, wird der Betriebszustand beendet.
+l_fb_RTrigModeAutoResetActive(CLK:= i_stc_GroupState.State.bit_ModeAutoResetActive AND i_b_AutomaticSelection);
+	
+IF l_fb_RTrigModeAutoResetActive.Q THEN
+	l_i_DbgSc:=1;
+	f_scDebugger_updateDescription('TRUE-l_fb_RTrigModeAutoResetActive.Q', ADR(l_fb_scDebugger_sc));
+	(* Automatikbetrieb wird aktiviert, wenn modeAutoResetActive gesetzt wird. (alle Wahlschalter auf Automatik - Reset wird via FlexOP Reset Button ausgelöst) *)
+	(* Dieser Anwendungsfall könnte wegfallen, wenn das Bedienkonzept "A-Pult" im FlexOP umgesetzt ist. *)
+	o_b_automatic := TRUE;
+ELSIF i_stc_GroupState.State.bit_ModeAutoResetActive  AND i_b_AutomaticSelection  AND l_fb_RTrigStartButton.q THEN
+	l_i_DbgSc:=2;
+	f_scDebugger_updateDescription('TRUE-ModeAutoReset after steppingMode', ADR(l_fb_scDebugger_sc));
+	(* Automatikbetrieb wird aktiviert, wenn modeAutoResetActive aktiviert wurde, aber durch Umschalten eines Knebelschalter beendet wurde. (l_fb_FTrigautomaticSelection.Q) *) 
+	o_b_Automatic := TRUE;
+ELSIF l_fb_RTrigModeAutoActive.q THEN
+	l_i_DbgSc:=3;
+	f_scDebugger_updateDescription('TRUE-l_fb_RTrigModeAutoActive', ADR(l_fb_scDebugger_sc));
+	(* modeAutoActive wurde aktiviert. Alle Knebelschalter auf Automatik und der Start Button am FlexOP wird gedrückt. *)
+	(* Dieser Anwendungsfall könnte wegfallen, wenn das Bedienkonzept "A-Pult" im FlexOP umgesetzt ist. *)
+	o_b_Automatic := TRUE;	
+ELSIF i_stc_GroupState.State.bit_ModeAutoActive  AND i_b_AutomaticSelection  AND l_fb_RTrigStartButton.q THEN
+	l_i_DbgSc:=4;
+	f_scDebugger_updateDescription('TRUE-startButton pressed in automatic', ADR(l_fb_scDebugger_sc));
+	(* Automatikbetrieb wird aktiviert, wenn modeAutoActive aktiviert wurde, aber durch Umschalten eines Knebelschalter beendet wurde. (l_fb_FTrigautomaticSelection.Q) *) 
+	o_b_Automatic := TRUE;	
+ELSIF l_fb_FTrigStartReset.Q THEN
+	l_i_DbgSc:=5;
+	f_scDebugger_updateDescription('TRUE-start initialHandling', ADR(l_fb_scDebugger_sc));
+	(* Wahlschalter auf 0 Stellung und Starttaster wurde 2s gedrückt *)
+	o_b_Automatic := TRUE;	
+END_IF;
+
+IF  l_fb_FTrigAutomaticSelection.Q THEN
+	l_i_DbgSc:=6;
+	f_scDebugger_updateDescription('FALSE-OperationModeSwitch left automatic', ADR(l_fb_scDebugger_sc));
+	o_b_Automatic := FALSE;
+ELSIF l_fb_FTrigInitSelection.Q THEN
+	l_i_DbgSc:=7;
+	f_scDebugger_updateDescription('FALSE-OperationModeSwitch left 0-pos', ADR(l_fb_scDebugger_sc));
+	(* Automtikgrundstellungsfahrt aktiv, Wahlschater wird verstellt *)
+	o_b_Automatic := FALSE;
+ELSIF l_fb_RTrigManualSelection.Q THEN
+	l_i_DbgSc:=8;
+	f_scDebugger_updateDescription('FALSE-OperationModeSwitch switchted to manual', ADR(l_fb_scDebugger_sc));
+	(* Tippbetrieb wurde aktiviert *)
+	o_b_Automatic := FALSE;
+ELSIF NOT l_fb_TofStartReset.Q AND NOT i_stc_GroupState.State.bit_ModeAutoResetActive AND  NOT i_stc_GroupState.State.bit_ModeAutoActive THEN
+	l_i_DbgSc:=9;
+	f_scDebugger_updateDescription('FALSE-left ModeAutoResetActive or ModeAutoActive', ADR(l_fb_scDebugger_sc));
+	(* Auto Reset nicht aktiv und auch keine Aktivierung im Gange bzw. auch kein Automatik Betrieb aktiv *)
+	o_b_Automatic := FALSE;
+ELSIF i_b_StopAutomatic THEN
+	l_i_DbgSc:=10;
+	f_scDebugger_updateDescription('FALSE-external request to stop automatic', ADR(l_fb_scDebugger_sc));
+	(* Automtatikbetrieb stoppen - Wird hauptsächlich im Tippbetrieb bei GRST-Fahrt benötigt, weil das Signal "i_stc_GroupState.State.bit_ModeAutoResetActive" da gesetzt bleibt *)
+	o_b_Automatic := FALSE;
+END_IF
+
+(* Tippimpuls fürs Tippen im GML generieren *)
+o_b_StepForward := l_fb_RTrigStartButton.Q AND i_b_ManualSelection;
+
+
+(* Schrittkettendebugging *)
+IF l_fb_ScDebugger_sc.l_udi_occ <> _AppInfo.OnlineChangeCnt THEN
+	l_fb_ScDebugger_sc(
+						i_b_debug		:= l_b_DbgDebug,
+						io_i_step		:= l_i_DbgSc ,
+						io_b_stepFw		:= l_b_DbgStepFw ,
+						io_b_repeat		:= l_b_DbgLoop ,
+						io_startRecTime	:= l_stc_DbgStartRecTime,
+						io_logArray		:= l_a_str_DbgScLog 
+						);
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_moduleLamp" Id="{e9a0957a-aec3-448b-8151-8d56b3ef7fbf}">
+      <Implementation>
+        <ST><![CDATA[(* Ansteuerung der Modultaster Lampe *)
+
+o_b_ModuleLamp := FALSE;
+IF i_b_LampTest THEN
+	o_b_ModuleLamp := TRUE;
+ELSE
+	IF i_stc_GroupState.State.bit_GroupError AND i_b_ProtectiveDoorsLocked THEN
+		(* Modul hat eine Störung und Schutzbereich ist geschlossen *)
+		o_b_ModuleLamp := TRUE;
+	ELSIF o_b_InitSelection AND l_fb_TonStartReset.IN AND NOT l_fb_TonStartReset.Q THEN
+		(* Taster wird gedrückt und A-Pult ist in Mittelstellung - Grundstellung (Reset) auslösen *)
+		o_b_ModuleLamp := TRUE;
+	ELSIF i_stc_GroupState.State.bit_ModeAuto AND NOT i_stc_GroupState.State.bit_ModeAutoActive AND NOT i_stc_GroupState.State.bit_ModeAutoResetActive  THEN
+		(* Automatikbetrieb wurde verlassen, Modultaster soll blinken
+			Wird auch ausgelöst, wenn der Schutz geöffnet wird. (m_ModeAutoActive_Modul1 wird dann FALSE) *)
+		o_b_ModuleLamp := i_b_Pulse2Hz;
+	ELSIF  (i_stc_GroupState.State.bit_ModeAutoResetActive OR i_stc_GroupState.State.bit_ModeAutoActive) AND o_b_InitSelection AND l_b_ModeSteppingActive THEN
+		o_b_ModuleLamp := i_b_Pulse2Hz;
+	ELSIF l_b_ModeSteppingActive THEN		
+		o_b_ModuleLamp := i_b_Pulse2Hz;
+	END_IF	
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,117 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_C_GenericIO" Id="{d44c2526-7f30-4c53-8209-c244fb8c4992}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Interface zur anonymen Weiterleitung eines EA-Bereichs.
+
+Die Werte werden je nach Gerät spezifisch gebildet. Die 
+Bereichsgröße wird durch die EA-Konfiguration des 
+zugrundeliegenden Geräts festgelegt. 
+Dieser Interfacetyp benötigt keine weitere 
+Interfacedefinition, da es sich um einen reinen 
+EA-Bereich handelt.
+==========================================================
+
+Dieses Interface stellt die Controller-(Client-)Seite dar, zur Kommunikation mit dem unterlagerten Device(Server).
+
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.0_HG_200330:
+	- Grundentwicklung.
+
+*(c) 2020 FPT Systems GmbH*
+*)
+
+FUNCTION_BLOCK FCIF_C_GenericIO EXTENDS FCIF_C
+VAR_INPUT
+	   i_a_by_PeriOutArr               :ARRAY [1..gvParam.gc_i_FcInterfaceIosizePeriMax] OF BYTE;		//EA-Bereich
+END_VAR
+VAR_OUTPUT
+	   o_a_by_PeriInArr                :ARRAY [1..gvParam.gc_i_FcInterfaceIosizePeriMax] OF BYTE;		//EA-Bereich
+	   o_i_IoStart                     :INT;
+	   o_i_IoEnd                       :INT;
+	   o_b_ErrorIoSize                 :BOOL;
+END_VAR
+
+VAR
+END_VAR
+
+VAR CONSTANT
+	   lc_by_FcInterfaceGenericio      :BYTE:= 10;
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_i_InterfaceType:=lc_by_FcInterfaceGenericio;	
+SUPER^.M_Execute(); //Aufruf Basisklasse
+A_Interface();]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{661134e3-01ee-493d-9fd8-653c46c45493}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* Interface zur anonymen Weiterleitung eines EA-Bereichs.
+	Werte werden je nach Gerät spezifisch gebildet.
+	Die Bereichsgröße wird durch die EA-Konfiguration des 
+	zugrundeliegenden Geräts festgelegt. Dieser Interfacetyp 
+	benötigt keine weitere Interfacedefinition, da es sich um 
+	einen reinen EA-Bereich handelt.
+	Maximale IO-Größe: gvParam.gc_i_FcInterfaceIosizePeriMax Byte. *)
+
+l_i_IoOffsetS2C:=l_stc_IfPar.i_StartAdress;
+l_i_IoOffsetC2S:=l_stc_IfPar.i_StartAdress;
+
+IF o_b_Active AND (NOT o_b_ErrorIoSize) THEN
+
+	IF l_stc_IfPar.i_StartAdress>0 THEN
+
+		(*-------------------------------------------------------*)
+		(* ServerOut (Device) -> ClientIn (Controller) *)						
+		(*-------------------------------------------------------*)
+		(* Peripherie-Eingänge auf Server-Ausgänge *)
+		l_i_IoOffsetS2C:=l_stc_IfPar.i_StartAdress;
+		FOR l_i_I:=1 TO l_stc_IfPar.i_LenOutS2C DO
+			o_a_by_PeriInArr[l_i_I]:=i_ref_a_by_ServerInArr[l_i_IoOffsetS2C];
+			l_i_IoOffsetS2C:=l_i_IoOffsetS2C+1;
+
+			IF l_i_I>gvParam.gc_i_FcInterfaceIosizePeriMax THEN
+				o_b_ErrorIoSize := TRUE; (* FC_PeriByteArr ist auf gvParam.gc_i_FcInterfaceIosizePeriMax begrenzt *)
+				EXIT;
+			END_IF;
+		END_FOR;
+
+		(*-------------------------------------------------------*)
+		(* ClientOut (Controller) -> ServerIn (Device) *)						
+		(*-------------------------------------------------------*)
+		(* Server-Eingänge auf Peripherie-Ausgänge  *)
+		l_i_IoOffsetC2S:=l_stc_IfPar.i_StartAdress;
+		FOR l_i_I:=1 TO l_stc_IfPar.i_LenInC2S DO
+			i_ref_a_by_ServerOutArr[l_i_IoOffsetC2S]:=i_a_by_PeriOutArr[l_i_I];
+			l_i_IoOffsetC2S:=l_i_IoOffsetC2S+1;
+
+			IF l_i_I>gvParam.gc_i_FcInterfaceIosizePeriMax THEN
+				o_b_ErrorIoSize := TRUE; (* FC_PeriByteArr ist auf gvParam.gc_i_FcInterfaceIosizePeriMax begrenzt *)
+				EXIT;
+			END_IF;
+		END_FOR;
+	
+	END_IF;
+
+	(*Hilfsvariablen zum Erkennen, wo im Gesamt-Speicherbereich der EA-Bereich liegt *)
+	o_i_IoStart := l_stc_IfPar.i_StartAdress;
+	o_i_IoEnd := MAX(l_i_IoOffsetS2C, l_i_IoOffsetC2S); 
+
+ELSE
+	o_b_ErrorIoSize:=FALSE;
+
+	FOR l_i_I:=1 TO 40 DO
+		o_a_by_PeriInArr[l_i_I]:=BYTE#0;
+	END_FOR;
+
+END_IF;
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

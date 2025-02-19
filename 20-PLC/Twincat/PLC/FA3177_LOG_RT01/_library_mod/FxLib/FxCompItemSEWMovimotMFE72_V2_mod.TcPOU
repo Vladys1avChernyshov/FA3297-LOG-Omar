@@ -1,0 +1,767 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompItemSEWMovimotMFE72_V2_mod" Id="{7d0d503d-14aa-4a97-9705-a4b8fbf3d946}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+===================================================================================================
+Ansteuerungsbaustein für SEW-Movimot-Antrieb mit Ethercat-Interface MFE72
+===================================================================================================
+Hauptfunktionalität ist im Basisbaustein "FxCompItemConveyor" implementiert.
+
+ACHTUNG: Zur korrekten Verwendung dieses Bausteins muss der DIP-Schalter S1/2 auf der
+werksseitigen Default-Einstellung "OFF" belassen werden (Rampenvorgabe über Feldbus-Interface, 
+Statuswort 2 nicht aktiv).
+
+Besonderheiten: 
+	- EA-Anbindung via Feldbus-Interface MFE72 (Konfiguration 10PO)
+	- Geschwindigkeit und Beschleunigung kann variabel übergeben werden.
+	- Möglichkeit zum Anschluss von 4 DI + 2 DO bzw. 6 DI  
+	- Möglichkeit für einfache Positionieranwendungen (Rückmeldung Geberwert)
+	- Möglichkeit zum Anschluss eines schnellen Zählers
+
+Meldungen:
+	- err1: Antriebsregler nicht bereit
+	- err2: Überwachung maximale Laufzeit
+	- wrn1: Handfunktion verriegelt
+	- wrn2: Störung aktiv
+	- wrn3: Umrichter im Handbetrieb
+
+Ansteuerung über Standard-Handfunktionstastenbelegung:
+	- Vorwärts Action 0: Toggle Vorwärts-Rückwärts
+	- Vorwärts Action 1: Vorwärts, solange Taste gedrückt 
+	- Vorwärts Action 2: Vorwärts dauerhaft aus
+	- Vorwärts Action 3: Vorwärts dauerhaft ein, nochmaliger Tastendruck erhöht die Geschwindigkeit
+	- Rückwärts Action 0: Toggle Vorwärts-Rückwärts
+	- Rückwärts Action 1: Rückwärts, solange Taste gedrückt
+	- Rückwärts Action 2: Rückwärts dauerhaft aus
+	- Rückwärts Action 3: Rückwärts dauerhaft ein, nochmaliger Tastendruck erhöht die Geschwindigkeit
+	
+:V2_AW_250127:
+	- Eingänge für Eingangswortstruktur wurden zu Reference To geändert
+	- Eingänge für Eingangswortstruktur werden auf gültige Referenz geprüft
+	- BMK wird aus dem Kommentar der Referenzen extrahiert
+	- Neues Meldungssystem implementiert, BMKs werden als Wildcards übergeben
+
+:V1.2_DH_200219:
+	- Erweiterung Ausgang aktuelle Istgeschwindigkeit
+
+:V1.1_HG_190502:
+	- Fehlerbehebung Handbetrieb beim Rückwärtsfahren
+	- Fehlerbehebung Indexfehler beim Schreiben von PO5
+
+:V1_HG_190228:
+	- Grundentwicklung auf der Vorlage von MM, DH.
+	- Erweiterung um detaillierte Fehlerdiagnose
+	- Erweiterung für Möglichkeit zum schrittweise Erhöhen der Geschwindigkeit beim Handverfahren
+	- Einbindung der verfügbaren Geber/Zählerwerte
+	- Anpassung für einfaches Mapping (Umstellung auf Array) 
+
+*(c) 2019 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompItemSEWMovimotMFE72_V2_mod EXTENDS FxCompItemConveyor_V4_mod
+VAR_INPUT
+	i_b_ModeInverse		: BOOL:= FALSE;								// Antrieb Drehrichtung invers (wird über Vorzeichen der Drehzahl realisiert)
+	i_ref_stc_PiArr    	: REFERENCE TO stc_FxSEWMovimotMFE72_PDArr;	// Reference zu physik. Eingang "Prozess-Eingangsdatenworte"
+	i_b_Do0        		: BOOL;										// Sollwert Binärausgang 0
+	i_b_Do1        		: BOOL;										// Sollwert Binärausgang 1
+	i_i_Vel        		: INT;										// Drehzahl Prozentwert (1..100)
+	i_i_Acc        		: INT;										// Rampe (100ms..10000ms)
+END_VAR
+
+VAR_INPUT PERSISTENT
+	ip_i_VelIncManual	: INT	:=10;	//Schrittweite für manuelle Geschwindigkeitserhöhung im Handbetrieb
+END_VAR
+
+VAR_OUTPUT
+	o_stc_PoArr		: stc_FxSEWMovimotMFE72_PDArr;	//Prozess-Ausgangsdatenworte
+	{attribute 'OPC.UA.DA' := '1'}
+	o_i_CurrVel    	: INT;
+	o_di_CurrAct   	: DINT;		// Strom-Istwert in % vom Nennstrom
+	o_dw_EncoderVal	: DWORD;	// Istwert Geber
+	o_dw_CounterVal	: DWORD;	// Istwert Zähler
+	o_by_ErrNo     	: BYTE;		// Fehlernummer 
+	o_w_ErrCodeMfe 	: WORD;		// Fehlercode des MFE-Moduls 
+	o_b_StateDi0   	: BOOL;		// Binäreingang 0
+	o_b_StateDi1   	: BOOL;		// Binäreingang 1
+	o_b_StateDi2   	: BOOL;		// Binäreingang 2
+	o_b_StateDi3   	: BOOL;		// Binäreingang 3
+	o_b_StateDi4Do0	: BOOL;		// S1/1=ON: DI4 - S1/1=OFF: Istwert DO0
+	o_b_StateDi5Do1	: BOOL;		// S1/1=ON: DI5 - S1/1=OFF: Istwert DO1
+END_VAR
+
+VAR
+	l_fb_FxWordToMultiByte 	: FxWordToMultiByte_V2;
+	l_fb_FxMultiWordToDWord	: FxMultiWordToDWord_V2;
+	l_fb_TpReset           	: TP;
+	l_fb_TpResetEnc        	: TP;
+	l_fb_TpResetCounter    	: TP;
+	l_fb_RTrigHandMoveFw   	: R_TRIG;
+	l_fb_RTrigHandMoveBw   	: R_TRIG;
+	l_i_VelHand            	: INT;
+	l_i_Vel                	: INT;
+
+	//Prozess-Ausgangsdaten:
+	l_b_ResetEncoder	: BOOL;
+	l_b_ResetCounter	: BOOL;
+	l_b_ErrReset    	: BOOL;	//Störungs-Quittierung
+
+	//Prozess-Eingangsdaten:
+	l_b_Enable        	: BOOL;	// Regler freigegeben
+	l_b_PoEnable      	: BOOL;	// PO-Daten freigegeben
+	l_b_Error         	: BOOL;	// Störung/Warnung
+	l_b_StateMode24V  	: BOOL;	// Gerätezustand "24V-Betrieb"
+	l_b_StateNoEnable 	: BOOL;	// Gerätezustand "Keine Freigabe"
+	l_b_StateEnable   	: BOOL;	// Gerätezustand "Freigabe"
+	l_b_StateManual   	: BOOL;	// Gerätezustand "Handbetrieb aktiv"
+	l_b_MfeEncoderNok 	: BOOL;	// Überwachung Geberleitung
+	l_b_MfeSysError   	: BOOL;	// Systemfehler MFE
+	l_b_MfeOverloadDo0	: BOOL;	// Überlast Aktorspannung DO0
+	l_b_MfeOverloadDo1	: BOOL;	// Überlast Aktorspannung DO1
+	l_b_MfeOverloadDi 	: BOOL;	// Überlast Sensorspannung I
+	
+	l_stc_PiArr	: stc_FxSEWMovimotMFE72_PDArr;	// Lokale Variable für Eingang "Prozess-Eingangsdatenworte"
+	
+	l_str_BMKInputData	: STRING;			// BMK Eingangsdatenwort
+	
+	// Messages
+	// --- Info ---
+	// Wird in Basis Klasse Conveyor behandelt
+	// --- Warnungen ---
+	//  Verriegelungswarnungen aus Conveyor Basis Klasse werden nicht abgebildet
+	l_fb_MessageGeneralErrMovimot	: FxMessage_V1;	// Warnung: Störung aktiv
+	l_fb_MessageDeviceInManualMode	: FxMessage_V1;	// Warnung: Gerätezustand "Handbetrieb aktiv"
+	// --- Errors ---
+	// Antriebsüberwachung wird mit l_fb_MessageDriveNotOk aus Basisklasse abgebildet
+
+END_VAR
+
+VAR CONSTANT
+	lc_i_NoOfBMKToRead2	: INT := 1;	// Anzahl der BMKs, die zu lesen sind (zweite Deklaration wegen Ableitung von Conveyor)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Eingangsreferenzen lesen
+M_InDefinition();
+SUPER^.M_InDefinition();
+
+A_ReadInput();
+
+
+SUPER^.M_Execute(); //Aufruf Basisklasse
+SUPER^.M_HandAction();
+SUPER^.M_General();
+SUPER^.M_GeneralST();
+
+A_GeneralST();
+A_WriteOutput();
+
+// BMKs auslesen
+M_GetBMK();
+
+// Wenn BMKs gelesen wurden, Message Methoden aufrufen
+IF l_b_VarInfoDone
+THEN
+	SUPER^.M_MsgInfo();
+	SUPER^.M_MsgWarn();
+	SUPER^.M_MsgErr();
+	M_MsgWarn();
+	M_MsgErr();
+END_IF
+
+SUPER^.M_OutDefinition();
+]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{ade1df00-1d6e-455a-b454-1742913df1ea}" />
+    <Action Name="A_GeneralST" Id="{ea55daa4-d94d-46b3-a9ff-42f5d92757b9}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Fehlerquittierung Movimot
+l_fb_TpReset(IN:=l_stc_ControlPar.stc_SysInfo.b_MsgConfirm AND l_b_Error, PT:=T#200MS, Q=>, ET=> );
+l_b_ErrReset:=l_fb_TpReset.Q;
+
+//----------------------------------------------------------
+//Rücksetzen der Zählereingänge
+l_fb_TpResetEnc(IN:=l_b_ResetEncoder, PT:=T#500MS, Q=> , ET=> );
+l_b_ResetEncoder:=l_fb_TpResetEnc.Q;
+l_fb_TpResetCounter(IN:=l_b_ResetCounter, PT:=T#500MS , Q=> , ET=> );
+l_b_ResetCounter:=l_fb_TpResetCounter.Q;
+
+//----------------------------------------------------------
+//Geschwindigkeitsanwahl
+
+i_i_Vel:=LIMIT(1,i_i_Vel,100);
+ip_i_VelIncManual:=LIMIT(1,ip_i_VelIncManual,100);
+
+//Überwachung Umschalten im Bandbetrieb über Taste "dauerhaft ein"
+l_fb_RTrigHandMoveFw(CLK:=l_fb_FxHandFuncSelFunc_V4_1.o_b_Action3 AND l_b_Fw, Q=> );
+l_fb_RTrigHandMoveBw(CLK:=l_fb_FxHandFuncSelFunc_V4_2.o_b_Action3 AND l_b_Bw, Q=> );
+
+//Überwachung doppelter Tastendruck im Handbetrieb
+IF (NOT l_b_Fw) AND (NOT l_b_Bw) THEN
+	l_i_VelHand:=ip_i_VelIncManual; 
+END_IF
+IF l_b_ModeHandActive AND (l_fb_RTrigHandMoveFw.Q OR l_fb_RTrigHandMoveBw.Q) THEN
+	l_i_VelHand:=l_i_VelHand + ip_i_VelIncManual; 
+END_IF
+l_i_VelHand:=LIMIT(1,l_i_VelHand,100);
+
+l_i_Vel:=0;
+IF l_b_ModeHandActive THEN
+	l_i_Vel:=l_i_VelHand;
+	//Anzeige aktuelle Geschwindigkeit
+	IF l_i_Vel > 0 THEN
+		o_i_CurrVel := l_i_Vel - ip_i_VelIncManual;			
+	ELSE
+		o_i_CurrVel := l_i_Vel;	
+	END_IF
+END_IF
+IF l_b_ModeAutoActive THEN
+	l_i_Vel:=i_i_Vel;
+	o_i_CurrVel := l_i_Vel;	//Anzeige aktuelle Geschwindigkeit
+END_IF
+IF NOT l_b_ModeAutoActive AND NOT l_b_ModeHandActive THEN
+	o_i_CurrVel := 0;
+END_IF
+
+//----------------------------------------------------------
+//Meldungen
+
+//Antriebsregler nicht bereit (überschreibt Default-Verhalten)
+l_fb_TonErr1(IN:=i_b_CheckDrive AND ((NOT l_b_DriveOk) OR l_b_Error) AND (l_b_Fw OR l_b_Bw), PT:=ip_t_DelDriveErr, Q=> , ET=> );
+//l_fb_SrErr1(SET1:=l_fb_TonErr1.Q, RESET:=l_stc_ControlPar.stc_SysInfo.b_MsgConfirm, Q1=> );
+//o_stc_ItemInfo.b_Err1:=l_fb_SrErr1.Q1;
+
+//Störunng aktiv
+//o_stc_ItemInfo.b_Wrn2:=l_b_OpModeValid AND l_stc_ControlPar.b_PeriEnable AND (l_b_Error OR (o_w_ErrCodeMFE>0)); 
+
+//Gerätezustand "Handbetrieb aktiv"
+//o_stc_ItemInfo.b_Wrn3:=l_b_OpModeValid AND l_b_StateManual; 
+
+
+//----------------------------------------------------------
+//Ggf. Ausgabe von Diagnoseinformationen 
+IF l_b_Error THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'Err|');
+END_IF
+IF l_b_StateManual THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'Manual|');
+END_IF
+IF l_b_MfeEncoderNok THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'MFEEncNOK|');
+END_IF
+IF l_b_MfeSysError THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'MFESysErr|');
+END_IF
+IF l_b_MfeOverloadDo0 OR l_b_MfeOverloadDo1 OR l_b_MfeOverloadDi THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'MFEOverload|');
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ReadInput" Id="{8745a645-a4ac-4878-9e74-d16d4b3b64a4}">
+      <Implementation>
+        <ST><![CDATA[//--------------------------------------------
+// Lesen der Movimot-Eingänge
+//--------------------------------------------
+(*
+
+Realisierung der Konfiguration "Standard 10 PO: 
+
+InputData1:
+Statisches PDO mit 10 zyklischen Prozess-Eingangsdatenworten, die fest mit den 
+Standardprozessdaten des Movimot-Umrichters verknüpft sind, wobei die Prozess-
+Ausgangsdaten 4-10 für die binären Eingänge genutzt werden können.
+
+PI1: 	Movimot-Statuswort 1
+PI2: 	Movimot-Ausgangssstrom
+PI3: 	Movimot-Statuswort 2 (Voraussetzung: DIP-Schalter S1/2=OFF)
+PI4: 	Istwerte DI/DO (Belegung hängt von DIP-Schalter S1/1 ab)
+PI5: 	MFE-Schnittstelle Statuswort
+PI6: 	reserviert
+PI7: 	Geber, High
+PI8: 	Geber, Low
+PI9: 	Zähler, High
+PI10: 	Zähler, Low
+
+*)
+
+//--------------------------------------
+// PI1: 	Movimot-Statuswort 1
+l_b_Enable		:= l_stc_PiArr[1].0;	// Regler freigegeben
+l_b_DriveOk		:= l_stc_PiArr[1].1;	// Umrichter betriebsbereit
+l_b_PoEnable	:= l_stc_PiArr[1].2;	// PO-Daten freigegeben
+l_b_Error		:= l_stc_PiArr[1].5;	// Störung/Warnung
+//...restliche Bits nicht verwendet/reserviert.
+
+//Auswertung Bits 8..15
+l_fb_FxWordToMultiByte(i_w_Word:=l_stc_PiArr[1], o_by_Byte0=> , o_by_Byte1=> );
+//Gerätezustand
+l_b_StateMode24V		:=FALSE;
+l_b_StateNoEnable		:=FALSE;
+l_b_StateEnable		:=FALSE;
+l_b_StateManual		:=FALSE;
+//Fehlernummer
+o_by_ErrNo:=0;					
+IF l_b_Error THEN
+	o_by_ErrNo:=l_fb_FxWordToMultiByte.o_by_Byte1;	
+ELSE
+	l_b_StateMode24V	:=l_fb_FxWordToMultiByte.o_by_Byte1=0;
+	l_b_StateNoEnable	:=l_fb_FxWordToMultiByte.o_by_Byte1=2;
+	l_b_StateEnable	:=l_fb_FxWordToMultiByte.o_by_Byte1=4;
+	l_b_StateManual	:=l_fb_FxWordToMultiByte.o_by_Byte1=18;
+END_IF
+
+//--------------------------------------
+// PI2: 	Movimot-Ausgangssstrom
+//Movimot Prozess Eingangsdaten PI2 (Strom-Istwert in % vom Nennstrom)
+o_di_CurrAct:=WORD_TO_DINT(l_stc_PiArr[2])/10;
+
+//--------------------------------------
+// PI3: 	Movimot-Statuswort 2 (wenn DIP-Schalter S1/2=OFF)
+// wird nicht ausgewertet; Statuswort 1 ist ausreichend.
+
+//--------------------------------------
+//PI4: 	Istwerte DI/DO (Belegung hänge von der IO-Konfiguration ab)
+o_b_StateDi0	:= l_stc_PiArr[4].0;	//DI0
+o_b_StateDi1	:= l_stc_PiArr[4].1;	//DI1
+o_b_StateDi2	:= l_stc_PiArr[4].2;	//DI2
+o_b_StateDi3	:= l_stc_PiArr[4].3;	//DI3
+o_b_StateDi4Do0	:= l_stc_PiArr[4].4;	//S1/1=ON: DI4 - S1/1=OFF: Istwert i_b_Do0
+o_b_StateDi5Do1	:= l_stc_PiArr[4].5;	//S1/1=ON: DI5 - S1/1=OFF: Istwert i_b_Do1
+//...restliche Bits nicht verwendet/reserviert.
+
+//--------------------------------------
+//PI5: 	MFE-Schnittstelle Statuswort
+o_w_ErrCodeMfe		:= l_stc_PiArr[5];
+l_b_MfeEncoderNok	:= l_stc_PiArr[5].6;	//Überwachung Geberleitung
+l_b_MfeSysError		:= l_stc_PiArr[5].7;	//Systemfehler MFE
+l_b_MfeOverloadDo0	:= l_stc_PiArr[5].8;	//Überlast Aktorspannung i_b_Do0
+l_b_MfeOverloadDo1	:= l_stc_PiArr[5].9;	//Überlast Aktorspannung i_b_Do1
+l_b_MfeOverloadDi	:= l_stc_PiArr[5].12;//Überlast Sensorspannung I
+//...restliche Bits nicht verwendet/reserviert.
+
+//--------------------------------------
+//PI7: 	Geber, High
+//PI8: 	Geber, Low
+l_fb_FxMultiWordToDWord(i_w_Word0:=l_stc_PiArr[8], i_w_Word1:=l_stc_PiArr[7], o_dw_Word=> );
+o_dw_EncoderVal:=l_fb_FxMultiWordToDWord.o_dw_Word;
+
+//--------------------------------------
+//PI9: 	Zähler, High
+//PI10: Zähler, Low
+l_fb_FxMultiWordToDWord(i_w_Word0:=l_stc_PiArr[10], i_w_Word1:=l_stc_PiArr[9], o_dw_Word=> );
+o_dw_CounterVal:=l_fb_FxMultiWordToDWord.o_dw_Word;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_WriteOutput" Id="{21db52b3-38e5-4d06-b593-386b0da41ddd}">
+      <Implementation>
+        <ST><![CDATA[//--------------------------------------------
+// Schreiben der Movimot-Ausgänge
+//--------------------------------------------
+(*
+
+Realisierung der Konfiguration "Standard 10 PO: 
+
+Output Data1:
+Statisches PDO mit 10 zyklischen Prozess-Ausgangsdatenworten, die fest mit den 
+Standardprozessdaten des Movimot-Umrichters verknüpft sind, wobei die Prozess-
+Ausgangsdaten 4-10 für die binären Ausgänge genutzt werden können.
+
+PO1: 	Movimot-Steuerwort
+PO2: 	Moviomot-Drehzahl
+PO3: 	Movimot-Rampe (Voraussetung: DIP-Schalter S1/2=OFF)
+PO4: 	Sollwert i_b_Do0-i_b_DO1
+PO5: 	Modul-Steuerwort
+PO6: 	reserviert
+PO7: 	reserviert
+PO8: 	reserviert
+PO9: 	reserviert
+PO10: 	reserviert
+
+*)
+
+//--------------------------------------
+//PO1: 	Movimot-Steuerwort
+o_stc_PoArr[1].0:= NOT l_stc_ControlPar.b_PeriEnable;
+o_stc_PoArr[1].1:= l_stc_ControlPar.b_PeriEnable;
+o_stc_PoArr[1].2:= l_b_Fw OR l_b_Bw;
+o_stc_PoArr[1].6 := l_b_ErrReset;				//Störungs-Quittierung
+//...restliche Bits nicht verwendet/reserviert.
+
+//--------------------------------------
+//PO2: 	Moviomot-Drehzahl (vorzeichenbehafteter Prozentwert / 0,0061%)
+IF l_b_Bw XOR i_b_ModeInverse THEN
+	o_stc_PoArr[2]:=DINT_TO_WORD((l_i_Vel*-10000)/61);
+ELSE
+	o_stc_PoArr[2]:=DINT_TO_WORD((l_i_Vel*10000)/61);
+END_IF
+
+
+//--------------------------------------
+//PO3: 	Movimot-Rampe (Voraussetung: DIP-Schalter S1/2=OFF) (Rampe: Zeit von 0-50Hz in ms, Bereich: 100-10000)
+i_i_Acc:=LIMIT(100,i_i_Acc,10000);
+o_stc_PoArr[3]:=DINT_TO_WORD(i_i_Acc);
+
+//--------------------------------------
+//PO4: 	Sollwert i_b_Do0-i_b_Do1
+o_stc_PoArr[4].0:= i_b_Do0;			//Vorgabewert für i_b_Do0
+o_stc_PoArr[4].1:= i_b_Do1;			//Vorgabewert für i_b_Do1
+
+//...restliche Bits nicht verwendet/reserviert.
+
+//--------------------------------------
+//PO5: 	Modul-Steuerwort
+o_stc_PoArr[5].0:= l_b_ResetEncoder;	//Reset Gebereingang
+o_stc_PoArr[5].1:= l_b_ResetCounter;	//Reset Zählereingang
+//...restliche Bits nicht verwendet/reserviert.
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_ExecExtCommand" Id="{c29451d2-02b8-4df1-88b0-a1c7d66b3582}">
+      <Declaration><![CDATA[METHOD M_ExecExtCommand : BOOL
+VAR_INPUT
+	          i_stc_CMD:stc_FxExtCmdParam;
+END_VAR
+VAR_OUTPUT
+	          o_b_Ready:BOOL;
+	          o_i_ErrCode:INT;
+END_VAR
+VAR
+	          l_b_Ok:BOOL;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Ausführung eines Kommandos via ExtCmd-Schnittstelle  
+o_b_Ready := FALSE;
+o_i_ErrCode := gvFxExtCmd.gc_i_CmdretSuccess;
+
+l_b_Ok := i_stc_CMD.i_CompItemType=gvFxExtCmd.gc_i_CompitemtypeMot;
+IF NOT l_b_Ok THEN
+	o_i_ErrCode := gvFxExtCmd.gc_i_CmdretErrInvalidItemtype;
+END_IF
+
+IF l_b_Ok THEN
+	IF NOT i_b_AutoActive THEN
+		l_b_Ok:=FALSE;
+		o_i_ErrCode := gvFxExtCmd.gc_i_CmdretErrAutoinactive;	
+	END_IF
+END_IF
+	
+IF l_b_Ok THEN
+	CASE i_stc_CMD.i_ItemCmd OF
+		gvFxExtCmd.gc_i_CompitemMotCmdStop: 
+			i_i_Acc := i_stc_CMD.a_i_ParamInt[1];
+			i_i_Vel := i_stc_CMD.a_i_ParamInt[2];
+			i_b_AutoFw := FALSE;
+			i_b_AutoBw := FALSE;
+			o_b_Ready := TRUE;
+		gvFxExtCmd.gc_i_CompitemMotCmdFw:
+			i_i_Acc := i_stc_CMD.a_i_ParamInt[1];
+			i_i_Vel := i_stc_CMD.a_i_ParamInt[2];
+			i_b_AutoFw := TRUE;
+			i_b_AutoBw := FALSE;
+			ip_t_DelTOutErr := i_stc_CMD.a_t_ParamTime[1]; 
+			o_b_Ready := TRUE;
+		gvFxExtCmd.gc_i_CompitemMotCmdBw:		
+			i_i_Acc := i_stc_CMD.a_i_ParamInt[1];
+			i_i_Vel := i_stc_CMD.a_i_ParamInt[2];		
+			i_b_AutoFw := FALSE;
+			i_b_AutoBw := TRUE;
+			ip_t_DelTOutErr := i_stc_CMD.a_t_ParamTime[1]; 
+			o_b_Ready := TRUE;
+	ELSE
+		l_b_Ok:=FALSE;
+		o_i_ErrCode := gvFxExtCmd.gc_i_CmdretErrInvalidItemcmd;
+	END_CASE
+END_IF
+	
+M_ExecExtCommand:=l_b_Ok;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetBMK" Id="{6b7aa9a2-896b-4233-bd7f-2b2c6bd4f678}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode, um BMK der Ein- und Ausgangsreferenzen auszulesen
+METHOD PROTECTED M_GetBMK : BOOL
+
+//i_str_ReplacementBMK]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Auslesen der Variablen Info der Inputs/Outputs
+CASE l_i_StepCount OF
+	
+	0:	// idle
+	
+		// Bausteinstart zurück setzen
+		l_fb_ExtractBMKInfo.i_b_Start := FALSE;
+		// Variablen Zähler zurück setzen
+		l_i_CurrentVar := 0;
+		// BMK Infos noch nicht ausgelesen
+		IF NOT l_b_VarInfoDone
+		THEN
+			// Config Error Meldung löschen
+			l_fb_MessageConfigErr.M_Delete();
+			l_b_ReadBMKErr := FALSE;
+			// CurrentVar auf 1 setzen und nächster Schritt
+			l_i_CurrentVar	:= 1;
+			l_i_StepCount 	:= 1;
+		END_IF
+	
+	1:	// Var Info auslesen starten
+
+		// Baustein starten
+		l_fb_ExtractBMKInfo.i_b_Start := TRUE;
+		
+		// Warte bis Baustein läuft
+		IF l_fb_ExtractBMKInfo.o_b_Busy
+		THEN
+			// Startsignal zurück nehmen, nächster Schritt
+			l_fb_ExtractBMKInfo.i_b_Start := FALSE;
+			l_i_StepCount := 2;
+		END_IF
+		
+	2:	// warte bis Var Info gelesen
+	
+		//Baustein nicht mehr aktiv
+		IF NOT l_fb_ExtractBMKInfo.o_b_Busy
+		THEN
+			// BMK der aktuellen Variable speichern
+			CASE l_i_CurrentVar OF
+				1:	// Eingangsdatenwort
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_BMKInputData :=	F_ExtractBMK(
+													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+													o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKInputData := i_str_ReplacementBMK;
+							IF l_str_BMKInputData  = '' THEN
+								l_str_BMKInputData := 'no BMK found, no replacement BMK set!';
+							ELSE
+								l_b_ReadBMKErr := FALSE;
+							END_IF
+							//l_str_BMKErr := l_str_BMKInputData;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_BMKInputData 	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_BMKInputData 	:= gvBMKErrors.gc_str_ErrInputData;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_ErrInputData;
+						END_IF
+					END_IF
+			END_CASE
+			
+			// Nächste Variable, nächster Schritt
+			l_i_CurrentVar	:= l_i_CurrentVar + 1;
+			// Alle BMKs gelesen, Done Bit setzen, zurück zu idle step
+			IF l_i_CurrentVar > lc_i_NoOfBMKToRead2
+			THEN
+				l_b_VarInfoDone	:= TRUE;
+				l_i_StepCount	:= 0;
+			ELSE
+				l_i_StepCount	:= 1;
+			END_IF
+		END_IF
+END_CASE
+// Aktuelle Variable festlegen
+CASE l_i_CurrentVar OF
+	1:	// Eingangsdatenwort
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_stc_PiArr);
+	ELSE
+		l_fb_ExtractBMKInfo();
+END_CASE]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InDefinition" Id="{281d9f8b-c7ce-4b20-a9ee-692ee8312867}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode, um Eingangsvariablen zu prüfen und Bedingungen herzustellen
+METHOD PROTECTED M_InDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Referenzen physikalische Eingänge überprüfen
+IF __ISVALIDREF(i_ref_stc_PiArr)
+THEN
+	l_stc_PiArr	:= i_ref_stc_PiArr;
+ELSE
+	MEMSET(ADR(l_stc_PiArr), 0, SIZEOF(l_stc_PiArr));
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{73b48261-5489-4c8f-85fb-8b9d9368c154}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SUPER^.M_Init();
+l_i_ErrCount:=2;		//Anzahl der aktiven Fehlermeldungen (Struktur 'ItemInfo')
+l_i_WrnCount:=3;		//Anzahl der aktiven Warnmeldungen (Struktur 'ItemInfo')
+l_i_InfCount:=0;		//Anzahl der aktiven Hinweismeldungen (Struktur 'ItemInfo')
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgErr" Id="{1a5a759b-f88e-426c-8fc0-982d0633da7a}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+// Antriebsfehler
+IF NOT l_fb_MessageDriveNotOk.P_IsSetUp
+THEN
+	l_fb_MessageDriveNotOk.M_SetupErr(
+		i_di_MsgNo				:= 506,
+		i_str_Text				:= 'Antriebsüberwachung ausgelöst',
+		i_t_DelayOn				:= ip_t_DelDriveErr,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= l_fb_DriveOk.o_str_BMK,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageDriveNotOk(i_b_Activate := l_fb_TonErr1.Q);
+
+// Error Sammelflag bilden
+o_stc_ItemInfo.b_Err :=  l_fb_MessageDriveNotOk.P_IsActive;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgWarn" Id="{490735df-cfb7-4a69-990c-79c3f26604e0}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Warning Messages beschalten und setzen
+METHOD PROTECTED M_MsgWarn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Warnungen ---
+// Movimot Störung aktiv
+IF NOT l_fb_MessageGeneralErrMovimot.P_IsSetUp
+THEN
+	l_fb_MessageGeneralErrMovimot.M_SetupWarn(
+		i_di_MsgNo				:= 533,
+		i_str_Text				:= 'Moviemot Störung aktiv',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_str_WildCard			:= l_str_BMKInputData,
+		i_e_SignalMode			:= E_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+//ToDO Warnung überprüfen
+l_fb_MessageGeneralErrMovimot(
+	i_b_Activate :=		l_b_OpModeValid
+					AND	l_stc_ControlPar.b_PeriEnable
+					AND (		l_b_Error
+							(*OR (o_w_ErrCodeMFE >0 )*))); 
+
+// Umrichter in Handbetrieb
+IF NOT l_fb_MessageDeviceInManualMode.P_IsSetUp
+THEN
+	l_fb_MessageDeviceInManualMode.M_SetupWarn(
+		i_di_MsgNo				:= 534,
+		i_str_Text				:= 'Moviemot Umrichter in Handbetrieb',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_str_WildCard			:= l_str_BMKInputData,
+		i_e_SignalMode			:= E_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageDeviceInManualMode(
+	i_b_Activate :=		l_b_OpModeValid
+					AND l_b_StateManual);
+					
+// Warning Sammelflag bilden
+o_stc_ItemInfo.b_Wrn	:= 		l_fb_MessageGeneralErrMovimot.P_IsActive
+							OR	l_fb_MessageDeviceInManualMode.P_IsActive;
+							]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ResetCounter" Id="{01d3695b-c53a-475b-9e77-4aaceefd05e9}">
+      <Declaration><![CDATA[METHOD M_ResetCounter
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt den Zählerwert auf 0 zurück (Signal wird automatisch zurückgesetzt)
+l_b_ResetCounter:=TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ResetEnc" Id="{11902880-e914-4eee-b639-03e5a1079235}">
+      <Declaration><![CDATA[METHOD M_ResetEnc
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt den Geberwert auf 0 zurück (Signal wird automatisch zurückgesetzt)
+l_b_ResetEncoder:=TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod">
+      <LineId Id="3" Count="1" />
+      <LineId Id="162" Count="0" />
+      <LineId Id="5" Count="18" />
+      <LineId Id="163" Count="1" />
+      <LineId Id="24" Count="2" />
+      <LineId Id="166" Count="0" />
+      <LineId Id="165" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.A_GeneralST">
+      <LineId Id="2" Count="80" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.A_ReadInput">
+      <LineId Id="2" Count="91" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.A_WriteOutput">
+      <LineId Id="2" Count="23" />
+      <LineId Id="30" Count="34" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.M_ExecExtCommand">
+      <LineId Id="3" Count="44" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.M_GetBMK">
+      <LineId Id="3" Count="91" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.M_InDefinition">
+      <LineId Id="3" Count="5" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.M_Init">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.M_MsgErr">
+      <LineId Id="3" Count="14" />
+      <LineId Id="2" Count="0" />
+      <LineId Id="21" Count="1" />
+      <LineId Id="20" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.M_MsgWarn">
+      <LineId Id="3" Count="35" />
+      <LineId Id="41" Count="0" />
+      <LineId Id="43" Count="1" />
+      <LineId Id="42" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.M_ResetCounter">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemSEWMovimotMFE72_V2_mod.M_ResetEnc">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

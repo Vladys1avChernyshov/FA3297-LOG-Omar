@@ -1,0 +1,845 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_bps2_registerAndReceiveCommand" Id="{68fc2eca-27c3-4eaa-9c55-687cdeee9748}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_bps2_registerAndReceiveCommand
+(*
+short description	:	BPS2 (BypassProcessingService JSON)  - Register and receive command
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, JSON, BPS JSON, IPSocketCommunication
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein registriert eine BPS Befehl am BPS Server und empfängt dann solange Daten bis ein neuer Befehl registriert wird oder die Verbindung geschlossen wird
+	vorausgesetzt, dass die Anfrage / Antwort über eine Datentyp Refexions Tabelle gelesen / geschrieben werden kann. Die empfangenen Daten werden dann in der Empfangs Que
+	geschrieben. Mittels dem receiveQueValid wird angezeigt ob ein Element in der Que beschrieben wurde. Der Anwender kann dann nach dem verarbeiten / entnehmen des
+	Elementes receiveQueValid auf FALSE setzen - Damit ist das Element wieder frei. Das Verhalten wann der Befehl ausgeführt wird, TCP Socket Handling usw. kann
+	Parametriert werden.
+
+Anwendung:
+----------
+	Baustein nach Anwendung parametrieren. Mittels i_connectionMode kann ausgewählt werden wann die TCP Verbindung zum BPS Server geschlossen werden soll. Über
+	i_errorDisplayMode kann ausgewäht werden, was bei einem Fehler passieren soll. Mittels i_requestMode wird ausgewählt, wann der Befehl ausgeführt werden soll.
+	Darauf i_b_request setzen - Der Baustein führt dann nach Parametrierung den Befehl aus. Mit den Ausgängen o_b_busy / o_b_success / o_b_error wird der Status des
+	BPS Befehls ausgegeben.
+
+*)
+VAR_INPUT
+
+	i_IPv4AddressBpsServer		:T_IPv4Addr;	(* IPv4 Adresse des BPS Servers *)
+	i_ui_tcpPortBpsServer		:UINT(1..65535) := BPS2_Configuration.c_ui_bps2DefaulTcpPortBpsServer;	(* TCP Port des BPS Servers *)
+	i_netIdTcpIpServer			:T_AmsNetId := BPS2_Configuration.c_bps2DefaultNetIdTcpIpServer;			(* NetId des Beckhoff TCP/IP Servers *)
+	
+	i_i_errorOffset				:INT := BPS2_Configuration.c_i_bps2DefaultErrorOffset;		(* Fehler offset *)
+	
+	i_errorDisplayMode			:enbps2ErrorDisplayMode := enbps2ErrorDisplayMode.bps2EDM_displayErrorOnZPoint_noAcknowledge;	(* Fehler Anzeigemodus *)
+	i_t_errorGracePeriod			:TIME := BPS2_Configuration.c_t_bps2RegisterAndReceiveCommandDefaultErrorGracePeriod;		(* Wenn Fehlerausgabe am ZPoint angewählt und nicht quittiert werden soll, dann wird diese Zeitspanne der Fehler angezeigt und nach ablauf der Zeit der Befehl wiederholt *)
+	
+	i_receiveQueOverrunBehaviour		:enBps2RegisterAndReceiveCmd_queOverrunBehaviour := enBps2RegisterAndReceiveCmd_queOverrunBehaviour.bps2RegAndRecvQOB_waitUntilElementFree;	(* Verhalten wenn die Empfangs Que voll ist *)
+	i_t_receiveQueOverrunTimeout		:TIME := BPS2_Configuration.c_t_bps2RegisterAndReceiveCommandDefaultReceiveQueOverrunTimeout;	(* Timeoutzeit bei voller Empfangs Que, wenn angewählt *)
+	
+	i_performanceMode				:enBps2PerformanceMode := enBps2PerformanceMode.bps2PM_relaxed;	(* Performance Modus *)
+	
+	i_requestMode					:enBps2RequestMode := enBps2RequestMode.bps2RM_onRequestAndRequestTimerOrChangedData;	(* Anforderungsmodus *)
+	i_b_request						:BOOL;	(* Anforderung *)
+	i_t_requestTimer				:TIME := BPS2_Configuration.c_t_bps2RegisterAndReceiveCommandDefaultRequestTime;	(* Anforderungszeit, wenn angewählt *)
+	i_b_dataChange					:BOOL;	(* Die Anforderungsdaten haben sich geändert *)
+	
+	i_t_timeoutWaitForAnswer	:TIME := BPS2_Configuration.c_t_bps2RegisterAndReceiveCommandDefaultTimeoutWaitForAnswer;	(* Timeout wie lange der BPS Server Zeit hat um zu Antworten *)
+	
+	i_ptstr_command				:POINTER TO STRING(BPS2.c_usi_bps2HeaderNbOfChars_command);	(* Kommando *)
+	
+	i_pt_jsonTypeRefTableRequest					:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol;	(* Datentyp Reflexions Tablle für Anforderung *)
+	i_ui_nbOfElementsTypeRefTableRequest		:UINT;	(* Anzahl der Elemente in der Datentyp Reflexions Tabelle für Anforderung *)
+	i_pvo_dataRequest									:PVOID;	(* Zeiger auf Auforderungsdatenstruktur *)
+	i_udi_sizeOfDataRequest							:UDINT;	(* Größe der Anforderungsdatenstruktur *)
+	
+	i_pt_jsonTypeRefTableAnswer					:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol;	(* Datentyp Reflexions Tablle für Antwort *)
+	i_ui_nbOfElementsTypeRefTableAnswer			:UINT;	(* Anzahl der Elemente in der Datentyp Reflexions Tabelle für Antwort *)
+	
+	i_pvo_sendBuffer				:PVOID;	(* Zeiger auf Sendepuffer *)
+	i_ui_sizeOfSendBuffer		:UINT;	(* Größe des Sendepuffers *)
+	
+	i_pvo_receiveBuffer			:PVOID;	(* Zeiger auf Empfangspuffer *)
+	i_ui_sizeOfReceiveBuffer	:UINT;	(* Größe des Empfangspuffers *)
+	
+	i_ui_nbOfElementsInReceiveQue	:UINT;	(* Anzahl der Elemente in der Empfangs Que *)
+	i_ptb_receiveQueValid			:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF BOOL;	(* Empfangs Que Element gültig *)
+	i_pvo_receiveQue					:PVOID;	(* Zeiger auf Empfangs Que *)
+	i_udi_sizeOfReceiveQue			:UDINT;	(* Größe der Empfangs Que *)
+
+END_VAR
+
+VAR_IN_OUT
+	
+	io_fb_jsonReader				:fb_jsonReader;	(* JSON Lesebaustein *)	
+	io_fb_jsonWriter				:fb_jsonWriter;	(* JSON Schreibbaustein *)
+	
+	io_fb_displayErrorReport	:fb_displayErrRep;	(* Fehleranzeige Baustein (Achtung!: Baustein vom richtigen Task anhängen) *)
+	
+END_VAR
+
+VAR_OUTPUT
+	
+	o_b_busy						:BOOL;	(* Baustein Arbeitet *)
+	o_b_success					:BOOL;	(* Befehl erfolgreich ausgeführt *)
+	o_b_error					:BOOL;	(* Bei der Bearbeitung ist ein Fehler aufgetreten *)
+	o_bpsErrorId				:enBps2Error;	(* BPS Fehler ID *)
+	o_jsonError					:tJsonError;		(* JSON Fehler ID *)
+	o_udi_adsErrorId			:UDINT;				(* ADS Fehler ID *)
+	o_ptstr_bpsServerError	:POINTER TO STRING(BPS2.c_usi_bps2HeaderResultNbOfChars_excepton);	(* Fehlernachricht des BPS Servers *)
+	
+	o_b_dataValid					:BOOL;	(* Die ausgegebenen Daten sind gültig (=Daten vorhanden und ausgegeben) *)
+	o_b_dataConsistent			:BOOL;	(* Dieses Bit ist dafür da, damit man Task übergreifend Konsisten auf die Ausgangsstruktur zugreifen kann. Wenn FALSE, dass Schreibt dieser Baustein gerade auf die Ausgangsdaten - Dies kann x Zyklen und bis zu der ADS Timeout Zeit dauern. *)
+	o_udi_dataUpdateCounter		:UDINT;	(* Jedes mal wenn die Ausgangsdaten erfolgreich beschrieben wurden wird dieser Zähler um 1 erhöht *)
+	o_udi_requestSendCounter	:UDINT;	(* Jedes mal wenn eine Anforderung an des BPS Server erfolgreich gesendet wurde wird dieser Zähler um 1 erhöht *)
+		
+END_VAR
+
+VAR
+
+	l_fb_bps2		:fb_bps2;	(* BPS JSON Baustein *)
+	
+	l_udi_sizeOfOneElementInReceiveQue		:UDINT;	(* Größe eines Elementes in der Que *)
+	l_ui_currentQueIdx							:UINT;	(* Aktueller Que Index *)
+	
+	l_b_awaitPlcCycle		:BOOL;		(* Erwarte erneuten PLC Zyklus *)
+	
+	l_ui_i	:UINT;	(* Schleifenzähler *)
+	
+	l_fb_tonTimerMainSequence			:TON;	(* Timer für Schrittkette *)
+	l_fb_tonDisconnectTimer				:TON;	(* Timer zum trennen der TCP Verbindung *)
+	l_fb_tonReceiveQueOverrunTimeout	:TON;	(* Timout receive Que Überlauf *)
+	l_fb_rTrigFirstRequest				:R_TRIG;	(* Steigende Flanke für Anforderung *)
+	
+	l_uxi_myOnlineChangeCount		:UDINT := 65535;	(* Online change counter *)	
+		
+	l_stepCounterMainSequence :(					(* Hauptschrittkette *)
+		sc_waitForRequest								:= 0,
+		sc_checkConnection							,
+		sc_connect										,
+		sc_sendRequest									,
+		sc_waitUntilRequestIsSend					,
+		sc_terminateSendRequest						,
+		sc_receiveRequestConfirmation				,
+		sc_waitUntilRequestConfirmationReceived,
+		sc_terminateReceiveRequestConfirmation	,
+		sc_checkRegisterCommand						,
+		sc_checkQueIndexEmpty						,
+		sc_enableReceive								,
+		sc_waitForReceiveAnswer						,
+		sc_terminateReceiveAnswer					,
+		sc_dataValid									,
+		sc_disconnect									,
+		sc_operationCompletedSuccessfully		,
+		sc_stopReceiving								,
+		sc_checkIfSendOrNotRequest					,
+		sc_error_disconnectAfterError				:= 100,
+		sc_error
+	) := 0;
+	
+	l_usi_iterCntMainSequence		:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycleMainSequence		:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+	
+END_VAR
+
+VAR CONSTANT
+
+	lc_usi_maxNbOfIterMainSequence		:USINT := 20;	(* Maximale Iterationen der Hauptschrittkette in einem Zyklus *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Abfrage auf Online change *)
+IF l_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+	
+	(* Parameter übergeben *)
+	l_fb_BPS2.i_IPv4AddressBpsServer	:= i_IPv4AddressBpsServer;
+	l_fb_BPS2.i_ui_tcpPortBpsServer	:= i_ui_tcpPortBpsServer;
+	l_fb_BPS2.i_netIdTcpIpServer		:= i_netIdTcpIpServer;
+	l_fb_BPS2.i_performanceMode		:= i_performanceMode;
+	
+	l_fb_BPS2.i_clientInterface.sendInterface.ptstr_command 							:= i_ptstr_command;
+	l_fb_BPS2.i_clientInterface.sendInterface.pvo_sendBuffer 						:= i_pvo_sendBuffer;
+	l_fb_BPS2.i_clientInterface.sendInterface.ui_sizeOfSendBuffer 					:= i_ui_sizeOfSendBuffer;
+	l_fb_BPS2.i_clientInterface.sendInterface.pt_jsonTypeRefTable					:= i_pt_jsonTypeRefTableRequest;
+	l_fb_BPS2.i_clientInterface.sendInterface.ui_nbOfElementsTypeRefTable 		:= i_ui_nbOfElementsTypeRefTableRequest;
+	l_fb_BPS2.i_clientInterface.sendInterface.pvo_sendData 							:= i_pvo_dataRequest;
+	l_fb_BPS2.i_clientInterface.sendInterface.udi_sizeOfSendData		 			:= i_udi_sizeOfDataRequest;
+	l_fb_BPS2.i_clientInterface.sendInterface.b_autoGenerateHeader					:= TRUE;
+	l_fb_BPS2.i_clientInterface.sendInterface.b_register								:= TRUE;
+	
+	(* @Developer: Reicht es wenn der Parameter nur bei Online Change übergeben wird ?
+		Bei Problemen evtl. auf Zyklisch umbauen *)	
+	IF i_ui_nbOfElementsTypeRefTableRequest > UINT#0 THEN
+		l_fb_BPS2.i_clientInterface.sendInterface.serializationMode 				:=	enBps2PayloadDeSerialisationMode.bps2PDM_useTypeReflectionTable;
+	ELSE
+		l_fb_BPS2.i_clientInterface.sendInterface.serializationMode 				:=	enBps2PayloadDeSerialisationMode.bps2PDM_none;
+	END_IF
+	
+	l_fb_BPS2.i_clientInterface.receiveInterface.ptstr_command 						:= i_ptstr_command;
+	l_fb_BPS2.i_clientInterface.receiveInterface.pvo_receiveBuffer 				:= i_pvo_receiveBuffer;
+	l_fb_BPS2.i_clientInterface.receiveInterface.ui_sizeOfReceiveBuffer 			:= i_ui_sizeOfReceiveBuffer;
+	l_fb_BPS2.i_clientInterface.receiveInterface.pt_jsonTypeRefTable 				:= i_pt_jsonTypeRefTableAnswer;
+	l_fb_BPS2.i_clientInterface.receiveInterface.ui_nbOfElementsTypeRefTable 	:= i_ui_nbOfElementsTypeRefTableAnswer;
+	l_fb_BPS2.i_clientInterface.receiveInterface.b_checkHeader 						:= TRUE;
+	
+	l_fb_BPS2.i_clientInterface.receiveInterface.t_partialMessageTimeout			:= BPS2_Configuration.c_t_bps2DefaultPartialMessageTimeout;
+	l_fb_BPS2.i_clientInterface.receiveInterface.t_receivePollingInterval		:= BPS2_Configuration.c_t_bps2DefaultReceivePollingInterval;
+	
+	o_ptstr_bpsServerError := ADR(l_fb_BPS2.i_clientInterface.receiveInterface.headerWithResult.result.str_exception);
+	
+	(* Receive Que prüfen *)
+	l_udi_sizeOfOneElementInReceiveQue := i_udi_sizeOfReceiveQue / i_ui_nbOfElementsInReceiveQue;
+	IF (i_udi_sizeOfReceiveQue MOD i_ui_nbOfElementsInReceiveQue) <> 0 THEN
+		RETURN;
+	END_IF
+	
+	l_uxi_myOnlineChangeCount := _AppInfo.OnlineChangeCnt;
+		
+END_IF
+
+l_b_awaitPlcCycle := FALSE;
+
+(* Hauptschrittkette *)
+FOR l_usi_iterCntMainSequence := USINT#0 TO lc_usi_maxNbOfIterMainSequence DO l_b_loopCycleMainSequence := FALSE;
+
+	CASE l_stepCounterMainSequence OF
+	
+	(* --> Hauptablauf *)
+		
+		(* Warte auf Anforderung *)
+		sc_waitForRequest:
+			
+			CASE i_requestMode OF
+									
+				enBps2RequestMode.bps2RM_onRequestAndChangedData:
+				
+					l_fb_rTrigFirstRequest(CLK := i_b_request);
+				
+					IF i_b_request THEN
+						
+						IF i_b_dataChange OR l_fb_rTrigFirstRequest.Q THEN	
+							l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+							l_b_loopCycleMainSequence := TRUE;
+						END_IF
+						
+					END_IF								
+
+			END_CASE
+			
+			(* Wenn der Schritt verlassen wird die Schnittstelle initialisieren *)
+			IF l_stepCounterMainSequence <> sc_waitForRequest THEN
+				(* Schritt wird verlassen *)
+				l_fb_tonTimerMainSequence(IN := FALSE);
+				l_fb_tonDisconnectTimer(IN := FALSE);
+				
+				o_b_busy 			:= TRUE;
+				o_b_success 		:= FALSE;
+				o_b_error 			:= FALSE;
+				o_bpsErrorId 		:= enBps2Error.bps2Error_noError;
+				o_jsonError.error := enJsonError.jsonErr_noError;
+				o_jsonError.ui_additionalErrorInfo := UINT#0;
+				o_udi_adsErrorId 	:= UDINT#0;
+				l_fb_BPS2.i_clientInterface.receiveInterface.headerWithResult.result.str_exception := '';	
+				
+			END_IF
+			
+			
+		(* Prüfen ob bereits eine Verbindung mit dem BPS Server besteht *)
+		sc_checkConnection:
+		
+			IF NOT l_fb_BPS2.i_clientInterface.b_connect AND NOT l_fb_BPS2.i_clientInterface.b_isConnected THEN
+				(* Es besteht noch KEINE Verbindung *)
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSE
+				(* Es besteht bereits eine Verbindung *)
+				l_stepCounterMainSequence := sc_sendRequest;
+			END_IF
+			
+		
+		(* Verbinden *)
+		sc_connect:
+		
+			l_fb_BPS2.i_clientInterface.b_connect := TRUE;
+			
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+	
+			IF l_fb_BPS2.i_clientInterface.b_error THEN
+				o_bpsErrorId 		:= l_fb_BPS2.i_clientInterface.bpsErrorId;
+				o_udi_adsErrorId 	:= l_fb_BPS2.i_clientInterface.udi_adsErrorId;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF l_fb_BPS2.i_clientInterface.b_isConnected THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;				
+			END_IF
+		
+	
+		(* Anforderung senden *)
+		sc_sendRequest:
+		
+			l_fb_BPS2.i_clientInterface.sendInterface.b_sendData := TRUE;
+			
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			IF l_fb_BPS2.i_clientInterface.sendInterface.b_error THEN
+				o_bpsErrorId 		:= l_fb_BPS2.i_clientInterface.sendInterface.bpsErrorId;
+				o_jsonError 		:= l_fb_BPS2.i_clientInterface.sendInterface.jsonError;
+				o_udi_adsErrorId 	:= l_fb_BPS2.i_clientInterface.sendInterface.udi_adsErrorId;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF l_fb_BPS2.i_clientInterface.sendInterface.b_busy THEN				
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			END_IF
+			
+			
+		(* Warten bis die Anforderung gesendet wurde *)
+		sc_waitUntilRequestIsSend:
+		
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			IF l_fb_BPS2.i_clientInterface.sendInterface.b_error THEN
+				o_bpsErrorId 		:= l_fb_BPS2.i_clientInterface.sendInterface.bpsErrorId;
+				o_jsonError 		:= l_fb_BPS2.i_clientInterface.sendInterface.jsonError;
+				o_udi_adsErrorId 	:= l_fb_BPS2.i_clientInterface.sendInterface.udi_adsErrorId;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF NOT l_fb_BPS2.i_clientInterface.sendInterface.b_busy AND l_fb_BPS2.i_clientInterface.sendInterface.b_dataSend THEN				
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			END_IF
+			
+			
+		(* Anforderung senden terminieren *)
+		sc_terminateSendRequest:
+		
+			l_fb_BPS2.i_clientInterface.sendInterface.b_sendData := FALSE;
+			
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+			l_b_loopCycleMainSequence := TRUE;
+			
+			
+		(* Bestätigung für Anforderung empfangen *)
+		sc_receiveRequestConfirmation:
+		
+			l_fb_BPS2.i_clientInterface.receiveInterface.b_receiveData 			:= TRUE;
+			l_fb_BPS2.i_clientInterface.receiveInterface.deserializationMode 	:=	enBps2PayloadDeSerialisationMode.bps2PDM_none;
+			
+			l_fb_bps2(
+				io_fb_jsonReader 	:= io_fb_jsonReader,
+				io_fb_jsonWriter 	:= io_fb_jsonWriter
+			);
+		
+			IF l_fb_BPS2.i_clientInterface.receiveInterface.b_error THEN
+				o_bpsErrorId 		:= l_fb_BPS2.i_clientInterface.receiveInterface.bpsErrorId;
+				o_jsonError 		:= l_fb_BPS2.i_clientInterface.receiveInterface.jsonError;
+				o_udi_adsErrorId 	:= l_fb_BPS2.i_clientInterface.receiveInterface.udi_adsErrorId;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF l_fb_BPS2.i_clientInterface.receiveInterface.b_busy THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;		
+			END_IF	
+
+
+		(* Warte bis die Bestätigung für die Anforderung empfangen wurde *)
+		sc_waitUntilRequestConfirmationReceived:
+
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			l_fb_tonTimerMainSequence(IN := TRUE, PT := i_t_timeoutWaitForAnswer);
+			
+			IF l_fb_BPS2.i_clientInterface.receiveInterface.b_error THEN
+				o_bpsErrorId 		:= l_fb_BPS2.i_clientInterface.receiveInterface.bpsErrorId;
+				o_jsonError 		:= l_fb_BPS2.i_clientInterface.receiveInterface.jsonError;
+				o_udi_adsErrorId 	:= l_fb_BPS2.i_clientInterface.receiveInterface.udi_adsErrorId;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF NOT l_fb_BPS2.i_clientInterface.receiveInterface.b_busy AND l_fb_BPS2.i_clientInterface.receiveInterface.b_dataReceived THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF NOT i_b_request AND NOT l_fb_BPS2.i_clientInterface.receiveInterface.b_dataReceived THEN
+				(* Die Anforderung wurde zurückgenommen  *)
+				l_stepCounterMainSequence := sc_stopReceiving;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF l_fb_tonTimerMainSequence.Q THEN
+				(* Das timeout zum empfangen einer Antwort ist abgelaufen *)
+				o_bpsErrorId := enBps2Error.bps2Error_timeoutWaitingForAnswer;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;
+			END_IF
+			
+			IF l_stepCounterMainSequence <> sc_waitUntilRequestConfirmationReceived THEN
+				l_fb_tonTimerMainSequence(IN := FALSE);
+			END_IF
+	
+		
+		(* Empfang der Anforderungs Bestätigung terminieren *)
+		sc_terminateReceiveRequestConfirmation:
+
+			l_fb_BPS2.i_clientInterface.receiveInterface.b_receiveData := FALSE;
+			
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			o_udi_requestSendCounter := o_udi_requestSendCounter + UDINT#1;
+			l_b_awaitPlcCycle := TRUE;
+			
+			l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+			l_b_loopCycleMainSequence := TRUE;	
+		
+			
+		(* Kommando Registrierung überprüfen *)
+		sc_checkRegisterCommand:
+		(* Bei diesem BPS Befehl (register and receive command) ist eine Registrierung am BPS Server erforderlich *)
+			IF l_fb_BPS2.i_clientInterface.receiveInterface.headerWithResult.header.b_register THEN
+				(* Kommando Registriert -> OK *)
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSE
+				o_bpsErrorId := enBps2Error.bps2Error_commandNotRegistered;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;			
+			END_IF			
+			
+			
+		(* Prüfen ob ein Index in der Empfangs Que frei ist *)
+		sc_checkQueIndexEmpty:
+			(* Das Programm versucht immer nach dem zuletzt geschriebenen Index das nächste Element anzuhängen. Der Index wird wieder an den Anfang der Que gestellt, wenn die Que
+				leer ist oder das Ende der Que erreicht ist und nur noch am Anfang der Que freie Elemente sind *)
+			(* @Developer: Ist das immer das richtige Verhalten ? *)
+
+			(* Prüfen ob die Que leer ist *)
+			FOR l_ui_i := UINT#1 TO i_ui_nbOfElementsInReceiveQue DO
+				IF i_ptb_receiveQueValid^[l_ui_i] THEN
+					EXIT;
+				END_IF
+			END_FOR
+			
+			IF l_ui_i > i_ui_nbOfElementsInReceiveQue THEN
+				(* Die Que ist leer - Index an den Anfang stellen *)
+				l_ui_currentQueIdx := UINT#1;
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSE
+				(* Die Que ist NICHT leer - Daten weiter hinten anreihen ausgehend von wo der que Index gerade steht *)
+				(* Vom aktuelle Que Index weitersuchen ein höherer Index frei ist und das nächste Element hinten angereiht werden kann *)
+				FOR l_ui_i := l_ui_currentQueIdx TO i_ui_nbOfElementsInReceiveQue DO
+					IF NOT i_ptb_receiveQueValid^[l_ui_i] THEN
+						EXIT;
+					END_IF
+				END_FOR
+			
+				IF l_ui_i > i_ui_nbOfElementsInReceiveQue THEN
+					(* Es kann hinten kein Element mehr angereiht werden (Que Ende erreicht) - suche am Anfang der que beginnen und schauen ob dort noch Platz frei ist *)
+					FOR l_ui_i := UINT#1 TO i_ui_nbOfElementsInReceiveQue DO
+						IF NOT i_ptb_receiveQueValid^[l_ui_i] THEN
+							EXIT;
+						END_IF
+					END_FOR
+					
+					IF l_ui_i <= i_ui_nbOfElementsInReceiveQue THEN
+						(* Es wurde ein freier Platz in der Que gefunden - Index auf diesen setzen *)
+						l_ui_currentQueIdx := l_ui_i;
+						l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+						l_b_loopCycleMainSequence := TRUE;
+					ELSE
+						(* Kein freier Index in der Que gefunden *)
+						
+						CASE i_receiveQueOverrunBehaviour OF
+						
+							enBps2RegisterAndReceiveCmd_queOverrunBehaviour.bps2RegAndRecvQOB_displayError:
+								(* Fehler anzeigen bei überlauf der Empfangs Que *)							
+								o_bpsErrorId 					:= enBps2Error.bps2Error_receiveQueOverrun;
+								l_stepCounterMainSequence 	:= sc_error_disconnectAfterError;
+								l_b_loopCycleMainSequence 	:= TRUE;
+							
+							
+							enBps2RegisterAndReceiveCmd_queOverrunBehaviour.bps2RegAndRecvQOB_displayErrorAfterTimeout:
+								(* Fehler anzeigen bei Überlauf der Empgangs Que nach Timeout *)
+								l_fb_tonReceiveQueOverrunTimeout(IN := TRUE, PT := i_t_receiveQueOverrunTimeout);
+								
+								IF l_fb_tonReceiveQueOverrunTimeout.Q THEN
+									o_bpsErrorId 					:= enBps2Error.bps2Error_receiveQueOverrun;
+									l_stepCounterMainSequence 	:= sc_error_disconnectAfterError;
+									l_b_loopCycleMainSequence 	:= TRUE;								
+								END_IF
+							
+							
+							enBps2RegisterAndReceiveCmd_queOverrunBehaviour.bps2RegAndRecvQOB_waitUntilElementFree:
+								(* Warten bis ein Element frei ist *)
+								;
+						
+						
+						END_CASE
+						
+					END_IF
+					
+				ELSE
+					(* Es ist ein freies Element hinter dem aktuellen Index vorhanden - Index auf diesen setzen *)
+					l_ui_currentQueIdx := l_ui_i;
+					l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+					l_b_loopCycleMainSequence := TRUE;				
+				END_IF
+			
+			END_IF
+			
+			IF l_stepCounterMainSequence <> sc_checkQueIndexEmpty THEN
+				l_fb_tonReceiveQueOverrunTimeout(IN := FALSE);
+			END_IF
+
+			
+		(* Daten empfangen *)
+		sc_enableReceive:
+		
+			(* Prüfen ob die Que leer ist *)
+			FOR l_ui_i := 1 TO i_ui_nbOfElementsInReceiveQue DO
+				IF i_ptb_receiveQueValid^[l_ui_i] THEN
+					EXIT;
+				END_IF
+			END_FOR
+			
+			IF l_ui_i > i_ui_nbOfElementsInReceiveQue THEN
+				(* Die Que ist leer - Index an den Anfang stellen (Falls sich die Que während des Empfangens leeren sollte) *)
+				l_ui_currentQueIdx := 1;
+			END_IF
+			
+			IF i_pt_jsonTypeRefTableAnswer > UINT#0 THEN
+				l_fb_BPS2.i_clientInterface.receiveInterface.deserializationMode 	:=	enBps2PayloadDeSerialisationMode.bps2PDM_useTypeReflectionTable;
+			ELSE
+				l_fb_BPS2.i_clientInterface.receiveInterface.deserializationMode 	:=	enBps2PayloadDeSerialisationMode.bps2PDM_none;
+			END_IF
+		
+			l_fb_BPS2.i_clientInterface.receiveInterface.b_receiveData := TRUE;
+			
+			(* Daten direkt in das berechnete Element der Empfangs que schreiben *)
+			l_fb_BPS2.i_clientInterface.receiveInterface.pvo_receiveData 			:= i_pvo_receiveQue + (l_udi_sizeOfOneElementInReceiveQue * (l_ui_currentQueIdx - 1));
+			l_fb_BPS2.i_clientInterface.receiveInterface.udi_sizeOfReceiveData	:= l_udi_sizeOfOneElementInReceiveQue;
+			
+			l_fb_bps2(
+				io_fb_jsonReader 	:= io_fb_jsonReader,
+				io_fb_jsonWriter 	:= io_fb_jsonWriter
+			);
+		
+			IF l_fb_BPS2.i_clientInterface.receiveInterface.b_error THEN
+				o_bpsErrorId 		:= l_fb_BPS2.i_clientInterface.receiveInterface.bpsErrorId;
+				o_jsonError 		:= l_fb_BPS2.i_clientInterface.receiveInterface.jsonError;
+				o_udi_adsErrorId 	:= l_fb_BPS2.i_clientInterface.receiveInterface.udi_adsErrorId;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF l_fb_BPS2.i_clientInterface.receiveInterface.b_busy THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;		
+			END_IF	
+		
+			
+		(* Warten bis Daten empfangen *)
+		sc_waitForReceiveAnswer:
+		
+			(* Prüfen ob die Que leer ist *)
+			FOR l_ui_i := 1 TO i_ui_nbOfElementsInReceiveQue DO
+				IF i_ptb_receiveQueValid^[l_ui_i] THEN
+					EXIT;
+				END_IF
+			END_FOR
+			
+			IF l_ui_i > i_ui_nbOfElementsInReceiveQue THEN
+				(* Die Que ist leer - Index an den Anfang stellen (Falls sich die Que während des Empfangens leeren sollte) *)
+				l_ui_currentQueIdx := 1;
+			END_IF
+		
+			(* Daten direkt in das berechnete Element der Empfangs que schreiben *)
+			l_fb_BPS2.i_clientInterface.receiveInterface.pvo_receiveData 			:= i_pvo_receiveQue + (l_udi_sizeOfOneElementInReceiveQue * (l_ui_currentQueIdx - 1));
+			l_fb_BPS2.i_clientInterface.receiveInterface.udi_sizeOfReceiveData	:= l_udi_sizeOfOneElementInReceiveQue;
+		
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			IF l_fb_BPS2.i_clientInterface.receiveInterface.b_error THEN
+				o_bpsErrorId 		:= l_fb_BPS2.i_clientInterface.receiveInterface.bpsErrorId;
+				o_jsonError 		:= l_fb_BPS2.i_clientInterface.receiveInterface.jsonError;
+				o_udi_adsErrorId 	:= l_fb_BPS2.i_clientInterface.receiveInterface.udi_adsErrorId;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF NOT l_fb_BPS2.i_clientInterface.receiveInterface.b_busy AND l_fb_BPS2.i_clientInterface.receiveInterface.b_dataReceived THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF NOT i_b_request AND NOT l_fb_BPS2.i_clientInterface.receiveInterface.b_dataReceived THEN
+				(* Die Anforderung wurde zurückgenommen  *)
+				l_stepCounterMainSequence := sc_stopReceiving;
+				l_b_loopCycleMainSequence := TRUE;
+			ELSIF i_b_dataChange AND NOT l_fb_BPS2.i_clientInterface.receiveInterface.b_dataReceived AND NOT l_b_awaitPlcCycle THEN
+				(* Die Parameter haben sich geändert - Daten erneut senden *)
+				l_stepCounterMainSequence := sc_stopReceiving;
+				l_b_loopCycleMainSequence := TRUE;
+			END_IF
+			
+			
+		(* Antwort empfangen terminieren *)
+		sc_terminateReceiveAnswer:
+			(* Answer received *)
+		
+			l_fb_BPS2.i_clientInterface.receiveInterface.b_receiveData := FALSE;
+			
+			(* Daten direkt in das berechnete Element der Empfangs que schreiben *)
+			l_fb_BPS2.i_clientInterface.receiveInterface.pvo_receiveData 			:= i_pvo_receiveQue + (l_udi_sizeOfOneElementInReceiveQue * (l_ui_currentQueIdx - 1));
+			l_fb_BPS2.i_clientInterface.receiveInterface.udi_sizeOfReceiveData	:= l_udi_sizeOfOneElementInReceiveQue;
+			
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+			l_b_loopCycleMainSequence := TRUE;
+			
+		
+		(* Daten gültig *)
+		sc_dataValid:
+		
+			o_udi_dataUpdateCounter := o_udi_dataUpdateCounter + UDINT#1;
+			
+			i_ptb_receiveQueValid^[l_ui_currentQueIdx] := TRUE;
+			l_ui_currentQueIdx := l_ui_currentQueIdx + UINT#1;
+		
+			o_b_dataValid 			:= TRUE;
+			o_b_dataConsistent 	:= TRUE;
+
+			l_stepCounterMainSequence := sc_checkIfSendOrNotRequest;
+			l_b_loopCycleMainSequence := TRUE;
+		
+
+		(* Verbidung trennen *)
+		sc_disconnect:
+		
+			l_fb_BPS2.i_clientInterface.b_connect := FALSE;
+			
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+	
+			IF l_fb_BPS2.i_clientInterface.b_error THEN
+				o_bpsErrorId 		:= l_fb_BPS2.i_clientInterface.bpsErrorId;
+				o_udi_adsErrorId 	:= l_fb_BPS2.i_clientInterface.udi_adsErrorId;
+				l_stepCounterMainSequence := sc_error_disconnectAfterError;
+				l_b_loopCycleMainSequence := TRUE;	
+			ELSIF NOT l_fb_BPS2.i_clientInterface.b_isConnected THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;				
+			END_IF
+
+		
+		(* Kommando erfolgreich ausgeführt *)
+		sc_operationCompletedSuccessfully:
+		
+			o_b_busy 	:= FALSE;
+			o_b_success := TRUE;
+		
+			l_stepCounterMainSequence := sc_waitForRequest;	
+			
+			
+		(* Das empfangen stoppen aufgrund von Steuersignalen *)
+		sc_stopReceiving:
+			
+			l_fb_BPS2.i_clientInterface.receiveInterface.b_receiveData := FALSE;
+			
+			(* Daten direkt in das berechnete Element der Empfangs que schreiben *)
+			l_fb_BPS2.i_clientInterface.receiveInterface.pvo_receiveData 			:= i_pvo_receiveQue + (l_udi_sizeOfOneElementInReceiveQue * (l_ui_currentQueIdx - 1));
+			l_fb_BPS2.i_clientInterface.receiveInterface.udi_sizeOfReceiveData	:= l_udi_sizeOfOneElementInReceiveQue;
+			
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			IF NOT l_fb_BPS2.i_clientInterface.receiveInterface.b_busy AND l_fb_BPS2.i_clientInterface.receiveInterface.b_dataReceived THEN
+				(* Beim Stoppen wurde gerade noch was empfangen -> Die Daten auch noch verarbeiten *)
+				l_stepCounterMainSequence := sc_dataValid;
+				l_b_loopCycleMainSequence := TRUE;		
+			ELSIF NOT l_fb_BPS2.i_clientInterface.receiveInterface.b_busy THEN
+				(* Empfangen erfolgreich beendet *)
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;	
+			END_IF
+			
+			
+		(* Prüfen ob eine erneute Anforderung gesendet werden muss oder ob die Anforderung zurückgenommen wurde *)
+		sc_checkIfSendOrNotRequest:
+		
+			IF NOT i_b_request THEN
+				(* Anforderung wurde zurückgenommen -> Verbindung trennen und auf neue Anforderung warten *)
+				l_stepCounterMainSequence := sc_disconnect;
+				l_b_loopCycleMainSequence := TRUE;					
+			ELSIF i_b_dataChange THEN
+				(* Die Daten haben sich geändert -> Anforderung erneut senden *)
+				l_stepCounterMainSequence := sc_sendRequest;
+				l_b_loopCycleMainSequence := TRUE;					
+			ELSE
+				(* Daten haben sich nicht geändert und Anforderung ist immer noch gesetzt -> weiter Daten empfangen *)
+				l_stepCounterMainSequence := sc_checkQueIndexEmpty;
+				l_b_loopCycleMainSequence := TRUE;					
+			END_IF
+
+
+	(* --> Fehlerbehandlungen *)	
+	
+		(* Verbindung trennen nach Fehler *)
+		sc_error_disconnectAfterError:
+		
+			l_fb_BPS2.i_clientInterface.b_connect 								:= FALSE;
+			l_fb_BPS2.i_clientInterface.sendInterface.b_sendData 			:= FALSE;
+			l_fb_BPS2.i_clientInterface.receiveInterface.b_receiveData 	:= FALSE;
+			
+			l_fb_bps2(
+				io_fb_jsonReader := io_fb_jsonReader,
+				io_fb_jsonWriter := io_fb_jsonWriter	
+			);
+			
+			IF NOT l_fb_BPS2.i_clientInterface.b_isConnected THEN
+				l_stepCounterMainSequence := sc_error;
+			END_IF
+	
+			
+		(* Fehler *)
+		sc_error:
+				
+			CASE i_errorDisplayMode OF
+			
+				(* Fehlerschnittstelle verwenden *)
+				enbps2ErrorDisplayMode.bps2EDM_noErrorDisplay_useErrorInterface:
+						
+					o_b_error 	:= TRUE;
+					o_b_busy 	:= FALSE;
+				
+					IF NOT i_b_request THEN
+						l_stepCounterMainSequence := sc_waitForRequest;	
+					END_IF
+
+				
+				(* Fehler am ZPoint anzeigen *)
+				enbps2ErrorDisplayMode.bps2EDM_displayErrorOnZPoint_noAcknowledge,
+				enbps2ErrorDisplayMode.bps2EDM_displayErrorOnZPoint_acknowledge:
+				
+					(* Je nach Fehler Id eine andere Meldung anzeigen *)
+					CASE o_bpsErrorId OF
+					
+						(* Netzwerkübertragungsfehler (Socket) *)	
+						enBps2Error.bps2Error_BEGIN_SOCKET_ERRORS..enBps2Error.bps2Error_END_SOCKET_ERRORS:
+						
+							io_fb_displayErrorReport.i_i_e_errRepType1	:= i_i_errorOffset;	(* <= Fehlernummer *)
+							io_fb_displayErrorReport.i_str_e_text1 		:= CONCAT(INT_TO_STRING(o_bpsErrorId), ':');
+							io_fb_displayErrorReport.i_str_e_text1 		:= CONCAT(io_fb_displayErrorReport.i_str_e_text1, UDINT_TO_STRING(o_udi_adsErrorId));
+							
+							
+						(* JSON Fehler *)	
+						enBps2Error.bps2Error_BEGIN_JSON_ERRORS..enBps2Error.bps2Error_END_JSON_ERRORS:
+						
+							io_fb_displayErrorReport.i_i_e_errRepType1	:= i_i_errorOffset + 1;	(* <= Fehlernummer *)
+							io_fb_displayErrorReport.i_str_e_text1 		:= CONCAT(INT_TO_STRING(o_bpsErrorId), ':');
+							io_fb_displayErrorReport.i_str_e_text1 		:= CONCAT(io_fb_displayErrorReport.i_str_e_text1, INT_TO_STRING(o_jsonError.error));
+							io_fb_displayErrorReport.i_str_e_text1 		:= CONCAT(io_fb_displayErrorReport.i_str_e_text1, ':');
+							io_fb_displayErrorReport.i_str_e_text1 		:= CONCAT(io_fb_displayErrorReport.i_str_e_text1, UINT_TO_STRING(o_jsonError.ui_additionalErrorInfo));
+							
+							
+						(* BPS Server Fehler *)	
+						enBps2Error.bps2Error_BEGIN_BPS_SERVER_ERRORS..enBps2Error.bps2Error_END_BPS_SERVER_ERRORS:
+						
+							io_fb_displayErrorReport.i_i_e_errRepType1	:= i_i_errorOffset + 2;	(* <= Fehlernummer *)
+							io_fb_displayErrorReport.i_str_e_text1 		:= CONCAT(INT_TO_STRING(o_bpsErrorId), ':');
+							io_fb_displayErrorReport.i_str_e_text1 		:= CONCAT(io_fb_displayErrorReport.i_str_e_text1, l_fb_BPS2.i_clientInterface.receiveInterface.headerWithResult.result.str_exception);
+
+							
+					ELSE
+						(* Div. Fehlermeldungen *)
+						io_fb_displayErrorReport.i_i_e_errRepType1	:= i_i_errorOffset + 3;	(* <= Fehlernummer *)
+						io_fb_displayErrorReport.i_str_e_text1 		:= INT_TO_STRING(o_bpsErrorId);
+					END_CASE
+					
+					io_fb_displayErrorReport.i_i_numberOfLines 	:= 1;						(* <= Anzahl der verwendeten Zeilen (1-4) *)
+					io_fb_displayErrorReport.i_i_e_mode				:= report;				(* <= Fehlerart (pstError, error, report) *)
+					io_fb_displayErrorReport.i_b_start 				:= TRUE;				
+					
+					(* Die Methode der Fehlerquittierung auswählen und Fehler anzeigen *)
+					CASE 	i_errorDisplayMode OF
+
+						enbps2ErrorDisplayMode.bps2EDM_displayErrorOnZPoint_noAcknowledge:
+						
+							io_fb_displayErrorReport.i_i_quitMode	:= withoutQuit;		(* <= Fehlerquittierung (withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul) *)
+							io_fb_displayErrorReport();
+							
+							l_fb_tonTimerMainSequence(IN := TRUE, PT := i_t_errorGracePeriod);
+							
+							IF l_fb_tonTimerMainSequence.Q THEN
+								o_b_error 	:= TRUE;	(* @Developer: Soll Error erst gesetzt werden wenn die Zeit abgelaufen ist oder schon vorher (Oder garnicht) ? *)
+								o_b_busy 	:= FALSE; (* Aktuell bleibt der Baustein busy bis die Fehlerzeit abgelaufen ist und er wieder bereit für einen neuen Befehl ist *)
+								l_fb_tonTimerMainSequence(IN := FALSE);
+								l_fb_rTrigFirstRequest(CLK := FALSE);
+								l_stepCounterMainSequence := sc_waitForRequest;	
+							END_IF						
+								
+							
+						enbps2ErrorDisplayMode.bps2EDM_displayErrorOnZPoint_acknowledge:
+	
+							io_fb_displayErrorReport.i_i_quitMode	:= quitFromZPoint;	(* <= Fehlerquittierung (withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul) *)					
+							io_fb_displayErrorReport();
+		
+							IF io_fb_displayErrorReport.o_b_tryToQuit THEN
+								o_b_error 	:= TRUE;	(* @Developer: Soll Error erst gesetzt werden wenn der Fehler quittiert wird oder schon vorher (Oder garnicht) ? *)
+								o_b_busy 	:= FALSE; (* Aktuell bleibt der Baustein busy bis der Fehler quittiert wurde und er wieder bereit für einen neuen Befehl ist *)
+								l_fb_rTrigFirstRequest(CLK := FALSE);
+								l_stepCounterMainSequence := sc_waitForRequest;	
+							END_IF						
+						
+
+					END_CASE 
+					
+			END_CASE
+
+			
+	END_CASE
+	
+	IF NOT l_b_loopCycleMainSequence OR i_performanceMode = enBps2PerformanceMode.bps2PM_relaxed THEN
+		EXIT;
+	END_IF
+	
+END_FOR
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

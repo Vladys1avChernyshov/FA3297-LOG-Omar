@@ -1,0 +1,688 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="Excalibur_V1_mod" Id="{0fbff167-52be-4801-963c-fee15dbe666b}" SpecialFunc="None">
+    <Declaration><![CDATA[//----------------------------------------------------------
+// Funktionsbaustein für Baugruppe "Beladestation"
+//
+FUNCTION_BLOCK Excalibur_V1_mod EXTENDS FxComponent_V2_mod
+
+VAR_INPUT
+	 i_i_HandFuncNoStart           :INT;				//Nummer der Handfunktion zur Ansteuerung der Funktion "Vorwärts" (nHandFuncNo+1 steuert die Funktion "Rückwärts") 
+	 {attribute 'OPC.UA.DA' := '1'}
+	 i_b_UiActive                 :BOOL := TRUE;
+	 i_b_BlumActive               :BOOL;
+	
+	 
+	 i_b_RcEnable                 	  :BOOL;
+	 i_b_ExAutoOrderReq          	  :BOOL;
+	 
+	 //Reference to Input
+	 i_ref_b_ExReady                  :REFERENCE TO BOOL;
+	 i_ref_b_ExLayerInpos             :REFERENCE TO BOOL;
+	 i_ref_b_ExEndOfRoll              :REFERENCE TO BOOL;
+	 
+	 //Reference to Output
+	 i_ref_b_ExOrderReq               :REFERENCE TO BOOL;
+	 i_ref_b_ExPaperSizeB0            :REFERENCE TO BOOL;
+	 i_ref_b_ExPaperSizeB1            :REFERENCE TO BOOL;
+	 i_ref_b_ExPaperSizeB2            :REFERENCE TO BOOL;
+	 i_ref_b_ExPaperSizeB3            :REFERENCE TO BOOL;
+	 i_ref_b_ExPaperSizeB4            :REFERENCE TO BOOL;
+	 
+END_VAR
+
+VAR_INPUT PERSISTENT
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_di_PaperSize               :DINT:= 1;			//PaperSize 1-15
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_TimeOut                  :TIME:= T#10S;
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_DelLayerInpos            :TIME:= T#500MS;
+END_VAR
+
+VAR_OUTPUT
+	
+	 o_b_Active                    :BOOL;
+	 o_b_RcLayerInpos             :BOOL;
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	 o_b_WrnReady                  :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	 o_b_WrnEndOfRoll              :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	 o_b_ErrTimeOut                :BOOL;
+
+	
+END_VAR
+
+VAR
+	 l_fb_FxCmdToAutoCycle         :FxCmdToAutoCycle_V3;
+	 l_fb_Order                    :FxCompItemDO_V3_mod;
+
+	 l_fb_RTrigBlumActive          :R_TRIG;
+	 l_fb_RTrigUiActive            :R_TRIG;
+	 l_fb_TonLayerInPos            :TON;
+
+	 l_i_State                     :INT;
+	 l_b_GotoNextState             :BOOL;
+	 l_b_AutoOrderReq              :BOOL;
+	 l_b_UiActiveOld               :BOOL;
+	 l_b_Blum_ActiveOld            :BOOL;
+	 l_b_LayerInpos                :BOOL;
+	 l_by_ByteInfoCode             :BYTE;
+	 l_by_ByteErrorCode            :BYTE;
+	 l_by_ByteWarnCode             :BYTE;
+	 
+	 {attribute 'OPC.UA.DA' := '1'}
+	 l_stc_ItemInfOrder	: stc_FxCompItemInfo; 
+
+	 // Messages
+	 // --- Info ---
+	 l_fb_MessageConfigErr	:FxMessage_V1;	// Info: Konfigurationserror/BMK Error
+	 // --- Error ---
+	 l_fb_TimeOutErr	:FxMessage_V1;	
+	 // --- Warnung ---
+	 l_fb_EndOfRollWrn	:FxMessage_V1;	
+	 l_fb_ReadyWrn		:FxMessage_V1;	
+	 
+	 //Output Reference BMK auslesen
+	 l_fb_ExOrderReq           :FxOWithBmk;
+	 l_fb_ExPaperSizeB0        :FxOWithBmk;
+	 l_fb_ExPaperSizeB1        :FxOWithBmk;
+	 l_fb_ExPaperSizeB2        :FxOWithBmk;
+	 l_fb_ExPaperSizeB3        :FxOWithBmk;
+	 l_fb_ExPaperSizeB4        :FxOWithBmk;
+
+
+	 //Locale Merker für Input Reference
+	 l_b_ExReady                  :BOOL;
+	 l_b_ExLayerInpos             :BOOL;
+	 l_b_ExEndOfRoll              :BOOL;
+	 //Locale Merker für Input Reference
+	 l_str_ExReadyBMK             :STRING;
+	 l_str_ExLayerInposBMK        :STRING;
+	 l_str_ExEndOfRollBMK         :STRING;
+	 
+	 //Locale Merker für Output Reference
+	 l_b_ExOrderReq           :BOOL;
+	 l_b_ExPaperSizeB0        :BOOL;
+	 l_b_ExPaperSizeB1        :BOOL;
+	 l_b_ExPaperSizeB2        :BOOL;
+	 l_b_ExPaperSizeB3        :BOOL;
+	 l_b_ExPaperSizeB4        :BOOL;
+	 //Locale Merker für Input Reference
+	 l_str_ExOrderReqBMK      :STRING;
+	 
+	 
+	//Evtl. In Basisklasse packen
+	//---------------------------------------------------------------------
+	// BMK Info
+	// Für lokale Verwendung
+	l_fb_ExtractBMKInfo		:FxGetRefInfo_V1;	// Baustein zur Erfassung der Variableninfos der physischen Ein- und Ausgänge
+	l_str_BMKErr			:STRING;			// BMK Extrahieren/ReadSymInfo Fehlertext
+	l_b_VarInfoDone			:BOOL;				// Variablen Info wurde ausgelesen
+	l_i_StepCount			:INT;				// Schrittzähler
+	l_i_CurrentVar			:INT;				// Aktuell auszulesende Variable
+  	l_b_ReadBMKErr			:BOOL;				// Fehler beim ermitteln der BMK, Info setzen
+	 //---------------------------------------------------------------------	 
+END_VAR
+VAR CONSTANT
+	lc_i_NoOfBMKToRead	: INT := 4;	// Anzahl der BMKs, die zu lesen sind
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Eingangsreferenzen lesen
+M_InDefinition();
+//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+// BMKs auslesen
+M_GetBMK(); 
+
+// Wenn BMKs gelesen wurden, Message Methoden aufrufen
+IF l_b_VarInfoDone
+THEN
+	M_MsgWarn();
+	M_MsgErr();
+END_IF
+
+M_OutDefinition();
+
+A_General();
+A_Init();
+A_Items();
+
+IF NOT i_b_ExtCmdActive THEN
+	A_SFC_Auto();
+END_IF
+
+// Ausgangsreferenzen setzen
+M_OutDefinition();
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_General" Id="{561f8b2a-5fb9-4114-8c8e-0b7d9508baf6}">
+      <Implementation>
+        <ST><![CDATA[l_fb_FxCmdToAutoCycle(
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	i_b_ModeSingle:= , 
+	i_b_CmdCycleStep:= , 
+	i_b_CmdAutoStop:= , 
+	i_b_CmdResetStop:= , 
+	i_b_Disable:= , 
+	o_b_AutoActive=> , 
+	o_b_AutoCycleActive=> , 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive, 
+	o_b_TrgAutoCycle=> , 
+	o_b_TrgAutoCycleStart=> , 
+	o_b_TrgAutoCycleStop=> , 
+	o_b_TrgReset=> , 
+	o_b_TrgResetStart=> , 
+	o_b_TrgResetStop=> );
+
+//Verzögerung Layer in Pos
+l_fb_TonLayerInPos(IN:=l_b_ExLayerInpos, PT:=ip_t_DelLayerInpos);
+l_b_LayerInpos:= l_fb_TonLayerInPos.Q;
+
+//Inpos an Robot 
+o_b_RcLayerInpos:= l_b_LayerInpos;
+
+(*Zwischenlagenplatz 1 (de-)aktivieren*)
+l_fb_RTrigBlumActive(CLK:= i_b_BlumActive <> l_b_Blum_ActiveOld);
+l_fb_RTrigUiActive(CLK:= i_b_UiActive <> l_b_UiActiveOld);
+
+IF l_fb_RTrigBlumActive.Q THEN	//von Blum
+	o_b_Active 		:= i_b_BlumActive;
+	l_b_Blum_ActiveOld := i_b_BlumActive;
+	i_b_UiActive 		:= i_b_BlumActive;
+END_IF
+
+IF l_fb_RTrigUiActive.Q THEN	//von UI
+	o_b_Active 		:= i_b_UiActive;
+	l_b_UiActiveOld 	:= i_b_UiActive;
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Init" Id="{b1496e1b-c0df-4972-9dcd-d7039c73d943}">
+      <Implementation>
+        <ST><![CDATA[
+//Reset ? 
+IF o_stc_StatusPar.b_ResetActive THEN
+	l_i_State:= 0;						
+END_IF;
+
+IF i_b_ExtCmdActive THEN 
+	o_stc_StatusPar.b_InitialPosition := TRUE;
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Items" Id="{e7543cad-1bf3-4573-9c4a-d949ff1c5aa7}">
+      <Implementation>
+        <ST><![CDATA[IF NOT i_b_ExtCmdActive THEN
+	l_fb_Order.i_b_AutoOn:=l_b_AutoOrderReq;
+ELSE
+	l_fb_Order.i_b_AutoOn:=i_b_ExAutoOrderReq;	
+END_IF
+	
+l_fb_Order(
+	o_stc_ItemInfo				=> l_stc_ItemInfOrder, 
+	o_str_Diag					=> , 
+	i_i_HandFuncNo				:= i_i_HandFuncNoStart, 
+	i_str_ReplacementBMK		:= i_str_ReplacementBMK,
+	i_b_ModeStatic				:= , 
+	i_b_ModeAutoDisable			:= , 
+	i_b_ModeIgnoreHandActive	:= , 
+	i_b_AutoActive				:= l_b_ModeAuto, 
+	i_b_AutoOn					:= , 
+	i_b_Disable					:= , 
+	i_b_DisableOn				:= , 
+	i_b_DisableOff				:= , 
+	io_ref_stc_MessageControl	:= o_stc_MessageControl,
+	i_ref_b_On					:= );
+	
+	l_b_ExOrderReq := TRUE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Auto" Id="{bf9e38d0-1ff1-4b6a-96b1-284f620cd4e7}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+
+	//init... 
+	l_b_AutoOrderReq:= FALSE;
+	o_b_RcLayerInpos:= FALSE;
+
+//----------------------------------------------------------
+//ST-Schrittkette für Automatikablauf
+l_b_GotoNextState:=FALSE;
+CASE l_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung -> prüfen, ob Aktion ansteht
+
+		//Zwischenlage anfordern ?
+		IF (NOT l_b_LayerInpos) AND i_b_RcEnable THEN 
+			l_i_State:= 10;						
+		END_IF;
+
+		//Auto aktiv ?
+		IF (NOT l_b_ModeAutoActive) AND (NOT i_b_RcEnable) THEN 
+			l_i_State:= 0;						
+		END_IF;
+
+		
+	//Zwischenlage anfordern
+	//------------------------------------------------------
+	10: //Transition
+		l_b_GotoNextState:= TRUE;
+		
+	11: //anfordern
+		l_b_AutoOrderReq:= TRUE;
+		//Transition	
+		l_b_GotoNextState:= l_b_LayerInpos;
+		
+	12: //Ende
+		l_i_State:=0; //Zurück in Grundstellung
+		
+END_CASE
+
+
+IF l_b_GotoNextState THEN
+	l_i_State:=l_i_State+1;
+END_IF
+l_b_GotoNextState:=FALSE;
+
+
+
+
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_GetBMK" Id="{98fc2b86-ffdb-453e-9979-9e8cba26ebeb}">
+      <Declaration><![CDATA[// Methode, um BMK der Ein- und Ausgangsreferenzen auszulesen
+METHOD PROTECTED M_GetBMK : BOOL]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+
+// Auslesen der Variablen Info der Inputs/Outputs
+CASE l_i_StepCount OF
+	
+	0:	// idle
+	
+		// Bausteinstart zurück setzen
+		l_fb_ExtractBMKInfo.i_b_Start := FALSE;
+		
+		// Variablen Zähler zurück setzen
+		l_i_CurrentVar := 0;
+		// BMK Infos noch nicht ausgelesen
+		IF NOT l_b_VarInfoDone
+		THEN
+			// Config Error Meldung löschen
+			l_fb_MessageConfigErr.M_Delete();
+			l_b_ReadBMKErr := FALSE;
+			// CurrentVar auf 1 setzen und nächster Schritt
+			l_i_CurrentVar	:= 1;
+			l_i_StepCount 	:= 1;
+		END_IF
+	
+	1:	// Var Info auslesen starten
+
+		// Baustein starten
+		l_fb_ExtractBMKInfo.i_b_Start := TRUE;
+		
+		// Warte bis Baustein läuft
+		IF l_fb_ExtractBMKInfo.o_b_Busy 
+		THEN
+			// Startsignal zurück nehmen, nächster Schritt
+			l_fb_ExtractBMKInfo.i_b_Start := FALSE;
+			l_i_StepCount := 2;
+		END_IF
+		
+	2:	// warte bis Var Info gelesen
+	
+		//Baustein nicht mehr aktiv
+		IF NOT l_fb_ExtractBMKInfo.o_b_Busy
+		THEN
+			// BMK der aktuellen Variable speichern
+			CASE l_i_CurrentVar OF
+					
+				1:	// ABF Excalibur Ready
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_ExReadyBMK :=	F_ExtractBMK(
+													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+													o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_ExReadyBMK;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_ExReadyBMK	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr			:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_ExReadyBMK 	:= gvBMKErrors.gc_str_ErrValveMoveOut;
+							l_str_BMKErr			:= gvBMKErrors.gc_str_ErrValveMoveOut;
+						END_IF
+					END_IF
+					
+				2:	// ABF Excalibur Papier liegt bereit 
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_ExLayerInposBMK := F_ExtractBMK(
+												i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+												o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_ExLayerInposBMK;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle 
+						THEN
+							l_str_ExLayerInposBMK	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_ExLayerInposBMK := gvBMKErrors.gc_str_ErrValveMoveIn;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_ErrValveMoveIn;
+						END_IF
+					END_IF
+
+				3:	// ABF Excalibur Papierrolle Leer 
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_ExEndOfRollBMK := F_ExtractBMK(
+												i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+												o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_ExEndOfRollBMK;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_ExEndOfRollBMK	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_ExEndOfRollBMK := gvBMKErrors.gc_str_ErrValveMoveIn;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_ErrValveMoveIn;
+						END_IF
+					END_IF
+					
+				4:	// ABF Excalibur Papierrolle Leer 
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_ExOrderReqBMK := F_ExtractBMK(
+												i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+												o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_ExOrderReqBMK;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_ExOrderReqBMK	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_ExOrderReqBMK := gvBMKErrors.gc_str_ErrValveMoveIn;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_ErrValveMoveIn;
+						END_IF
+					END_IF
+			END_CASE
+			
+			// Nächste Variable, nächster Schritt
+			l_i_CurrentVar	:= l_i_CurrentVar + 1;
+			// Alle BMKs gelesen, Done Bit setzen, zurück zu idle step
+			IF l_i_CurrentVar > lc_i_NoOfBMKToRead
+			THEN
+				l_b_VarInfoDone	:= TRUE;
+				l_i_StepCount	:= 0;
+			ELSE
+				l_i_StepCount	:= 1;
+			END_IF
+		END_IF
+END_CASE
+// Aktuelle Variable festlegen 
+CASE l_i_CurrentVar OF
+	1:	// Ventil Aus                         
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_b_ExReady);
+	2:	// Ventil Ein                         
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_b_ExLayerInpos);
+	3:	// Ventil Ein                         
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_b_ExEndOfRoll);
+	4:	// Ventil Ein                         
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_b_ExOrderReq);
+	ELSE
+		l_fb_ExtractBMKInfo();
+END_CASE]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InDefinition" Id="{08b34b6c-6730-47f4-8d25-e589651ac1d3}">
+      <Declaration><![CDATA[// Methode, um Eingangsvariablen zu prüfen und Bedingungen herzustellen
+METHOD PROTECTED M_InDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Referenzen physikalische Eingänge überprüfen
+IF __ISVALIDREF(i_ref_b_ExReady)
+THEN
+	l_b_ExReady	:= i_ref_b_ExReady;
+ELSE
+	l_b_ExReady	:= FALSE;
+END_IF
+
+IF __ISVALIDREF(i_ref_b_ExLayerInpos)
+THEN
+	l_b_ExLayerInpos	:= i_ref_b_ExLayerInpos;
+ELSE
+	l_b_ExLayerInpos	:= FALSE;
+END_IF
+
+IF __ISVALIDREF(i_ref_b_ExEndOfRoll)
+THEN
+	l_b_ExEndOfRoll	:= i_ref_b_ExEndOfRoll;
+ELSE
+	l_b_ExEndOfRoll	:= FALSE;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgErr" Id="{57749101-c2af-497a-9585-e9db5d70e133}">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---	
+// Fehler TimeOut Zwischenlage spenden 
+IF NOT l_fb_TimeOutErr.P_IsSetUp
+THEN
+	l_fb_TimeOutErr.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Fehler TimeOut Zwischenlage spenden ',
+		i_t_DelayOn				:= ip_t_TimeOut,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+//Baustein Aufruf
+l_fb_TimeOutErr(
+	i_b_Activate		:= l_b_ModeAutoActive AND l_b_ExOrderReq AND NOT l_b_ExLayerInpos,
+	i_b_Disable			:= NOT o_b_Active,
+	i_str_DynWildcard_1	:= l_str_ExOrderReqBMK,
+	i_str_DynWildcard_2	:= CONCAT(STR1:= 'UN' ,STR2 := l_str_ExLayerInposBMK));
+															
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgWarn" Id="{fc62b402-d0b5-4c9a-9eb9-7985d5457f27}">
+      <Declaration><![CDATA[// Warning Messages beschalten und setzen
+METHOD PROTECTED M_MsgWarn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Warnungen ---
+
+// Ende der Papierrolle erreicht
+IF NOT l_fb_EndOfRollWrn.P_IsSetUp
+THEN
+	l_fb_EndOfRollWrn.M_SetupWarn(
+		i_di_MsgNo				:= 0,
+		i_str_Text				:= 'Ende der Papierrolle erreicht',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_str_WildCard			:= '',
+		i_e_SignalMode			:= E_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+//Baustein Aufruf 
+l_fb_EndOfRollWrn(
+	i_b_Activate 		:= 		l_b_ModeAutoActive
+							AND l_b_ExEndOfRoll,
+	i_b_Disable			:=	NOT o_b_Active,
+	i_str_DynWildcard_1	:= CONCAT(STR1:= 'UN',STR2 := l_str_ExEndOfRollBMK));
+
+
+//Warnung Excalibur Not Ready 
+IF NOT l_fb_ReadyWrn.P_IsSetUp
+THEN
+	l_fb_ReadyWrn.M_SetupWarn(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Warnung Excalibur Not Ready ',
+		i_t_DelayOn				:= T#1S,
+		i_t_DelayOff			:= T#0MS,
+		i_str_WildCard			:= '',
+		i_e_SignalMode			:= E_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+//Baustein Aufruf 
+l_fb_ReadyWrn(
+	i_b_Activate 		:= 			l_b_ModeAutoActive
+							AND NOT l_b_ExReady,
+	i_b_Disable			:=	NOT o_b_Active,
+	i_str_DynWildcard_1	:= CONCAT(STR1:= 'U',STR2:= l_str_ExReadyBMK));]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_OutDefinition" Id="{b78394df-82a4-49f9-b753-6e53456a72d1}">
+      <Declaration><![CDATA[// Methode um Bedingungen für Ausgangssignale zu erstellen und diese zu prüfen
+METHOD PROTECTED M_OutDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Referenzen physikalische Ausgänge überprüfen
+
+l_fb_ExOrderReq(
+	i_ref_b_Signal := i_ref_b_ExOrderReq,
+	i_str_ReplacementBMK := i_str_ReplacementBMK,
+	i_b_Signal := l_b_ExOrderReq);
+
+l_fb_ExPaperSizeB0(
+	i_ref_b_Signal := i_ref_b_ExPaperSizeB0,
+	i_str_ReplacementBMK := i_str_ReplacementBMK,
+	i_b_Signal := l_b_ExPaperSizeB0);
+
+l_fb_ExPaperSizeB1(
+	i_ref_b_Signal := i_ref_b_ExPaperSizeB1,
+	i_str_ReplacementBMK := i_str_ReplacementBMK,
+	i_b_Signal := l_b_ExPaperSizeB1);
+	
+l_fb_ExPaperSizeB2(
+	i_ref_b_Signal := i_ref_b_ExPaperSizeB1,
+	i_str_ReplacementBMK := i_str_ReplacementBMK,
+	i_b_Signal := l_b_ExPaperSizeB1);
+	
+l_fb_ExPaperSizeB3(
+	i_ref_b_Signal := i_ref_b_ExPaperSizeB1,
+	i_str_ReplacementBMK := i_str_ReplacementBMK,
+	i_b_Signal := l_b_ExPaperSizeB1);
+	
+l_fb_ExPaperSizeB4(
+	i_ref_b_Signal := i_ref_b_ExPaperSizeB1,
+	i_str_ReplacementBMK := i_str_ReplacementBMK,
+	i_b_Signal := l_b_ExPaperSizeB1);
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="Excalibur_V1_mod">
+      <LineId Id="3" Count="28" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_General">
+      <LineId Id="2" Count="38" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_Init">
+      <LineId Id="2" Count="7" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_Items">
+      <LineId Id="2" Count="21" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.A_SFC_Auto">
+      <LineId Id="2" Count="49" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.M_GetBMK">
+      <LineId Id="3" Count="176" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.M_InDefinition">
+      <LineId Id="3" Count="19" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.M_MsgErr">
+      <LineId Id="3" Count="10" />
+      <LineId Id="22" Count="4" />
+      <LineId Id="30" Count="1" />
+      <LineId Id="34" Count="1" />
+      <LineId Id="27" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.M_MsgWarn">
+      <LineId Id="3" Count="9" />
+      <LineId Id="21" Count="5" />
+      <LineId Id="52" Count="0" />
+      <LineId Id="54" Count="2" />
+      <LineId Id="27" Count="9" />
+      <LineId Id="45" Count="4" />
+      <LineId Id="2" Count="0" />
+      <LineId Id="64" Count="0" />
+      <LineId Id="67" Count="0" />
+      <LineId Id="65" Count="1" />
+    </LineIds>
+    <LineIds Name="Excalibur_V1_mod.M_OutDefinition">
+      <LineId Id="3" Count="31" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

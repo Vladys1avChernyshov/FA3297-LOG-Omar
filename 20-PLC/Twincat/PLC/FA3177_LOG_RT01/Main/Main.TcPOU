@@ -1,0 +1,178 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="Main" Id="{d1a21937-3b2a-40af-a68e-9a4e21d7972a}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM Main
+VAR
+	//Initiallisierung der Baugruppen und Zuordnung Funktionsgruppen
+	 l_udi_OnlineChangeCntLast                                   :UDINT :=4294967295;
+	 l_b_FirstCycle                                              :BOOL := TRUE;
+	 l_i_FirstCycleCount                                         :INT;
+	 l_GetCurTaskIdx                                             :GETCURTASKINDEX;
+	 l_i_InitFinished                                            :INT;
+	 test:BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+//----------------------------------------------------------
+//Initialisierung der Baugruppen-Funktionsgruppen-Zuordnung
+IF _AppInfo.OnlineChangeCnt <> l_udi_OnlineChangeCntLast THEN
+	_pt_currentTimestamp := ADR(_TimeStamp);
+	l_b_FirstCycle:=TRUE;
+	l_udi_OnlineChangeCntLast:=_AppInfo.OnlineChangeCnt;
+	l_i_InitFinished := 0;// Init-Zähler auf 0 setzen
+END_IF 
+
+//----------------------------------------------------------
+//Initialisierung der Baugruppen-Funktionsgruppen-Zuordnung
+CASE l_i_InitFinished OF
+0:
+
+	l_b_FirstCycle:=FALSE;
+	l_i_FirstCycleCount:=l_i_FirstCycleCount+1;
+
+	//Initialisierungs-Start	
+	p_SYS_General.l_fb_SystemManagement.M_InitStart();
+
+	//Funktionsgruppen	
+	p_SYS_General.l_fb_SystemManagement.M_InitAddGroup(i_ref_fb_Group:=p_groupManagement_APP.l_fb_GroupManagement,i_i_GroupNo:=10000);	//Application
+	p_SYS_General.l_fb_SystemManagement.M_InitAddGroup(i_ref_fb_Group:=p_groupManagement_M71.l_fb_GroupManagement,i_i_GroupNo:=10001);	//Application PFT
+	p_SYS_General.l_fb_SystemManagement.M_InitAddGroup(i_ref_fb_Group:=p_groupManagement_M72.l_fb_GroupManagement,i_i_GroupNo:=10002);	//Application GFT
+
+	
+	l_i_InitFinished := l_i_InitFinished +1;
+	RETURN;
+
+1:		
+	//Baugruppen der Funktionsgruppe Applications	
+	p_groupManagement_APP.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_APP_Zelle.l_fb_CellManagement,i_i_CompNo:=50);		//Zelle	
+	p_groupManagement_APP.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_APP_APult.l_fb_Blum_APult_1,i_i_CompNo:=51);			//APult 1
+	p_groupManagement_APP.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_APP_APult.l_fb_Blum_APult_2,i_i_CompNo:=52);			//APult 2
+	p_groupManagement_APP.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_APP_APult.l_fb_Blum_APult_3,i_i_CompNo:=53);			//APult 3
+//	p_groupManagement_APP.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_OperationModeSelection_APP.l_fb_OperationModeSelection,i_i_CompNo:=54);
+	
+	l_i_InitFinished := l_i_InitFinished +1;
+	RETURN;
+	
+2:
+	//GMLManagment der PFT
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_i1_GML_Programs.l_fbGMLManagement,i_i_CompNo:=7);	
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_groupManagement_M71.l_fb_BlumGroupManagement,i_i_CompNo:=84);
+	
+	l_i_InitFinished := l_i_InitFinished +1;
+	RETURN;
+
+3:
+	//Baugruppen der Funktionsgruppe Applications PFT
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_210_Palettenspender.i_fb_Palettenspender,i_i_CompNo:=70);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_216_Weiche.i_fb_Weiche,i_i_CompNo:=71);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_218_Palettierplatz_1.i_fb_EckumsetzerPalettierplatz1,i_i_CompNo:=72);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_220_Pufferplatz_1_1.i_fb_Pufferplatz11,i_i_CompNo:=73);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_221_Pufferplatz_1_2.i_fb_Pufferplatz12,i_i_CompNo:=74);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_222_Abnahmeplatz_1.i_fb_Abnahmeplatz1,i_i_CompNo:=75);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_230_Palettierplatz_2.i_fb_FoerdererPalettierplatz2,i_i_CompNo:=76);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_233_Eckumsetzer_2.i_fb_Eckumsetzer2,i_i_CompNo:=77);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_235_Pufferplatz_2_1.i_fb_Pufferplatz21,i_i_CompNo:=78);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_236_Abnahmeplatz_2.i_fb_Abnahmeplatz2,i_i_CompNo:=79);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_230_Palettierplatz_2.l_fb_ZentrierstationPalettierplatz2,i_i_CompNo:=81);
+	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M71_Excalibur.l_fb_Excalibur,i_i_CompNo:=82);
+//	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_flx_ZP_ParameterManagement_M71.l_fb_ParameterManager,i_i_CompNo:=83);
+//	p_groupManagement_M71.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_OperationModeSelection_i1.l_fb_OperationModeSelection,i_i_CompNo:=84);
+	l_i_InitFinished := l_i_InitFinished +1;
+	RETURN;
+
+4:			
+	//GMLManagment der GFT 
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_i3_GML_Programs.l_fbGMLManagement,i_i_CompNo:=8);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_groupManagement_M72.l_fb_BlumGroupManagement,i_i_CompNo:=42);
+	
+	l_i_InitFinished := l_i_InitFinished +1;
+	RETURN;
+
+5:
+	//Baugruppen der Funktionsgruppe Applications GFT
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_120_Gebindefoerderer1_links.i_fb_GftBand1Links,i_i_CompNo:=60);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_121_Gebindefoerderer2_links.i_fb_GftBand2Links,i_i_CompNo:=61);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_122_Abnahmeband_links.i_fb_GftAbnahmebandLinks,i_i_CompNo:=62);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_220_Gebindefoerderer1_rechts.i_fb_GftBand1Rechts,i_i_CompNo:=63);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_221_Gebindefoerderer2_rechts.i_fb_GftBand2Rechts,i_i_CompNo:=64);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_222_Abnahmeband_rechts.i_fb_GftAbnahmebandRechts,i_i_CompNo:=65);
+	
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_121_Gebindefoerderer2_links.l_fb_McGftLinkeZufuehrungA1,i_i_CompNo:=66);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_122_Abnahmeband_links.l_fb_McGftLinkeZufuehrungA2,i_i_CompNo:=67);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_221_Gebindefoerderer2_rechts.l_fb_McGftRechteZufuehrungA3,i_i_CompNo:=68);
+	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_M72_222_Abnahmeband_rechts.l_fb_McGftRechteZufuehrungA4,i_i_CompNo:=69);
+//	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_flx_ZP_ParameterManagement_M72.l_fb_ParameterManager,i_i_CompNo:=40);
+//	p_groupManagement_M72.l_fb_GroupManagement.M_InitAddComp(i_ref_fb_Comp:=p_OperationModeSelection_i3.l_fb_OperationModeSelection,i_i_CompNo:=41);
+	
+	l_i_InitFinished := l_i_InitFinished +1;
+	RETURN;
+
+6:
+	//Initialisierungs-Ende	
+	p_SYS_General.l_fb_SystemManagement.M_InitEnd();
+
+	//Simulationsvariablen für Offline-Inbetriebnahme
+	p_SYS_General.i_b_PCSimumode := FALSE;
+	l_i_InitFinished := l_i_InitFinished +1;
+	RETURN;
+	
+END_CASE
+
+//----------------------------------------------------------
+//Aufbereitung System- und Taskinfos 
+gvSYS.g_b_PlcmodeRun:=TRUE; 
+gvSYS.g_b_PlcmodeStop:=FALSE;
+gvSYS.g_SysAppInfo:=_AppInfo;
+l_GetCurTaskIdx();
+gvSYS.g_SysTaskInfo:=_TaskInfo[l_GetCurTaskIdx.index];
+
+//Globaler Zeitstempel für GML Schrittschaltwerk 
+_TimeStamp := gvSYS.g_fb_TcSystemManagement.l_fb_Time.systemTime;
+
+//Funktionsgruppen
+p_APP_grApplication();
+p_groupManagement_APP();
+p_APP_APult();
+p_APP_Zelle();
+
+//M71 Palettenfördertechnik
+p_groupManagement_M71();
+p_flx_ZP_ParameterManagement_M71();
+p_M71_210_Palettenspender();
+p_M71_216_Weiche();
+p_M71_218_Palettierplatz_1();
+p_M71_220_Pufferplatz_1_1();
+p_M71_221_Pufferplatz_1_2();
+p_M71_222_Abnahmeplatz_1();
+p_M71_230_Palettierplatz_2();
+p_M71_233_Eckumsetzer_2();
+p_M71_235_Pufferplatz_2_1();
+p_M71_236_Abnahmeplatz_2();
+p_M71_Excalibur();
+
+//M72 Gebindefördertechnik
+p_groupManagement_M72();
+p_flx_ZP_ParameterManagement_M72();
+p_M72_120_Gebindefoerderer1_links();
+p_M72_121_Gebindefoerderer2_links();
+p_M72_122_Abnahmeband_links();
+p_M72_220_Gebindefoerderer1_rechts();
+p_M72_221_Gebindefoerderer2_rechts();
+p_M72_222_Abnahmeband_rechts();
+
+
+//Kommunikation
+p_broadcastDataToOtherRT();
+p_KommBlum();
+p_KommRob();
+
+//SYS
+p_SYS_General();
+p_SYS_EtcDiag();
+p_SYS_OpcUA();
+p_SYS_ProcessInfo();
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

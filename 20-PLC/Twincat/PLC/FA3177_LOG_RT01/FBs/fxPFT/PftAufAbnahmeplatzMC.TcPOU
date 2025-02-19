@@ -1,0 +1,858 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="PftAufAbnahmeplatzMC" Id="{a72cc95e-0997-4c61-83c9-3f61147a1511}" SpecialFunc="None">
+    <Declaration><![CDATA[//----------------------------------------------------------
+//Funktionsbaustein Palettenfördertechnik (PFT) für Baugruppe "AufAbnahmeplatz"
+//Grundfunktion:
+(*An diesem Platz können Paletten in die Anlage gebracht werden oder aus der Anlage genommen werden*)
+//- MultiControl und PalletControl
+//Kann für Kettenförderer oder Rollenförderer verwendet werden
+//
+//Konfiguration
+(*Die Interroll MultiControl ist im Werkszustand auf Kommunikation mit Profinet eingestellt. Wenn nicht, am besten auf Werkseinstellungen zurücksetzen.
+die Kommunikation auf EtherCAT umstellen. Entweder über den Webserver oder mit hilfe der Magnetschalters.
+Die restlichen Parameter werden in diesem Menü nicht verändert.
+Um das System im Servicefall austauschbar zu halten, müssen Einstellungen, die von den Defaulteinstellungen des Gerätes abweichen, über das StartUp Menü im TwinCat Feldbus gemacht werden.
+
+Hilfe gibt es im Wiki
+- Interroll-MultiControl in TC konfigurieren
+- Interroll-Inbetriebnahme MultiControl*)
+
+(*MultiControl
+Sensoren und Aktoren müssen von Außen angeschlossen werden, da diese auf globale EA's gemapped werden*)
+//
+
+FUNCTION_BLOCK PftAufAbnahmeplatzMC EXTENDS FxComponent_V2_mod
+
+VAR_IN_OUT
+	 io_stc_PalDatInOut              :stc_PalData;	//Palettendaten von vorherigem bzw. nachfolgendem Platz
+	 io_stc_PalDat                   :stc_PalData;	//Palettendaten von diesem Platz
+	 io_stc_PalDatClr                :stc_PalData;	//leerer Palettendatensatz um die Daten zu löschen
+END_VAR
+
+
+VAR_INPUT	//Konfigurationseingänge müssen mit TRUE oder FALSE belegt werden
+	 i_b_ConfigCheckDrive            :BOOL := TRUE;		//Aktivierung/Deaktivierung der Motorschutz-Überwachung
+	 i_b_ConfigCheckTransportTime    :BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
+	 i_b_ConfigDriveRotationInvers   :BOOL := FALSE;	//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;	
+	 i_b_ConfigExtLogicActive        :BOOL := FALSE;	//Logik wird durch einen zusätzlichen Baustein gesteuert
+	 i_b_ConfigSensor1NO					:BOOL := TRUE;		//Sensor 1 NO = NormalyOpen/Schließer, FALSE:= NormalyClose/Öffner
+	 i_b_ConfigSensor2NO			 		:BOOL := TRUE;		//Sensor 2 NO = NormalyOpen/Schließer, FALSE:= NormalyClose/Öffner
+		
+	 i_b_OptionBackward              :BOOL;		//Option Rückwärtstakten
+END_VAR
+
+VAR_INPUT
+	 i_i_HandFuncNoStart             :INT;				//Startnummer der Handfunktionen, Vorwärts, Rückwärts +1, Stopper ausfahren +2, Stopper einfahren+3
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_b_CorrDataReq                 :BOOL;				//Datenmanipulation / Korrektur starten
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_i_CorrDataType                :INT;				//Welche art der Datenmanipulation soll ausgeführt werden
+	
+	 i_stc_InTransferPar             :stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen bzw. nächsten und diesem Förderer	
+	
+	 i_i_ReceiveCmd                  :INT;				//Schnittstelle zum Logikbaustein, empfängt Kommandos
+
+	//Eingänge für MultiControl	
+	 i_b_McConveyorDriveError        :BOOL;	//Antriebsstörung
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_ref_b_ConveyorSensor1Occupied :REFERENCE TO BOOL;		//Sensor Aufgabeplatz belegt, Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_ref_b_ConveyorSensor2Occupied :REFERENCE TO BOOL;		//Sensor Abnahmeplatz Ende belegt, Aufgabeplatz Anfang Förderer, Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	 i_b_AckPal                      :BOOL;		//Bestätigung Palette entnommen/aufgestellt
+	 i_b_LightGridNok                :BOOL;		//Lichtgitter ist OK
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_b_HeightControl               :BOOL;		//Höhenkontrolle
+	 i_b_LampTest                    :BOOL;		//Lampen test
+	
+	 i_b_MoveBw                      :BOOL;		//Rückwärtsfahren aktiv, wenn in beide Richtungen Paletten gefahren werden müssen
+END_VAR
+
+VAR_INPUT PERSISTENT	
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_MaxTransportTime           :TIME := T#20S;		//Maximale Transportzeit, darf nicht überschritten werden  
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_MinTransportTime           :TIME := T#500MS;		//Minimale Transportzeit, darf nicht unterschritten werden  
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_DelConveyorOccupied        :TIME := T#300MS;		//Verzögerungszeit Förderer belegt, entprellt den "Stoppsensor"
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_DelConveyorEmpty           :TIME := T#500MS;		//Verzögerungszeit Förderer leer 
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_PulseQuit                  :TIME := T#500MS;		//gibt Impulsdauer für den Quittiertaster an
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_Vel                        :INT := 100;			//Geschwindigkeit Förderer [1 - 100 %]
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_Acc                        :INT := 100;			//Beschleunigung Förderer [100 - 10000 ms] 	
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_VelSlow                    :INT := 50;			//reduzierte Geschwindigkeit Förderer
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_AccSlow                    :INT := 100;			//Beschleunigung Förderer [100 - 10000 ms] 	
+	 ip_b_IgnoreData                 :BOOL := FALSE;		//Transport mit Datentransfer := FALSE; ohne Datentransfer := TRUE;
+END_VAR
+
+VAR_OUTPUT
+	 o_stc_OutTransferPar            :stc_FxTransferPar2;		//TransferPar zwischen diesem Förderer und dem vorherigen bzw. nächsten	
+	
+	 o_i_SendCmd                     :INT;						//Schnittstelle zum LogikBaustein, sendet Kommandos
+	
+	 o_b_PlaceOccupied               :BOOL;					//Platz belegt	
+	
+	//Ausgänge für MultiControl
+	 o_si_McConveyorDriveSpeed       :SINT;					//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
+	
+	 o_b_AckQuittReq                 :BOOL;					//LeuchtTaster Palette entnehmen
+
+END_VAR
+VAR PERSISTENT
+	 lp_i_State                      :INT;	//Schrittkettenvariable
+END_VAR
+VAR
+	 l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V3;
+	 l_fb_ErrHasDataNoPallet         :FxCompMsgErr_V2;
+	 l_fb_ErrHasPalletNoData         :FxCompMsgErr_V2;
+	 l_fb_ErrMinTransportTime        :FxCompMsgErr_V2;
+	 l_fb_ErrConfigBw                :FxCompMsgErr_V2;
+	 l_fb_ErrTransportTime           :FxCompMsgErr_V2;
+	 l_fb_WrnRemovePalAck            :FxCompMsgWrn_V2;
+	{attribute 'OPC.UA.DA' := '1'}
+	 l_fb_DriveMc1                   :FxCompItemConveyor_V4_mod;
+	
+	 l_fb_TonDeleteData              :TON;				//Daten werden gelöscht, wenn der Platz frei ist und quittiert
+	 l_fb_TonSensor1                 :TON;				//entprellen Sensor 1
+	 l_fb_TonSensor2                 :TON;				//entprellen Sensor 2
+	 l_fb_TonMinTransTime            :FxSTon;				//minimale Transportzeit von Platz zu Platz
+	 l_fb_TofConveyorEmpty           :TOF;				//entprellen Förderer leer
+	 l_fb_TpCorrData                 :TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
+	 l_fb_FxPulsequit               :FxPulse_V2;		//Blinken des Quittiertasters
+	
+	// Lokale kopien der Eingangsreferenzen
+	// Für lokale Verwendung
+	l_b_ConveyorSensor1Occupied		:BOOL;		//Sensor Förderer Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	l_b_ConveyorSensor2Occupied		:BOOL;		//Sensor Förderer Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+
+	//lokale Variablen
+	{attribute 'OPC.UA.DA'  := '1'}
+	 l_stc_DisplayPalDat             :stc_PalData;	//Für die Anzeige der Daten im FlexOP
+	
+	 l_b_GotoNextState               :BOOL;				//Variable für die Automatikschrittkette, Weiterschaltbedingung/Transition erfüllt
+	 l_b_AutoActive                  :BOOL;				//Baugruppe Automatik Aktiv
+	 l_b_AutoFw                      :BOOL;				//Ansteuerung Förderer Vorwärts
+	 l_b_AutoBw                      :BOOL;				//Ansteuerung Förderer Rückwärts
+	 l_b_TriggerCorrData             :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	 l_b_ConveyorSensor1             :BOOL;				//entprelltes/Invertiertes Signal Sensor 1, Stopsignal Abnahmeplatz bzw. rückwärts betrieb Aufgabeplatz
+	{attribute 'OPC.UA.DA' := '1'}
+	 l_b_ConveyorSensor2             :BOOL;				//entprelltes/Invertiertes Signal Sensor 2, Förderer belegt Aufgabeplatz	
+	 l_b_WrnHeightcontrol            :BOOL;				//Palette zu hoch für diese Anlage
+	 l_b_WaitForQuitt                :BOOL;				//Palette muss noch quittiert werden
+	 l_b_PalQuitAck                  :BOOL;				//Paletten aufgabe quittiert
+	 l_b_MinTransportTimeOk          :BOOL;				//Minimale Transportzeit überschritten
+	 l_b_VelSlow                     :BOOL;
+	
+	 l_i_Vel                         :INT;
+	 l_i_Acc                         :INT;	
+	 l_i_PalCounter                  :INT;				//Palettenzähler
+	 l_b_McConveyorDrive1Error			:BOOL;			//Antriebsstörung
+	 
+	{attribute 'OPC.UA.DA' := '1'}
+	l_stc_ItemInfDrive	: stc_FxCompItemInfo;	// Item Info Antrieb Förderer
+	
+END_VAR
+//Kommandos externe Logik
+VAR CONSTANT
+	 lc_i_ClearData                  :INT := -1;
+	 lc_i_WaitForCmd                 :INT := 1;
+	 lc_i_SendPal2                   :INT := 20;
+	 lc_i_ReceivePal2                :INT := 50;
+	 lc_i_ReceivePal1                :INT := 60;
+	 lc_i_PalInpos                   :INT := 100;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[M_InDefinition();
+//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_General();
+A_Init();
+//MultiControl
+A_Item();
+A_Msg();
+//Logik im Automatikablauf in Logikbaustein ausgelagert
+IF i_b_ConfigExtLogicActive THEN
+	A_InterfaceLogic();
+END_IF;
+IF NOT i_b_ExtCmdActive THEN
+	A_SFC_Auto();
+	A_SFC_Reset();
+END_IF;
+
+
+]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{34be9f4e-cd2b-461f-a25c-1265109e9883}" />
+    <Action Name="A_General" Id="{b0ab653d-424d-4937-9306-beca4f8340f7}">
+      <Implementation>
+        <ST><![CDATA[
+l_fb_FxCmdToAutoCycle(
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	o_b_AutoActive=> l_b_AutoActive, 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive);
+	
+//Betriebsmodus angewählt
+l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
+
+//Nachlaufzeit, Sensor 1 Band anfang, Lichttaster
+l_fb_TonSensor1(IN:=l_b_ConveyorSensor1Occupied,PT:=ip_t_DelConveyorOccupied);
+IF l_b_PeriEnable THEN
+	l_b_ConveyorSensor1 := l_fb_TonSensor1.Q;
+END_IF
+
+//Nachlaufzeit, Sensor 2 Band Ende, Lichttaster
+l_fb_TonSensor2(IN:=l_b_ConveyorSensor2Occupied,PT:=ip_t_DelConveyorOccupied);
+IF l_b_PeriEnable THEN
+	l_b_ConveyorSensor2 := l_fb_TonSensor2.Q;
+END_IF
+
+//Minimale Transportzeit erreicht
+l_fb_TonMinTransTime(i_b_In:= (l_b_AutoFw OR l_b_AutoBw) AND l_b_AutoActive, i_t_Pt:= ip_t_MinTransportTime);
+IF l_fb_TonMinTransTime.o_b_Q THEN
+	l_b_MinTransportTimeOk := TRUE;
+END_IF;
+
+//Datenmanipulation
+l_fb_TpCorrData(IN:= i_b_CorrDataReq, PT:= T#500MS, Q=> i_b_CorrDataReq);
+
+//Dalettendaten an OPC UA Struct übergeben
+l_stc_DisplayPalDat := io_stc_PalDat;
+
+//Platz belegt?
+l_fb_TofConveyorEmpty(IN:= l_b_ConveyorSensor1 OR l_b_ConveyorSensor2, PT:= ip_t_DelConveyorEmpty, Q=> o_b_PlaceOccupied);
+
+//Sollgeschwindigkeit übergeben
+IF l_b_VelSlow THEN
+	l_i_Vel := ip_i_VelSlow;
+	l_i_Acc := ip_i_AccSlow;
+ELSE
+	l_i_Vel := ip_i_Vel;
+	l_i_Acc := ip_i_Acc;
+END_IF;
+
+//Palette entnommen
+//Daten werden gelöscht, wenn Automatikablauf in Grundstellung ist und der Plazu nicht belegt ist und der Quittiertaster gedrückt wird
+l_fb_TonDeleteData(IN:= ((lp_i_State = 0) AND NOT o_b_PlaceOccupied AND (io_stc_PalDat.di_Handle > 0) AND i_b_AckPal) , PT:= T#100MS);
+IF l_fb_TonDeleteData.Q THEN
+	io_stc_PalDat := io_stc_PalDatClr;
+END_IF;
+
+IF (i_b_AckPal OR l_b_PalQuitAck) AND NOT o_b_PlaceOccupied THEN
+	l_b_WaitForQuitt := FALSE;
+END_IF;
+
+//Palette entnommen, quittiersignal zurücknehmen
+IF l_b_PalQuitAck AND (lp_i_State = 0) AND NOT o_b_PlaceOccupied THEN
+	l_b_PalQuitAck := FALSE;
+END_IF;
+
+//Palette quittieren takt, dauerlicht Palette zu Hoch
+l_fb_FxPulsequit(i_t_Time:= ip_t_PulseQuit);
+o_b_AckQuittReq := (l_b_WaitForQuitt AND l_fb_FxPulsequit.o_b_Out) OR l_b_WrnHeightcontrol OR i_b_LampTest OR i_b_LightGridNok;
+
+//MoveEnable TransferPar
+o_stc_OutTransferPar.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Init" Id="{ef4e4db9-3862-4650-bdf1-db17f7780bcd}">
+      <Implementation>
+        <ST><![CDATA[
+//Reset ? (todo, noch unklar was hier passieren soll)
+IF o_stc_StatusPar.b_ResetActive THEN
+	lp_i_State:= 0;						
+END_IF;
+
+o_stc_StatusPar.b_InitialPosition:=TRUE; //todo
+
+l_fb_TonMinTransTime.i_b_Rst := TRUE;
+
+//manuelle Datenmanipulation (1 delete, 2 copy from BW, 3 copy from FW, 4 set DataHandle)
+IF (i_b_CorrDataReq AND l_b_TriggerCorrData) THEN
+	l_b_TriggerCorrData:= FALSE;
+	
+	l_fb_TonMinTransTime.i_b_Rst := INT_TO_BOOL(i_i_CorrDataType);
+	
+	CASE i_i_CorrDataType OF 
+		//------------------------------------------------------
+		1: //delete Data (z.B. nach man.Entnahme des Transportgutes vom Förderer)
+			i_i_CorrDataType:= 0;
+			io_stc_PalDat:= io_stc_PalDatClr;
+			lp_i_State := 0;
+			o_i_SendCmd := lc_i_ClearData;
+			
+		2: //copy from BW
+			i_i_CorrDataType:= 0;
+			io_stc_PalDat:= io_stc_PalDatInOut;
+			io_stc_PalDatInOut:= io_stc_PalDatClr;
+		
+		3: //copy from FW
+			i_i_CorrDataType:= 0;
+			io_stc_PalDat:= io_stc_PalDatInOut;
+			io_stc_PalDatInOut:= io_stc_PalDatClr;
+		
+		4: //set DataHandle (manuelles einbuchen eines def.DatenHandels)
+			i_i_CorrDataType:= 0;
+			io_stc_PalDat:= io_stc_PalDatClr;
+			io_stc_PalDat.di_Handle:= 1;
+			io_stc_PalDat.i_PalTyp:= 0;
+			io_stc_PalDat.b_PaletteLeer := FALSE;
+	END_CASE;
+	
+END_IF
+
+IF (NOT i_b_CorrDataReq) THEN
+	l_b_TriggerCorrData:= TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_InterfaceLogic" Id="{1a1b5ec4-e508-4e00-9145-23de5ee1d460}">
+      <Implementation>
+        <ST><![CDATA[
+
+//Cmd abgeschlossen
+IF i_i_ReceiveCmd = o_i_SendCmd THEN
+	o_i_SendCmd := lc_i_WaitForCmd;
+END_IF;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Item" Id="{eccaa427-8929-4b1d-b1ca-460532277558}">
+      <Implementation>
+        <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
+(*
+IF ExtCmdActive THEN
+	m_AutoFw := fbDriveMC.AutoFW; 
+	m_AutoBw := fbDriveMC.AutoBW;
+	nMaxTransportTime := fbDriveMC.nDelTOutErr; 
+ELSE
+	fbDriveMC.AutoFW := l_b_AutoFw; 
+	fbDriveMC.AutoBW := l_b_AutoBw;
+	fbDriveMC.nDelTOutErr := ip_t_MaxTransportTime; 
+END_IF;
+*)
+
+(*Definition Förderrichtung:
+Austakten einer Palette Aufgabeplatz -> vorwärts m_AutoFw
+Eintakten einer Palette Abnahmeplatz -> rückwärts l_b_AutoBw (da bei einem Auf-Abnahmeplatz sonst ein richtungskonflickt bestehet)*)
+l_b_McConveyorDrive1Error := NOT i_b_McConveyorDriveError;
+
+l_fb_DriveMc1(
+	//Eingänge 
+	i_i_HandFuncNoStart	:= i_i_HandFuncNoStart, 
+	i_b_ModeSingle		:= FALSE, 
+	i_b_AutoActive		:= l_b_AutoActive, 
+	i_b_AutoFW			:= , 
+	i_b_AutoBW			:= , 
+	i_ref_b_Fw			:= , 
+	i_ref_b_Bw			:= ,
+	i_b_DisableFW		:= , 
+	i_b_DisableBW		:= , 
+	i_ref_b_DriveOk		:= l_b_McConveyorDrive1Error, 
+	i_b_CheckDrive		:= i_b_ConfigCheckDrive, 
+	i_b_CheckTOut		:= i_b_ConfigCheckTransportTime, 
+	ip_t_DelDriveErr	:= T#1S, 
+	ip_t_DelTOutErr		:= , 
+	//Ausgänge
+	o_stc_ItemInfo				=> l_stc_ItemInfDrive, 
+	o_str_Diag					=> ,
+	io_ref_stc_MessageControl	:= o_stc_MessageControl);
+	
+//Ansteuerung Interroll Multicontrol
+IF l_fb_DriveMc1.i_ref_b_Fw OR l_fb_DriveMc1.i_ref_b_Bw THEN
+	IF (l_fb_DriveMc1.i_ref_b_Bw AND NOT i_b_ConfigDriveRotationInvers) OR (l_fb_DriveMc1.i_ref_b_Fw AND i_b_ConfigDriveRotationInvers) THEN
+		o_si_McConveyorDriveSpeed := INT_TO_SINT(l_i_Vel * (-1));
+	ELSE
+		o_si_McConveyorDriveSpeed := INT_TO_SINT(l_i_Vel);
+	END_IF;
+ELSE
+	o_si_McConveyorDriveSpeed := 0;
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg" Id="{5135e38a-8e12-4061-814b-23c23eda61a3}">
+      <Implementation>
+        <ST><![CDATA[
+//Daten vorhanden. obwohl Segemnt leer?
+l_fb_ErrHasDataNoPallet(
+	//Eingänge
+	i_b_Activate:= l_b_ModeAutoActive AND lp_i_State = 0 AND (NOT o_b_PlaceOccupied AND io_stc_PalDat.di_Handle > 0), 
+	i_b_Disable:= ip_b_IgnoreData OR l_b_WaitForQuitt, 
+	i_t_DelOn:= T#1S, 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= ,
+	//Ausgänge
+	o_b_Active=> ,  
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+//keine Daten vorhanden, obwohl Segment belegt?
+l_fb_ErrHasPalletNoData(
+	//Eingänge
+	i_b_Activate:= l_b_ModeAutoActive AND lp_i_State = 0 AND (o_b_PlaceOccupied AND io_stc_PalDat.di_Handle <= 0),
+	i_b_Disable:= ip_b_IgnoreData, 
+	i_t_DelOn:= T#1S, 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= ,
+	//Ausgänge
+	o_b_Active=> ,  
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+//Minimaletransportzeit unterschritten beim eintakten
+l_fb_ErrMinTransportTime(
+	//Eingänge
+	i_b_Activate:= (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor2 AND l_b_AutoFw AND (lp_i_State < 20) AND (lp_i_State > 0)) 
+			OR (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor1 AND l_b_AutoBw AND (lp_i_State < 40) AND (lp_i_State > 30)), 
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= ,
+	//Ausgänge
+	o_b_Active=> ,  
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+//Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
+l_fb_ErrConfigBw(
+	//Eingänge
+	i_b_Activate:= NOT i_b_OptionBackward AND i_b_MoveBw,
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= ,
+	//Ausgänge
+	o_b_Active=> ,  
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+//Maximale Transportzeit ist <= Minimaletransportzeit
+l_fb_ErrTransportTime(
+	//Eingänge
+	i_b_Activate:= ip_t_MaxTransportTime < ip_t_MinTransportTime,
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= ,
+	//Ausgänge
+	o_b_Active=> ,  
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+//Palettenentnahme quittieren
+l_fb_WrnRemovePalAck(
+	//Eingänge
+	i_b_Activate:= l_b_OpModeValid AND l_b_WaitForQuitt, 
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= , 
+	i_stc_Mode:= , 
+	i_t_DurPulse:= , 
+	i_stc_SignalMode:= ,
+	//Ausgänge
+	o_b_Active=> ,  
+	o_stc_SignalState=> );
+	
+////erstellen Errorcode
+//l_fb_FxMultiBoolToDintError(
+//	i_b_Bit0:= o_stc_ItemInfDrive.b_Err1, 
+//	i_b_Bit1:= o_stc_ItemInfDrive.b_Err2, 
+//	i_b_Bit2:= l_fb_ErrHasDataNoPallet.o_b_Active, 
+//	i_b_Bit3:= l_fb_ErrHasPalletNoData.o_b_Active, 
+//	i_b_Bit4:= l_fb_ErrMinTransportTime.o_b_Active, 
+//	i_b_Bit5:= l_fb_ErrConfigBw.o_b_Active, 
+//	i_b_Bit6:= l_fb_ErrTransportTime.o_b_Active, 
+//	i_b_Bit7:= , 
+//	i_b_Bit8:= , 
+//	i_b_Bit9:= , 
+//	i_b_Bit10:= , 
+//	i_b_Bit11:= , 
+//	i_b_Bit12:= , 
+//	i_b_Bit13:= , 
+//	i_b_Bit14:= , 
+//	i_b_Bit15:= , 
+//	i_b_Bit16:= , 
+//	i_b_Bit17:= , 
+//	i_b_Bit18:= , 
+//	i_b_Bit19:= , 
+//	i_b_Bit20:= , 
+//	i_b_Bit21:= , 
+//	i_b_Bit22:= , 
+//	i_b_Bit23:= , 
+//	i_b_Bit24:= , 
+//	i_b_Bit25:= , 
+//	i_b_Bit26:= , 
+//	i_b_Bit27:= , 
+//	i_b_Bit28:= , 
+//	i_b_Bit29:= , 
+//	i_b_Bit30:= , 
+//	i_b_Bit31:= , 
+//	o_di_Dint=> o_di_ErrorCode);
+	
+////erstellen Warncode
+//l_fb_FxMultiBoolToDintWarnung(
+//	i_b_Bit0:= o_stc_ItemInfDrive.b_Wrn1,
+//	i_b_Bit1:= l_fb_WrnRemovePalAck.o_b_Active,
+//	o_di_Dint=> o_di_WarnCode);
+////erstellen Infocode
+//l_fb_FxMultiBoolToDintInfo(
+//	i_b_Bit0:= ,
+//	o_di_Dint=> o_di_InfoCode);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Auto" Id="{fe523122-f7de-4149-bda7-c9f5e56eabb7}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+
+	//init... 
+	o_stc_OutTransferPar.b_ReceiveActive:= FALSE;
+	o_stc_OutTransferPar.b_ReceiveReq:= FALSE;
+	o_stc_OutTransferPar.b_SendActive:= FALSE;
+	o_stc_OutTransferPar.b_SendOK:= FALSE;
+	
+	l_b_VelSlow := FALSE;
+		
+//----------------------------------------------------------
+//ST-Schrittkette für Automatikablauf
+l_b_GotoNextState:=FALSE;
+CASE lp_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung -> prüfen, ob Aktion ansteht
+
+		(*
+		Abnahmeplatz
+		nState:= 10		Palette eintakten von Seite 1, vorwärts einfahren
+		
+		Aufgabeplatz
+		nState:= 30		Palette eintakten von Seite 2, rückwärts einfahren
+		nState:= 120	Palette austakten nach Seite 2, vorwärts ausfahren	
+		nState:= 250	Palette aufgeben	
+		*)
+
+		(* init... *)
+		l_b_AutoFw:= FALSE;
+		l_b_AutoBw:= FALSE;
+		
+		//Abnahmeplatz
+		//Palette eintakten von Seite 1, vorwärts einfahren (AutoBw) ?
+		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_ReceivePal2)) OR (NOT i_b_ConfigExtLogicActive) THEN		
+			IF (NOT l_b_ConveyorSensor2) AND i_stc_InTransferPar.b_SendOK AND (NOT l_b_WaitForQuitt) THEN 
+				IF (io_stc_PalDat.di_Handle = 0) OR ip_b_IgnoreData THEN
+					lp_i_State:= 10;
+					IF i_b_ConfigExtLogicActive THEN
+						o_i_SendCmd := i_i_ReceiveCmd;
+					END_IF;						
+				END_IF;
+			END_IF;
+		END_IF;
+		
+		//Aufgabeplatz
+		//Palette aufgeben ?
+		IF (NOT i_b_AckPal AND l_b_ConveyorSensor2) OR i_b_LightGridNok THEN	
+			l_b_WaitForQuitt := TRUE;
+		END_IF;
+		
+		IF NOT i_b_HeightControl AND l_b_WaitForQuitt THEN
+			l_b_WrnHeightcontrol := TRUE;
+		END_IF
+		
+		IF i_b_HeightControl AND i_b_AckPal THEN
+			l_b_WrnHeightcontrol := FALSE;
+		END_IF
+		
+		IF i_b_AckPal AND l_b_ConveyorSensor2 AND NOT i_b_MoveBw AND NOT i_b_LightGridNok THEN 
+			lp_i_State:= 250;					
+		END_IF;
+		
+		//Palette austakten nach Seite 2, vorwärts ausfahren ?
+		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_SendPal2)) OR (NOT i_b_ConfigExtLogicActive) THEN
+			o_stc_OutTransferPar.b_SendOK:= l_b_ModeAutoActive AND l_b_ConveyorSensor2 AND l_b_PalQuitAck AND NOT i_b_MoveBw;
+		END_IF;
+		IF o_stc_OutTransferPar.b_SendOK AND i_stc_InTransferPar.b_ReceiveReq THEN 
+			IF (io_stc_PalDat.di_Handle > 0) OR ip_b_IgnoreData THEN
+				lp_i_State:= 120;
+				IF i_b_ConfigExtLogicActive THEN
+					o_i_SendCmd := i_i_ReceiveCmd;
+				END_IF;						
+			END_IF;
+		END_IF;	
+		
+		//Palette eintakten von Seite 2, rückwärts einfahren ?
+		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_ReceivePal1)) OR (NOT i_b_ConfigExtLogicActive) THEN	
+			IF (NOT l_b_ConveyorSensor1) AND i_stc_InTransferPar.b_SendOK AND i_b_MoveBw AND NOT i_b_AckPal THEN 
+				IF (io_stc_PalDat.di_Handle = 0) OR ip_b_IgnoreData THEN
+					lp_i_State:= 30;	
+					IF i_b_ConfigExtLogicActive THEN
+						o_i_SendCmd := i_i_ReceiveCmd;
+					END_IF;					
+				END_IF;
+			END_IF;	
+		END_IF;
+		
+		IF o_stc_OutTransferPar.b_SendOK AND i_stc_InTransferPar.b_ReceiveReq THEN 
+			lp_i_State:= 100;	
+			IF i_b_ConfigExtLogicActive THEN
+				o_i_SendCmd := i_i_ReceiveCmd;
+			END_IF;
+		END_IF;
+			
+		//Auto aktiv ?
+		IF (NOT l_b_ModeAutoActive) THEN 
+			lp_i_State:= 0;						
+		END_IF;
+		
+		
+	//------------------------------------------------------
+	//Abnahmeplatz
+	10: //Palette eintakten FW (Normalbetrieb)			
+		l_b_GotoNextState:= TRUE;
+		
+	11: //Palette eintakten
+		l_b_AutoBw:= i_stc_InTransferPar.b_SendOK AND i_stc_InTransferPar.b_MoveEnable AND (NOT l_b_ConveyorSensor2) AND NOT l_b_AutoBw;
+		o_stc_OutTransferPar.b_ReceiveReq:= TRUE;
+		o_stc_OutTransferPar.b_ReceiveActive:= l_b_AutoBw;
+		IF l_fb_TonSensor1.IN THEN
+			l_b_VelSlow := TRUE;		//Geschw./Beschl. heruntersetzen um letztes Stück langsam zu fahren
+		END_IF
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_ConveyorSensor2;
+		
+	12: //Takt Daten 
+		IF (NOT ip_b_IgnoreData) THEN
+			io_stc_PalDat:= io_stc_PalDatInOut;
+			io_stc_PalDatInOut:= io_stc_PalDatClr;
+		END_IF;
+		//transition
+		l_b_GotoNextState:= TRUE;
+			
+	13: //Ende
+		l_b_WaitForQuitt := TRUE;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	//Aufgabeplatz
+	30: //Rückwärts leerfahren - eintakten 
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	31: //Palette eintakten
+		l_b_AutoBw:= i_stc_InTransferPar.b_SendOK AND i_stc_InTransferPar.b_MoveEnable AND NOT l_b_ConveyorSensor1;
+		o_stc_OutTransferPar.b_ReceiveReq:= TRUE;
+		o_stc_OutTransferPar.b_ReceiveActive:= l_b_AutoBw;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_ConveyorSensor1;
+		
+	32: //Takt Daten 
+		IF (NOT ip_b_IgnoreData) THEN
+			io_stc_PalDat:= io_stc_PalDatInOut;
+			io_stc_PalDatInOut:= io_stc_PalDatClr;
+		END_IF;
+		//transition
+		l_b_GotoNextState:= TRUE;
+		
+	33: //Ende
+		lp_i_State:=0; //Zurück in Grundstellung
+
+	//------------------------------------------------------
+	120: //Palette austakten nach Seite 2, vorwärts ausfahren
+		l_b_GotoNextState:= TRUE;
+		
+	121: //Palette austakten
+		l_b_AutoFw:= l_b_ModeAutoActive AND i_stc_InTransferPar.b_ReceiveActive AND i_stc_InTransferPar.b_MoveEnable AND i_b_HeightControl AND NOT l_b_WaitForQuitt;
+		
+		//Wenn Höhenkontrolle angeschlagen Austakten unterbechen bis quittiert
+		IF l_b_ModeAutoActive AND (NOT i_b_HeightControl OR l_b_WaitForQuitt) THEN
+			l_b_WrnHeightcontrol := TRUE;
+			l_b_WaitForQuitt := TRUE;
+			//Palette wieder zurückfahren
+			l_b_AutoBw:= l_b_ModeAutoActive AND (NOT l_b_ConveyorSensor1);
+		END_IF
+		IF l_b_WaitForQuitt AND i_b_HeightControl AND i_b_AckPal THEN
+			l_b_WaitForQuitt := FALSE;
+		END_IF
+		
+		o_stc_OutTransferPar.b_SendOK:= i_b_HeightControl AND NOT l_b_WaitForQuitt;
+		o_stc_OutTransferPar.b_SendActive:= l_b_AutoFw;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND (NOT l_b_ConveyorSensor2) AND (NOT i_stc_InTransferPar.b_ReceiveReq) AND NOT l_b_WaitForQuitt;
+		
+	122: //Ende
+		l_b_PalQuitAck := FALSE;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	250: //Palette aufgeben (Normalbetrieb)			
+		l_b_GotoNextState:= TRUE;
+		
+	251: //Palette aufgeben			
+		IF (NOT ip_b_IgnoreData) THEN
+			l_i_PalCounter := l_i_PalCounter + 1;
+			io_stc_PalDat := io_stc_PalDatClr;
+			io_stc_PalDat.di_Handle := l_i_PalCounter;
+			io_stc_PalDat.b_PaletteLeer := FALSE;
+		END_IF;
+		l_b_WaitForQuitt := FALSE;
+		l_b_PalQuitAck := TRUE;
+		//transition
+		l_b_GotoNextState:= l_b_PalQuitAck;
+			
+	252: //Ende
+		lp_i_State:=0; //Zurück in Grundstellung
+
+END_CASE
+
+IF l_b_GotoNextState THEN
+	lp_i_State:=lp_i_State+1;
+END_IF
+l_b_GotoNextState:=FALSE;
+
+
+
+
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Reset" Id="{54a76d89-34b0-46ad-89f0-8919f3b2321e}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Grundstellungsfahrt/Automatik-Reset
+//übergeordnete Überwachungen
+IF l_fb_FxCmdToAutoCycle.o_b_TrgReset THEN
+	//	lp_i_State:=1000; //starte Grundstellungsablauf
+	o_stc_StatusPar.b_InitialPosition := TRUE;
+END_IF
+IF NOT l_fb_FxCmdToAutoCycle.o_b_ResetActive AND (lp_i_State>1000) THEN
+//	lp_i_State:=0; // Schrittkette zurücksetzen
+END_IF
+
+
+//----------------------------------------------------------
+//ST-Schrittkette für Grundstellungsablauf
+l_b_GotoNextState:=FALSE;
+CASE lp_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung->nothing to do...	
+	
+	//------------------------------------------------------
+	1000: //Resetstart erkannt
+		//ruecksetzen.....
+		o_stc_StatusPar.b_InitialPosition:=FALSE; //Reset aktiv
+		l_b_GotoNextState:= TRUE;
+
+	1001: 
+		lp_i_State:=1099;
+
+	//------------------------------------------------------
+	1099: //Reset-End - warten, bis Schrittkette zurückgesetzt wird
+		o_stc_StatusPar.b_InitialPosition := TRUE;
+		
+END_CASE
+IF l_b_GotoNextState THEN
+	lp_i_State:=lp_i_State+1;
+END_IF
+l_b_GotoNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_InDefinition" Id="{3f96e744-faa8-4542-a0af-e028fbf43a8d}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Diese Methode wird zu Beginn des Bausteins ausgeführt und dient zur Prüfung und logischen Verschaltung von Eingangssignalen
+METHOD PROTECTED M_InDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Phsikalische Inputs auf ValidRef prüfen
+// Sensor Föreder Anfang belegt
+IF __ISVALIDREF(i_ref_b_ConveyorSensor1Occupied)
+THEN
+	IF i_b_ConfigSensor1NO THEN
+		l_b_ConveyorSensor1Occupied	:= i_ref_b_ConveyorSensor1Occupied;
+	ELSE
+		l_b_ConveyorSensor1Occupied	:= NOT i_ref_b_ConveyorSensor1Occupied;
+	END_IF
+ELSE
+	l_b_ConveyorSensor1Occupied	:= FALSE;
+END_IF
+
+// Sensor Föreder Ende belegt
+IF __ISVALIDREF(i_ref_b_ConveyorSensor2Occupied)
+THEN
+	IF i_b_ConfigSensor2NO THEN
+		l_b_ConveyorSensor2Occupied	:= i_ref_b_ConveyorSensor2Occupied;
+	ELSE
+		l_b_ConveyorSensor2Occupied	:= NOT i_ref_b_ConveyorSensor2Occupied;
+	END_IF
+ELSE
+	l_b_ConveyorSensor2Occupied	:= FALSE;
+END_IF
+
+	]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{787364f1-72a9-4e34-bf5a-de36b39c067f}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse
+
+//Anmelden der Items für die externe Kommandierung
+M_RegisterForExtCmd(l_fb_DriveMc1, 1);
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="PftAufAbnahmeplatzMC">
+      <LineId Id="3" Count="19" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.A_General">
+      <LineId Id="2" Count="67" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.A_Init">
+      <LineId Id="2" Count="46" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.A_InterfaceLogic">
+      <LineId Id="2" Count="4" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.A_Item">
+      <LineId Id="2" Count="47" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.A_Msg">
+      <LineId Id="2" Count="129" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.A_SFC_Auto">
+      <LineId Id="2" Count="207" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.A_SFC_Reset">
+      <LineId Id="2" Count="35" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.M_InDefinition">
+      <LineId Id="3" Count="24" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="PftAufAbnahmeplatzMC.M_Init">
+      <LineId Id="3" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

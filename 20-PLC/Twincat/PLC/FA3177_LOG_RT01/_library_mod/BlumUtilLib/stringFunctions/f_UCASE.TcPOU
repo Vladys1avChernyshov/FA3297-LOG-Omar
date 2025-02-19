@@ -1,0 +1,56 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_UCASE" Id="{8562e6d6-89ef-4f99-8413-f90008a7b96f}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_UCASE : STRING(MAX_STRING_LENGTH)
+(*
+short description	:	Grossbuchstaben
+versionNo.			:	1.01
+adaptationNo. 		:	1.00
+date					:	2011-10-01
+programmer			:	Gappmaier Michael
+TwinCAT support	:  TC2 / TC3
+
+(c) Julius Blum GmbH, 2011
+
+changes to version 		:  1.00 		on <2018-08-20> by <gap>:	- TwinCAT3 / 64Bit
+																					- max. Stringlänge auf 10000 begrenzt
+changes to version 		:	?.?? 		on <yyyy-mm-dd> by <name>:	- ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+Funktionsbeschreibung:
+----------------------
+Diese Funktion wandelt alle Kleinbuchstaben einer Zeichenfolge in Großbuchstaben um.
+
+
+*)
+VAR_INPUT
+	i_str_in											:STRING(MAX_STRING_LENGTH);	(* Eingangsstring *)
+END_VAR
+
+VAR
+	l_ptby	 										:POINTER TO BYTE;					(* Zeiger *)
+	l_ui_len_string								:UINT;								(* Länge des zudurchsuchenden Strings *)
+END_VAR
+
+VAR CONSTANT
+	lc_ui_maxStringLength						:UINT:= 10000;						(* max. Stringlänge *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	f_UCASE:= i_str_in;
+	l_ptby:= ADR(f_UCASE);
+	l_ui_len_string:= 0;
+	WHILE (l_ptby^ <> 16#0) AND (l_ui_len_string <= lc_ui_maxStringLength) DO
+		CASE l_ptby^ OF
+			16#61..16#7A:  				(* a - z *)
+				l_ptby^:= l_ptby^ - 16#20;
+			16#E4, 16#F6, 16#FC:			(* ä ö ü *)
+				l_ptby^:= l_ptby^ - 16#20;
+		END_CASE
+		l_ptby:= l_ptby + 1;
+		l_ui_len_string:= l_ui_len_string + 1;
+	END_WHILE]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,277 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_bps2_printer_GML" Id="{20f84f92-a0a1-4349-9895-22b13377f661}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_bps2_printer_GML
+(*
+short description	:	BPS2 (BypassProcessingService JSON)  - Variant printer GML interface
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, JSON, BPS JSON
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein ist eine GML Schnittstelle für fb_bps2_printer.
+
+*)
+VAR_IN_OUT
+
+	io_parameterStructure						:tPS_bps2_printer_GML_S;	(* GML Parameterstruktur *)
+	io_Gml_DataSet									:tGmlStruct;		(* GML Dataset *)
+	io_fb_jsonReader								:fb_jsonReader;	(* JSON Reader *)
+	io_fb_jsonWriter								:fb_jsonWriter;	(* JSON Writer *)
+	
+END_VAR
+
+VAR_INPUT
+
+	i_IPv4AddressBpsServer		:T_IPv4Addr;	(* IPv4 Adresse des BPS Servers *)
+	i_ui_tcpPortBpsServer		:UINT(1..65535) := BPS2_Configuration.c_ui_bps2DefaulTcpPortBpsServer;	(* TCP Port des BPS Servers *)
+	i_netIdTcpIpServer			:T_AmsNetId := BPS2_Configuration.c_bps2DefaultNetIdTcpIpServer;			(* NetId des Beckhoff TCP/IP Servers *)
+	
+	i_i_errorOffset				:INT := BPS2_Configuration.c_i_bps2DefaultErrorOffset;		(* Fehler offset *)
+	
+	i_connectionMode				:enbps2ConnectionMode := enbps2ConnectionMode.bps2CM_stayConnected;	(* Verbindungs Modus *)
+	i_t_disconnectTimer			:TIME := BPS2_Configuration.c_t_bps2RunSingleCommandDefaultDisconnectTime;				(* Verzögerungs Zeit wenn die Verbindung wieder geschlossen wird (Wenn angewählt) *)
+	i_t_errorGracePeriod			:TIME := BPS2_Configuration.c_t_bps2RunSingleCommandDefaultErrorGracePeriod;		(* Wenn Fehlerausgabe am ZPoint angewählt und nicht quittiert werden soll, dann wird diese Zeitspanne der Fehler angezeigt und nach ablauf der Zeit der Befehl wiederholt *)
+	
+	i_performanceMode				:enBps2PerformanceMode := enBps2PerformanceMode.bps2PM_cyclicalConsistency;	(* Performance Modus *)
+	
+	i_t_timeoutWaitForAnswer	:TIME := BPS2_Configuration.c_t_bps2RunSingleCommandDefaultTimeoutWaitForAnswer;	(* Timeout wie lange der BPS Server Zeit hat um zu Antworten *)
+	
+END_VAR
+
+VAR
+
+	l_fb_bps2_printer				:fb_bps2_printer;	(* BPS JSON Baustein Drucker *)
+	
+	l_b_gmlResetDuringExecution	:BOOL;	(* GML Reset (Grundstellung) während befehlsbearbeitung *)
+
+	(* Hauptschrittkette *)
+	l_stepCounterMainSequence :(				
+		sc_waitForExecute							,
+		sc_executeFunction						,
+		sc_waitUntilFunctionHasBeenExecuted	,
+		sc_terminateFunction						,
+		sc_functionExecutedSuccessfully		,
+		sc_errorDuringExecution
+	) := 0;
+	
+	l_usi_iterCntMainSequence		:USINT;	(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycleMainSequence		:BOOL;	(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+
+END_VAR
+
+VAR CONSTANT
+
+	lc_usi_maxNbOfIterMainSequence		:USINT := USINT#20;	(* Maximale Anzahl der Iterationen der Schrittkette *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF io_Gml_DataSet.Reset THEN
+
+	(* Parameter an FB übergeben *)
+	l_fb_bps2_printer.i_IPv4AddressBpsServer		:= i_IPv4AddressBpsServer;
+	l_fb_bps2_printer.i_ui_tcpPortBpsServer 		:= i_ui_tcpPortBpsServer;
+	l_fb_bps2_printer.i_netIdTcpIpServer 			:= i_netIdTcpIpServer;
+	l_fb_bps2_printer.i_i_errorOffset 				:= i_i_errorOffset;
+	l_fb_bps2_printer.i_connectionMode 				:= i_connectionMode;
+	l_fb_bps2_printer.i_t_disconnectTimer 			:= i_t_disconnectTimer;
+	l_fb_bps2_printer.i_t_errorGracePeriod 		:= i_t_errorGracePeriod;
+	l_fb_bps2_printer.i_performanceMode 			:= i_performanceMode;
+	l_fb_bps2_printer.i_t_timeoutWaitForAnswer 	:= i_t_timeoutWaitForAnswer;
+	
+	(* Speichern reset während Befehlsbearbeitung *)
+	IF l_stepCounterMainSequence > sc_waitForExecute THEN
+		l_b_gmlResetDuringExecution := TRUE;
+		a_mainSequence();
+	END_IF
+
+ELSIF io_Gml_DataSet.Aktiv THEN
+	
+	a_mainSequence();
+
+ELSIF l_b_gmlResetDuringExecution THEN
+	(* Wenn während der Befehlsbearbeitung ein Reset kommt und der Baustein nicht mehr aufgerufen wird, dann wird der BPS Befehl hier im Hintergrund still abgeschlossen *)
+	a_mainSequence();
+END_IF
+
+
+
+]]></ST>
+    </Implementation>
+    <Action Name="a_mainSequence" Id="{8d14705a-7975-495c-b261-93d90ae3cab7}">
+      <Implementation>
+        <ST><![CDATA[(* a_mainSequence *)
+
+FOR l_usi_iterCntMainSequence := 1 TO lc_usi_maxNbOfIterMainSequence DO
+
+	CASE l_stepCounterMainSequence OF
+	
+		(* Warte auf execute (GML aktiv) *)
+		sc_waitForExecute:
+		
+			IF io_Gml_DataSet.Aktiv THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;
+			END_IF
+			
+			
+		(* Funktion ausführen *)
+		sc_executeFunction:
+		
+			(* Bei einem Aktionssritt wird vom unter FB der Fehler am ZPoint angezeigt und solange versucht den Befehl abzusetzen bis es funktioniert
+				order GML Reset ausgeführt wird. Bei einem Verzweigungsschritt wird kein Fehler ausgegeben - Der Fehler wird auf die Ausgangsvariablen gelegt und
+				es wird mit Fehler gesprungen. *)
+			IF io_Gml_DataSet.Steptype = 0 (* Aktionsschritt *) THEN
+				l_fb_bps2_printer.i_errorDisplayMode := enbps2ErrorDisplayMode.bps2EDM_displayErrorOnZPoint_acknowledge;
+			ELSIF io_Gml_DataSet.Steptype = 1 (* Verzweigungsschritt *) THEN
+				l_fb_bps2_printer.i_errorDisplayMode := enbps2ErrorDisplayMode.bps2EDM_noErrorDisplay_useErrorInterface;
+			END_IF
+			
+			l_fb_bps2_printer(
+				i_b_execute							:= TRUE, 
+				i_mode								:= io_parameterStructure.Mode, 
+				i_machine							:= io_parameterStructure.Machine, 
+				i_str_labelVariant				:= io_parameterStructure.LabelVariant, 
+				i_blumOrder							:= io_parameterStructure.BlumOrder, 
+				i_r_printOffset_lateral			:= io_parameterStructure.PrintOffsetLateral, 
+				i_r_printOffset_longitudinal	:= io_parameterStructure.PrintOffsetLongitudinal, 
+				i_di_labelCount					:= io_parameterStructure.LabelCount, 
+				io_fb_jsonReader					:= io_fb_jsonReader, 
+				io_fb_jsonWriter					:= io_fb_jsonWriter, 
+				io_fb_displayErrorReport 		:= _fb_displayErrRepA
+			);
+			
+			IF l_fb_bps2_printer.o_b_error THEN
+				l_stepCounterMainSequence := sc_errorDuringExecution;
+				l_b_loopCycleMainSequence := TRUE;	
+			ELSIF l_fb_bps2_printer.o_b_busy THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;				
+			END_IF
+			
+			
+		(* Warten bis die Funktion vollständig ausgeführt wurde *)
+		sc_waitUntilFunctionHasBeenExecuted:
+	
+			l_fb_bps2_printer(
+				io_fb_jsonReader					:= io_fb_jsonReader, 
+				io_fb_jsonWriter					:= io_fb_jsonWriter, 
+				io_fb_displayErrorReport 		:= _fb_displayErrRepA
+			);
+			
+			IF l_fb_bps2_printer.o_b_error THEN
+				l_stepCounterMainSequence := sc_errorDuringExecution;
+				l_b_loopCycleMainSequence := TRUE;	
+			ELSIF NOT l_fb_bps2_printer.o_b_busy AND l_fb_bps2_printer.o_b_success THEN
+				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+				l_b_loopCycleMainSequence := TRUE;				
+			END_IF
+			
+			
+		(* Funktion terminieren *)
+		sc_terminateFunction:
+		
+			l_fb_bps2_printer(
+				i_b_execute							:= FALSE,
+				io_fb_jsonReader					:= io_fb_jsonReader, 
+				io_fb_jsonWriter					:= io_fb_jsonWriter, 
+				io_fb_displayErrorReport 		:= _fb_displayErrRepA
+			);
+			
+			l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
+			l_b_loopCycleMainSequence := TRUE;				
+
+
+		(* Funktion erfolgreich ausgeführt *)
+		sc_functionExecutedSuccessfully:
+
+			IF NOT l_b_gmlResetDuringExecution THEN
+				IF io_Gml_DataSet.Steptype = 0 (* Aktionsschritt *) THEN
+					io_Gml_DataSet.Ready := TRUE;
+					(* _b_manipulate	:= TRUE; *) (* TC2/3 !!! *)
+				ELSIF io_Gml_DataSet.Steptype = 1 (* Verzweigungsschritt *) THEN
+					IF io_parameterStructure.V_JumpMode THEN
+						(* Ready [Jump on error] *)
+						io_Gml_DataSet.Ready := TRUE;
+						(* _b_manipulate	:= TRUE; *) (* TC2/3 !!! *)
+					ELSE					
+						(* Jump [Ready on error] *)
+						io_Gml_DataSet.Jump := TRUE;
+						(* _b_manipulate	:= TRUE; *) (* TC2/3 !!! *)						
+					END_IF
+				END_IF
+			ELSE
+				(* Es wurde während der Ausführung ein Reset der Zeichnung gemacht. In dem Fall die Rückmeldung der Ausführung verwerfen und neu anfangen *)
+				l_stepCounterMainSequence := sc_waitForExecute;
+				l_b_gmlResetDuringExecution := FALSE;				
+			END_IF
+			
+			
+		(* Fehler bei der Ausführung der Funktion *)
+		sc_errorDuringExecution:
+		
+			l_fb_bps2_printer(
+				i_b_execute							:= FALSE,
+				io_fb_jsonReader					:= io_fb_jsonReader, 
+				io_fb_jsonWriter					:= io_fb_jsonWriter, 
+				io_fb_displayErrorReport 		:= _fb_displayErrRepA
+			);
+			
+			IF NOT l_fb_bps2_printer.o_b_busy THEN
+			
+				IF io_Gml_DataSet.Steptype = 0 (* Aktionsschritt *) THEN
+					(* Aufruf im Aktionsschritt. Der Baustein hatte während der Befehlsbearbeitung einen Fehler.
+						Es wurde auch bereits ein Fehler durch den unter FB am ZPoint angezeigt und quittiert. Da dies ein Aktionsschritt ist, darf
+						dieser erst verlassen werden, wenn der Befehl erfolgreich ausgeführt wurde. In dem Fall wieder an den Anfang der Schrittkette
+						springen und den Befehl erneut ausführen. *)
+						l_stepCounterMainSequence 		:= sc_waitForExecute;
+						l_b_gmlResetDuringExecution 	:= FALSE;
+				
+				ELSIF io_Gml_DataSet.Steptype = 1 (* Verzweigungsschritt *) THEN
+					(* Aufruf in einem Verzweigerschritt. Den Fehler an die Fehler Variablen übergeben und den Schritt mit Jump verlassen. *)
+					io_parameterStructure.BpsErrorId 		:= l_fb_bps2_printer.o_bpsErrorId;
+					io_parameterStructure.JsonError			:= l_fb_bps2_printer.o_jsonError;
+					io_parameterStructure.AdsErrorId			:= l_fb_bps2_printer.o_udi_adsErrorId;
+					io_parameterStructure.BpsServerError	:= l_fb_bps2_printer.o_ptstr_bpsServerError^;
+				
+					IF NOT l_b_gmlResetDuringExecution THEN
+						IF io_parameterStructure.V_JumpMode THEN
+							(* Ready [Jump on error] *)
+							io_Gml_DataSet.Jump := TRUE;
+							(* _b_manipulate	:= TRUE; *) (* TC2/3 !!! *)
+						ELSE					
+							(* Jump [Ready on error] *)
+							io_Gml_DataSet.Ready := TRUE;
+							(* _b_manipulate	:= TRUE; *) (* TC2/3 !!! *)						
+						END_IF
+					ELSE
+						(* Es wurde während der Ausführung ein Reset der Zeichnung gemacht. In dem Fall die Rückmeldung der Ausführung verwerfen und neu anfangen *)
+						l_stepCounterMainSequence := sc_waitForExecute;
+						l_b_gmlResetDuringExecution := FALSE;	
+					END_IF				
+					
+				END_IF
+				
+			END_IF
+			
+	END_CASE
+	
+END_FOR
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

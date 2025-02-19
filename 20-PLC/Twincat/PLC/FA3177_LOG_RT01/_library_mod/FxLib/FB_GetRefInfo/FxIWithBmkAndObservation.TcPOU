@@ -1,0 +1,110 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxIWithBmkAndObservation" Id="{331e4068-09f2-4109-8fba-975c3cc5f70b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FxIWithBmkAndObservation EXTENDS FxIWithBmk
+(* 
+Funktionsbeschreibung:
+Zustandsüberwachung eines Eingangs mit Fehlermeldung nach definierbarem Timeout 
+*)
+VAR_INPUT
+	i_b_ShowErrorMessages       :BOOL:=TRUE;                     		//TRUE-> Für "Endlage nicht erreicht" und "Eigensicherheitsfehler" werden Meldungen angezeigt.																									  
+	i_t_TimeOut				    :TIME:=lc_t_DefaultTimeout;	     		//Timeout für die Überwachung
+	i_di_MessageNr				:DINT:=lc_di_DefaultMessageNumber;		//Nummer der Fehlermeldung die ausgegeben werden soll, wenn der Timeout abgelaufen ist.
+	i_e_MessageType				:e_MessageType:=e_MessageType.e_Error;	//Meldungsvariante error, warning, info
+	i_b_RequestReset			:BOOL:=FALSE;							//Die Message setzt einen ResetRequest wenn sie aktiv wird (nur bei Errors möglich, ansonsten immer FALSE)
+	i_b_AckInHandMode			:BOOL:=FALSE;							//Quittiern im Handbetrieb notwendig. Default=FALSE
+	i_e_SignalMode				:E_FxCompMsgSignalMode:= E_FxCompMsgSignalMode.e_None; // SignalMode für Warte Meldungen (nur für Warnungen, ansonsten immer None)
+	i_str_WildCard				:STRING(255);							//Optionale Wildcards die in die Meldung eingefügt werden sollen. 
+																		//Wird hier nichts angehängt, wird der erste Platz in der Wildcard automatisch mit der BMK befüllt.
+END_VAR                         
+VAR_IN_OUT                      
+	io_stc_MsgControl	    	:stc_MsgControl;	// Referenz zu Messagecontrol der Component	
+END_VAR                         
+VAR_OUTPUT                      
+	o_b_TimeoutElapsed          :BOOL;      		//Zeit für Zustandprüfung ist abgelaufen
+END_VAR                         
+VAR                             
+    l_fb_TonTimeOut             :TON;     			//Zeit die nach einem positiven Flankenwechsel am "i_b_Excecute" abläuft bis das Signal vom Eingang "i_ref_b_Signal" den richtigen Zustand hat.			
+	l_fb_MessageTimeOutExceeded :FxMessage_V1;		// Warnung: Bewegung Einfahren verriegelt
+	l_b_AckInHandMode			:BOOL:=FALSE;		//Quittiern im Handbetrieb notwendig. Default=FALSE
+	l_b_RequestReset			:BOOL:=FALSE;		//Die Message setzt einen ResetRequest wenn sie aktiv wird (nur bei Errors möglich, ansonsten immer FALSE)
+	l_str_DefaultWildcard		:STRING(255);		//Diese Wildcard wird verwendet, wenn am Eingang "i_str_WildCard" nichts angehängt wird.
+	l_e_SignalMode				:E_FxCompMsgSignalMode:= E_FxCompMsgSignalMode.e_None;
+END_VAR
+VAR CONSTANT
+	lc_t_DefaultTimeout			:TIME:=T#2S;
+	lc_di_DefaultMessageNumber	:DINT:=10;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[SUPER^( i_ref_stc_MsgControl:=io_stc_MsgControl);
+IF __ISVALIDREF(SUPER^.i_ref_b_Signal) THEN
+	//Eingangsignalüberwachung: Zustand nicht erreicht.
+	l_fb_TonTimeOut(
+					IN:= NOT SUPER^.o_b_Signal,
+					PT:=i_t_TimeOut,
+					Q=> o_b_TimeoutElapsed);
+	
+	//Einstellungen für die Meldung definieren
+	CASE i_e_MessageType OF
+		e_MessageType.e_Error: 
+			l_b_AckInHandMode 	:= i_b_AckInHandMode;	
+			l_b_RequestReset 	:= i_b_RequestReset;
+			l_e_SignalMode 		:= E_FxCompMsgSignalMode.e_None;
+		e_MessageType.e_Info: 
+			l_b_AckInHandMode 	:= FALSE;
+			l_b_RequestReset 	:= FALSE;
+			l_e_SignalMode 		:= E_FxCompMsgSignalMode.e_None;
+		e_MessageType.e_Warning: 
+			l_b_AckInHandMode 	:= FALSE;	
+			l_b_RequestReset 	:= FALSE;
+			l_e_SignalMode 		:= i_e_SignalMode;
+	END_CASE	
+			
+	// Fehler - Timeout, Endlage nicht erreicht
+	IF NOT l_fb_MessageTimeOutExceeded.P_IsSetUp AND o_str_BMK <> ''
+	THEN
+	
+		l_fb_MessageTimeOutExceeded.M_Setup(
+			i_di_MsgNo1			:= i_di_MessageNr,
+			i_di_MsgNo2			:= 0, 
+			i_di_MsgNo3			:= 0, 
+			i_di_MsgNo4			:= 0, 
+			i_e_MsgType			:= i_e_MessageType, 
+			i_str_Text			:= CONCAT('Timeout elapsed -',o_str_Description), 
+			i_t_DelayOn			:=T#0MS,
+			i_t_DelayOff		:=T#0MS,
+			i_b_RequestReset	:= l_b_RequestReset, 
+			i_b_AckInHandMode	:= l_b_AckInHandMode, 
+			i_str_WildCard1		:= i_str_WildCard, 
+			i_str_WildCard2		:= '', 
+			i_str_WildCard3		:= '', 
+			i_str_WildCard4		:= '', 
+			i_e_SignalMode		:= l_e_SignalMode, 
+			i_ref_stc_MsgControl:=io_stc_MsgControl);		
+
+		
+	END_IF	
+   l_fb_MessageTimeOutExceeded(i_b_Activate := i_b_ShowErrorMessages AND o_b_TimeoutElapsed, i_str_DynWildcard_1:= i_str_WildCard);
+END_IF
+
+IF SUPER^.o_str_BMK <> '' AND l_str_DefaultWildcard = '' THEN
+	//Generierung der Standard Wildcard. Wird verwendet, wenn am Eingang "i_str_WildCard" nichts angehängt wird.
+	l_str_DefaultWildcard := F_BuildWcString(
+									i_str_Wildcard1	:= o_str_BMK,
+									i_str_Wildcard2	:= '',
+									i_str_Wildcard3	:= '',
+									i_str_Wildcard4	:= '',
+									i_str_Wildcard5	:= '',
+									i_str_Wildcard6	:= '',
+									i_str_Wildcard7	:= '',
+									i_str_Wildcard8	:= '');
+END_IF
+
+
+//Wildcard auf Default Wert stellen. Wird sie im nächsten Zyklus von außen beschrieben, so wird sie übernommen.
+IF i_str_WildCard = '' THEN
+	i_str_WildCard := l_str_DefaultWildcard;
+END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

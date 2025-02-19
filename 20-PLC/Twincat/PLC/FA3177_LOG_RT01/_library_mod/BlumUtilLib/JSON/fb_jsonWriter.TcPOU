@@ -1,0 +1,388 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_jsonWriter" Id="{67effd73-7880-4200-930f-cc44e6c2e6c3}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_jsonWriter
+(*
+short description	:	JSON writer
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein bietet Funktionen zum serialisieren von Structs nach einem JSON String. 
+	Die Quelldatenstruktur benötigt eine Datentyp Reflektions Tabelle damit eine Zurodnung der Elemente der Struktur zu den Symbolen im JSON hergestellt werden kann.
+
+Anwendung:
+----------
+	Zuerst einen Ausgangsstring anhängen und die Aktion a_initialize aufrufen. Nun wird der JSON String initialisiert und für die Weiterverarbeitung vorbereitet.
+	Je nach Aufbau des JSON können mit den Ein-/Ausgängen und den passenden Aktionen ein Ausgangsstring erzeugt werden.
+	Zum Schluss muss noch die Funktion a_finalize aufgerufen werden um den JSON String abzuschließen.
+
+*)
+VAR_INPUT
+	
+	i_ptstr_jsonOutputData							:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch}; (* JSON Ausgangsstring *)
+	i_ui_sizeOfJsonOutputData						:UINT;	(* Größe des JSON Ausgangstrings Puffer in bytes *)
+
+	i_str_containerName								:STRING(JSON_Configuration.c_ui_jsonSubrangeMaxLenghtOfContainerName);		(* Name des JSON Containers (Object oder Array) *)
+	
+	i_pt_jsonTypeRefTable							:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol {flag nowatch};	(* JSON Datentyp Reflektions Tabelle *)
+	i_ui_nbOfElementsTypeRefTable					:UINT;	(* Anzahl der Elemente Datentyp Reflektions Tabelle *)
+
+	i_str_key											:STRING(JSON_Configuration.c_ui_jsonRefMaxLenghtOfSymbol);	(* Key *)
+	i_valueType											:enJsonReflectionValueType;	(* Typ des Values *)
+	
+	i_pvo_sourceData									:PVOID;	(* Zeiger auf Quelldaten (Muss gleich sein wie in der Reflektions Tabelle beschrieben ist) *)
+	i_udi_sizeOfSourceData							:UDINT;	(* Größe der Quelldaten *)
+	
+	i_b_appendCarriageReturnAtEndOfJson			:BOOL;	(* Carriage return am Ende des JSON Strings anhängen *)
+	i_b_appendLineFeedAtEndOfJson					:BOOL;	(* Line feed am Ende des JSON Strings anhängen *)
+	i_b_appendNullByteAtEndOfJson					:BOOL;	(* Ein NULL Byte am Ende des JSON Strings anhängen (C Style String Termination) *)
+	
+END_VAR
+
+VAR_OUTPUT
+	
+	o_b_commandSuccessful		:BOOL;		(* Kommando erfolgreich bearbeitet *) 
+	o_b_error						:BOOL;		(* Fehler bei der Ausführung des letzten Kommandos *)
+	
+	o_error		:tJsonError;		(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+	o_ui_offsetEndOfJsonInOutputData		:UINT;	(* Offset wo das Ende JSON Daten befindet *) 
+
+END_VAR
+
+VAR
+	
+	l_b_retVal	:BOOL;	(* Rückgabewert Funktion *)
+	
+	l_generatorCxt		:tJsonGeneratorContext;	(* Generator Kontext *)
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+]]></ST>
+    </Implementation>
+    <Action Name="a_appendContentsOfObject" Id="{5b2e405d-3a70-4ff6-8f19-51ca22abbaee}">
+      <Implementation>
+        <ST><![CDATA[(* a_appendContentsOfObject *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_appendContentsOfObject(
+		i_ptstr_jsonOutputData			:= i_ptstr_jsonOutputData, 
+		i_ui_sizeOfJsonOutputData		:= i_ui_sizeOfJsonOutputData, 
+		i_pt_jsonTypeRefTable			:= i_pt_jsonTypeRefTable, 
+		i_ui_nbOfElementsTypeRefTable	:= i_ui_nbOfElementsTypeRefTable, 
+		i_pvo_sourceData					:= i_pvo_sourceData, 
+		i_udi_sizeOfSourceData			:= i_udi_sizeOfSourceData, 
+		io_generatorContext				:= l_generatorCxt, 
+		io_error								:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_appendKeyValuePair" Id="{65991e05-ffe4-4b5f-b2d6-9b513b5b3fd0}">
+      <Implementation>
+        <ST><![CDATA[(* a_appendKeyValuePair *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_appendKeyValuePair(
+		i_ptstr_jsonOutputData			:= i_ptstr_jsonOutputData, 
+		i_ui_sizeOfJsonOutputData		:= i_ui_sizeOfJsonOutputData, 
+		i_str_key							:= i_str_key, 
+		i_valueType							:= i_valueType, 
+		i_pvo_sourceData					:= i_pvo_sourceData, 
+		i_udi_sizeOfSourceData			:= i_udi_sizeOfSourceData, 
+		io_generatorContext				:= l_generatorCxt, 
+		io_error								:= o_error
+	);
+
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_appendOpenArray" Id="{8173e6ed-e138-4195-970d-f2ccb5d85814}">
+      <Implementation>
+        <ST><![CDATA[(* a_appendOpenArray *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_appendOpenArray(
+		i_str_containerName			:= i_str_containerName,
+		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData,
+		i_ui_sizeOfJsonOutputData	:= i_ui_sizeOfJsonOutputData,
+		io_generatorContext			:= l_generatorCxt,
+		io_error							:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_appendOpenObject" Id="{bf72c927-a86e-4dd1-ab1c-0c25926c5a4e}">
+      <Implementation>
+        <ST><![CDATA[(* a_appendOpenObject *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_appendOpenObject(
+		i_str_containerName			:= i_str_containerName,
+		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData,
+		i_ui_sizeOfJsonOutputData	:= i_ui_sizeOfJsonOutputData,
+		io_generatorContext			:= l_generatorCxt,
+		io_error							:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_appendReflectionObject" Id="{2ecf6f28-3a64-4010-8e2e-97eb0afb7f47}">
+      <Implementation>
+        <ST><![CDATA[(* a_appendReflectionObject *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_appendReflectionObject(
+		i_str_containerName				:= i_str_containerName, 
+		i_ptstr_jsonOutputData			:= i_ptstr_jsonOutputData, 
+		i_ui_sizeOfJsonOutputData		:= i_ui_sizeOfJsonOutputData, 
+		i_pt_jsonTypeRefTable			:= i_pt_jsonTypeRefTable, 
+		i_ui_nbOfElementsTypeRefTable	:= i_ui_nbOfElementsTypeRefTable, 
+		i_pvo_sourceData					:= i_pvo_sourceData, 
+		i_udi_sizeOfSourceData			:= i_udi_sizeOfSourceData, 
+		io_generatorContext				:= l_generatorCxt, 
+		io_error								:= o_error
+	);
+
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_clearAllBuffers" Id="{f0ed996d-a17d-4031-a2a5-5e8cad4b9006}">
+      <Implementation>
+        <ST><![CDATA[(* a_clearAllBuffers *)
+(* Diese Aktion muss durch den Anwender im normalfall nicht aufgerufen werden. Hier werden alle Internen Puffer gelöscht (Für Versuchs / IB Zwecke) *)
+
+i_ptstr_jsonOutputData 			:= 0;
+i_ui_sizeOfJsonOutputData 		:= UINT#0;
+i_pt_jsonTypeRefTable 			:= 0;
+i_ui_nbOfElementsTypeRefTable := UINT#0;
+i_pvo_sourceData 					:= 0;
+i_udi_sizeOfSourceData 			:= UDINT#0;
+i_pt_jsonTypeRefTable 			:= 0;
+i_ui_nbOfElementsTypeRefTable := UINT#0;
+i_b_appendCarriageReturnAtEndOfJson := FALSE;
+i_b_appendLineFeedAtEndOfJson := FALSE;
+i_b_appendNullByteAtEndOfJson := FALSE;
+
+MEMSET(destAddr := ADR(i_str_containerName), fillByte := 16#00, n:= SIZEOF(i_str_containerName));
+MEMSET(destAddr := ADR(i_str_key), 				fillByte := 16#00, n:= SIZEOF(i_str_key));
+MEMSET(destAddr := ADR(i_valueType), 			fillByte := 16#00, n:= SIZEOF(i_valueType));
+
+MEMSET(destAddr := ADR(l_generatorCxt), fillByte := 16#00, n:= SIZEOF(l_generatorCxt));
+
+l_b_retVal :=  FALSE;
+
+o_ui_offsetEndOfJsonInOutputData := 0;
+o_b_commandSuccessful 				:= FALSE;
+o_b_error 								:= FALSE;
+
+MEMSET(destAddr := ADR(o_error), fillByte := 16#00, n:= SIZEOF(o_error));
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_closeArray" Id="{5c43336f-0134-4664-a16e-49fade9a7223}">
+      <Implementation>
+        <ST><![CDATA[(* a_closeArray *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_closeArray(
+		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData,
+		i_ui_sizeOfJsonOutputData	:= i_ui_sizeOfJsonOutputData,
+		io_generatorContext			:= l_generatorCxt,
+		io_error							:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_closeObject" Id="{3d90ba14-414b-4700-9ed7-cd6b159b75b4}">
+      <Implementation>
+        <ST><![CDATA[(* a_closeObject *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_closeObject(
+		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData,
+		i_ui_sizeOfJsonOutputData	:= i_ui_sizeOfJsonOutputData,
+		io_generatorContext			:= l_generatorCxt,
+		io_error							:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_finalize" Id="{a6e34f4d-65e5-4b7c-b3e6-526b256725b4}">
+      <Implementation>
+        <ST><![CDATA[(* a_finalize *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_finalizeJson(
+		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData, 
+		i_ui_sizeOfJsonOutputData	:= i_ui_sizeOfJsonOutputData, 
+		i_b_appendCarriageReturn	:= i_b_appendCarriageReturnAtEndOfJson, 
+		i_b_appendLineFeed			:= i_b_appendLineFeedAtEndOfJson,
+		i_b_appendNullByte			:= i_b_appendNullByteAtEndOfJson,
+		io_generatorContext			:= l_generatorCxt, 
+		io_error							:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_ui_offsetEndOfJsonInOutputData := l_generatorCxt.ui_currentOffset;
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_initialize" Id="{de9b7de3-0920-4825-84fe-037ff47c08d6}">
+      <Implementation>
+        <ST><![CDATA[(* a_initialize *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_initializeJson(
+		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData,
+		i_ui_sizeOfJsonOutputData	:= i_ui_sizeOfJsonOutputData,
+		io_generatorContext			:= l_generatorCxt,
+		io_error							:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

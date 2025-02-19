@@ -1,0 +1,73 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_bps2Ref_HeaderResult" Id="{f1b0b602-eb2e-462d-a9b7-9cbebba255da}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_bps2Ref_HeaderResult
+(*
+short description	:	BPS2 (BypassProcessingService JSON) - Type reflection header result
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, JSON, BPS JSON
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion generiert eine Datentyp Reflexions Tabelle für den unten angegebenen Datentyp (l_pt_refSymbolPtr). Die Tabelle
+	wird dann unter "o_typeReflectionTable" ausgegeben.
+	
+Anwendung:
+----------
+	Baustein aufrufen (Task oder konkurrierender Aufruf aus mehreren Tasks ist egeal). Bei erfolgreicher ausführung ist "o_b_done" TRUE.	
+	
+*)
+VAR_OUTPUT CONSTANT
+
+	oc_ui_nbOfElementsTypeReflectionTable	:UINT := 2;
+	
+END_VAR
+
+VAR_OUTPUT
+	
+	o_b_done							:BOOL;
+	o_uxi_myOnlineChangeCount	:UDINT := 65535;
+	o_typeReflectionTable		:ARRAY[1..oc_ui_nbOfElementsTypeReflectionTable] OF tJsonReflectionSymbol;
+	
+END_VAR
+
+VAR
+	
+	l_pt_refSymbolPtr				:POINTER TO tBps2Header_result;
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF o_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+	
+	o_typeReflectionTable[1].str_symbol	:= 'RES';
+	o_typeReflectionTable[1].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[1].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.str_result));
+	o_typeReflectionTable[1].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.str_result);
+	
+	o_typeReflectionTable[2].str_symbol	:= 'EXCEPTION';
+	o_typeReflectionTable[2].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[2].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.str_exception));
+	o_typeReflectionTable[2].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.str_exception);
+	
+	o_uxi_myOnlineChangeCount := _AppInfo.OnlineChangeCnt;
+	
+	o_b_done := TRUE;
+	
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

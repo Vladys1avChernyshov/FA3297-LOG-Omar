@@ -1,0 +1,215 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompItem_V2" Id="{6c0139ca-db07-46c3-a527-5f49048d2d85}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'} 
+(*
+FxStdLib
+==========================================================
+Basisklasse "FlexToolsComponentItem"
+==========================================================
+Dient als abstrakte Basisklasse für alle Aktoren einer FlexTools-Komponente (Baugruppe).
+
+:V2.3_HG_190504:
+	- Fehlerbehebung "Fehler beim Init, wenn Instanzname zu lang". ACHTUNG: die maximale Instanzpfadlänge ist auf 255 Zeichen 
+		begrenzt! Beim Überschreiten dieses Werts kommt es wieder zum Initialisierungsfehler. Allerdings sollte dies in der 
+		Praxis nicht vorkommen, da Variablennamen generell nicht unnötig lang sein sollen.
+
+:V2.2_HG_190228:
+	- Erweiterung um Instanzpfad-Eigenschaft (Wegfall strOPCPrefix beim Init, Eigenschaft "P_OPCPrefix")
+	- Erweiterung Sichtbarkeit "ItemInfo" via OPC, dadurch kann Weiterleitungsvariable im Component-Baustein entfallen
+	- Erweiterung auf automatische Initialisierung (Wegfall M_InitAddItem)
+
+:V2.1_HG_190223:
+	- Anzeigen des Initialisierungszustandes im Diagnosestring 
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompItem_V2
+VAR_INPUT
+END_VAR
+VAR_IN_OUT
+	io_ref_stc_MessageControl		:stc_MsgControl;	// Reference zu Messagecontrol der Component
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	o_stc_ItemInfo                :stc_FxCompItemInfo; 
+	o_str_Diag                    :STRING; 
+END_VAR
+VAR 
+   {attribute 'instance-path'} 
+   {attribute 'noinit'} 
+	l_str_Path                    :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+	
+	l_stc_ControlPar              :stc_FxControlPar;
+	l_fb_RTrigE				: R_TRIG;
+//	l_fb_RTrigE2                  :R_TRIG;
+//	l_fb_RTrigE3                  :R_TRIG;
+//	l_fb_RTrigE4                  :R_TRIG;
+	l_str_OpcPrefix               :STRING;
+	l_i_ErrCount                  :INT;
+	l_i_WrnCount                  :INT;
+	l_i_InfCount                  :INT;
+	l_b_InitDone                  :BOOL;	//Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
+	l_b_RegisterInstanceOK        :BOOL;	//Hilfsvariable zur Analyse, ob Instanz korrekt registriert wurde
+END_VAR
+VAR PERSISTENT
+	lp_di_CntErr1                 :DINT;
+	lp_di_CntErr2                 :DINT;
+	lp_di_CntErr3                 :DINT;
+	lp_di_CntErr4                 :DINT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <Method Name="M_Execute" Id="{6c8678c4-2dd4-415e-9b20-4f6ed1470a19}">
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Fehlerzähler
+l_fb_RTrigE(CLK:=o_stc_ItemInfo.b_Err);
+IF (l_stc_ControlPar.stc_SysInfo.b_ModeAuto OR l_stc_ControlPar.stc_SysInfo.b_ModeHand) THEN 
+	IF l_fb_RTrigE.Q THEN 
+		lp_di_CntErr1:=lp_di_CntErr1 +1;
+	END_IF
+	
+END_IF
+	
+//----------------------------------------------------------
+//ggf. Ausgabe von Diagnoseinformationen
+o_str_Diag:='';
+IF l_b_InitDone THEN
+	IF 	o_stc_ItemInfo.b_Err THEN
+		o_str_Diag:=CONCAT(o_str_Diag, 'Err|');
+	END_IF
+	IF o_stc_ItemInfo.b_Wrn THEN
+		o_str_Diag:=CONCAT(o_str_Diag, 'Wrn|');
+	END_IF
+	IF o_stc_ItemInfo.b_Inf THEN
+		o_str_Diag:=CONCAT(o_str_Diag, 'Inf|');
+	END_IF
+ELSE
+	o_str_Diag:='!!NoInit!!'; //Komponente (noch) nicht initialisiert
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{f5d53b61-ded7-4d28-870d-5f77d34de8e5}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_i_ErrCount:=4;
+l_i_WrnCount:=4;
+l_i_InfCount:=4;
+l_b_InitDone:=TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InitInstance" Id="{7377f7c0-a976-478e-a363-b2274ddebf27}">
+      <Declaration><![CDATA[{attribute 'call_after_global_init_slot' := '40100'}
+{attribute 'call_after_online_change_slot' := '40100'}
+METHOD PRIVATE M_InitInstance : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Hinzufügen einer Funktionsbausteinreferenz in das globale Instanzarray, damit diese nachträglich automatisch der FxComponent zugeordnet werden kann.
+l_b_RegisterInstanceOK:=FxGetInstanceManager().M_RegisterCompItem(THIS, l_str_Path);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_ControlPar" Id="{51be974d-1c4d-45df-a96c-3633a338acbb}">
+      <Declaration><![CDATA[PROPERTY P_ControlPar : stc_FxControlPar]]></Declaration>
+      <Set Name="Set" Id="{f976143f-d844-4e9e-b624-3b52604bfe11}">
+        <Declaration><![CDATA[VAR 
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[l_stc_ControlPar:=P_ControlPar;
+]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Property Name="P_ErrCount" Id="{45e5645a-837d-4066-8526-205f5ee3d060}">
+      <Declaration><![CDATA[PROPERTY P_ErrCount : INT]]></Declaration>
+      <Get Name="Get" Id="{54fb234a-edd6-4deb-a6cf-4eae75118286}">
+        <Declaration><![CDATA[]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_ErrCount:=l_i_ErrCount;
+]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_Error" Id="{4ec097eb-a729-431d-a199-ffa5699d7ac2}">
+      <Declaration><![CDATA[PROPERTY PUBLIC P_Error : BOOL]]></Declaration>
+      <Get Name="Get" Id="{d0dee415-17b8-4b50-a8a2-5fb48ec5e143}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Error := o_stc_ItemInfo.b_Err;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_InfCount" Id="{7ecfe94b-d525-4fc8-b928-826a3adeaf43}">
+      <Declaration><![CDATA[PROPERTY P_InfCount : INT]]></Declaration>
+      <Get Name="Get" Id="{d5a60d58-507f-462a-83fb-c61763872022}">
+        <Declaration><![CDATA[]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_InfCount:=l_i_InfCount;
+]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_WrnCount" Id="{d436758d-2ca6-4565-a299-eff564b5b5a8}">
+      <Declaration><![CDATA[PROPERTY P_WrnCount : INT]]></Declaration>
+      <Get Name="Get" Id="{d2cc41c3-696d-4d38-b704-ebb7020ecfb2}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_WrnCount:=l_i_WrnCount;
+
+]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxCompItem_V2">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V2.M_Execute">
+      <LineId Id="3" Count="1" />
+      <LineId Id="8" Count="3" />
+      <LineId Id="20" Count="9" />
+      <LineId Id="39" Count="2" />
+      <LineId Id="51" Count="2" />
+      <LineId Id="63" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V2.M_Init">
+      <LineId Id="3" Count="2" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V2.M_InitInstance">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V2.P_ControlPar.Set">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V2.P_ErrCount.Get">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V2.P_Error.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V2.P_InfCount.Get">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V2.P_WrnCount.Get">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

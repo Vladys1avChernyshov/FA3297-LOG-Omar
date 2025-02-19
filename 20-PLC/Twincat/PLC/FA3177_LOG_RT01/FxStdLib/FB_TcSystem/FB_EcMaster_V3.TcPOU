@@ -1,0 +1,933 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FB_EcMaster_V3" Id="{ca56c8a6-0d4e-446e-b4b7-daafbfb60939}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+==========================================================
+Funktionsbaustein für die Ethercat-Busdiagnose
+==========================================================
+Basiert auf Grundlage Beckhoff Sample Code von A. Sommerfeld. Erweitert und angepasst für die Integration in die  Flextools-Library. 
+
+:V3.0_TB_230523:
+	+ A_GetTopoDataEx() ergänzt und in M_Execute aufgerufen
+	+ Ermittlung der HotConnect-Slaves in A_GetTopoDataEx
+	+ Ausgabe der gescannten Slaves mit HotConnet-Feature
+	+ Ausgabe der nicht verbundenen HotConnet-Slaves
+	* Ausgabe gescannte Slaves ohne HotConnet-Slaves
+	* Fehlerausgabe bei Slavescan ohne abgekoppelte HotConnect-Slaves zu berücksichtigen in A-GetSlaveStates
+	* Namensänderung der globalen Variablenliste gvFxStdLib
+
+COMMENT_HG_221028:
+	Baustein unterstützt jetzt auch HotConnect-Teilnehmer. Änderung wurde so integriert, dass die Parameterkonfiguration identisch 
+	bleibt (damit keine UI-Anpassungen notwendig sind)
+
+:V2.0_HG_210408:
+	- Fehlerbehebung "Access Violation in A_GetCrcErrorsEx", wenn beim EtherCAT-Scan kein Teilnehmer (mehr) vorhanden ist.
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FB_EcMaster_V3
+VAR_INPUT
+	   i_IpcNetID                            :T_AmsNetId; 		// AmsNetId of the IPC 
+	   i_str_MasterName                      :STRING;			// Name of the EtherCAT master device 
+	   i_MasterNetID                         :T_AmsNetId; 		// AmsNetId of the EtherCAT master device 
+	   i_ui_MasterDevID                      :UINT;				// Device ID of EtherCAT master
+	   i_t_CyclePause                        :TIME := T#1S; 	// Pause time between scans
+	   i_t_Timeout                           :TIME := T#60S; 	// ads timeout
+END_VAR
+
+VAR_OUTPUT 
+	   o_b_FrameWcStateError                 :BOOL;				// error in at least one frame
+	   o_b_SlaveCountError                   :BOOL;				// EtherCAT slave count mismatch (# of cfg slaves <> # of found slaves)
+	   o_b_MasterDevStateError               :BOOL;				// error in master device state
+	   o_stc_MasterDevState                  :stc_FxEcMasterDevState; // splitted master device state
+	   o_b_Busy                              :BOOL;				// FB busy
+	   o_b_Error                             :BOOL;				// FB with error
+	   o_udi_ErrorID                         :UDINT;			// FB error ID
+	   o_str_ErrorPath                       :STRING;
+	   o_w_MasterState                       :WORD;				// Status des Ethercat-Masters
+	   o_i_SlaveCountScanned                 :INT:=-1;			// current slave count (without disconnected HotConnect-slaves)
+	   o_i_SlaveCountCfg                     :INT:=-1;			// configured slave count
+	   o_i_SlaveCountHCCfg                   :INT:=-1;			// configured slave count with HotConnect-Feature
+	   o_i_SlaveCountHCDisconnected          :INT:=-1;			// number of disconnected HotConnect-Slaves
+	   o_udi_LostFrames                      :UDINT;
+	   o_lr_FramesPerSecond                  :LREAL;
+	   o_udi_LostQueuedFrames                :UDINT;
+	   o_lr_QueuedFramesPerSecond            :LREAL;
+	   o_b_HcSlaveDisconnected               :BOOL;				// Hotconnect-Teilnehmer abgekoppelt
+
+	   o_b_SlaveErr                          :BOOL;				// Ein oder mehrere Slaves in ungültigem Zustand
+	   o_str_SlaveErr                        :STRING[255];		// Liste der fehlerhaften Slaves
+	   o_i_State                             :INT;
+END_VAR
+
+VAR
+	   l_i_                                  :INT;
+	   l_i_ErrorStep                         :INT;
+
+	(* -- Get Slave States *)
+	   l_fb_GetAllSlaveStates                :FB_EcGetAllSlaveStates;
+	   l_fb_GetTopologyDataEx                :FB_EcGetSlaveTopologyInfo;
+	   l_a_SlaveStates                       :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF ST_EcSlaveState;//deviceState = "InfoData.State low byte, linkState = InfoData.State high byte
+	
+	   l_fb_GetAllSlavePresentStateChanges   :FB_EcGetAllSlavePresentStateChanges;
+	   l_fb_GetAllSlaveAbnormalStateChange   :FB_EcGetAllSlaveAbnormalStateChanges;
+	
+	(* -- Get Topology Data *)
+	   l_i_TopologyData                      :INT;
+	   l_GetTopologyData                     :ADSREAD;
+	   l_a_stc_TopologyData                  :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF stc_FxTopologyData;
+	   l_a_TopologyDataEx                    :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF ST_TopologyDataEx;
+
+	(* -- Check Topology *)
+	   l_a_i_DiagIndex                       :ARRAY [0..3] OF INT;
+	   l_a_ui_DiagPort                       :ARRAY [0..3] OF UINT;
+	   l_i_Idx                               :INT;
+
+	   l_a_stc_SlaveInfo                     :ARRAY [1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF stc_FxSlaveStateInfo;
+	   l_a_EcSlaveConfigData1                :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF ST_EcSlaveConfigData;
+	   l_a_EcSlaveConfigData2                :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF ST_EcSlaveConfigData;
+	   l_a_EcSlaveScannedData1               :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF ST_EcSlaveScannedData;
+	   l_a_EcSlaveScannedData2               :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF ST_EcSlaveScannedData;
+	   l_a_udi_EcSlavePresentStateChange     :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF UDINT;
+	   l_a_udi_EcSlaveAbnormalStateChange    :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF UDINT;
+	   l_a_dw_EcSlaveCrcErrors               :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF DWORD;
+	   l_a_EcSlaveCrcErrorsEx                :ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF ST_EcCrcErrorEx;
+	   l_a_b_SlaveHCCfg                      :ARRAY [1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF BOOL;
+	   l_a_b_SlaveHCDisconnected             :ARRAY [1..gvFxStdLib.gc_i_MaxEtcdiagSlave] OF BOOL;
+	
+	   l_fb_TonMasterStateCycle              :TON := (PT := T#1S);
+	   l_fb_GetMasterState                   :FB_EcGetMasterState;
+	   l_fb_GetMasterDevState                :FB_EcGetMasterDevState;
+	   l_fb_EcGetSlaveCount                  :FB_EcGetSlaveCount;
+	   l_fb_GetConfSlaves                    :FB_EcGetConfSlaves;	
+	   l_fb_GetScannedSlaves                 :FB_EcGetScannedSlaves;	
+	
+	   l_fb_MasterFrameStatistic             :FB_EcMasterFrameStatistic;
+	   l_fb_FrameStatisticClearFrames        :FB_EcMasterFrameStatisticClearFrames;
+	
+	   l_fb_GetAllSlaveCrcErros              :FB_EcGetAllSlaveCrcErrors;
+	   l_fb_EcGetSlaveCrcErrorEx             :FB_EcGetSlaveCrcErrorEx;
+	
+	   l_i_CycleCounter                      :INT;
+	   l_i_SlaveCountScanned                 :INT;
+	   l_i_SlaveCountHCDisconnected          :INT;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+M_Execute();
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_GetConfigSlaves" Id="{a31cedf0-0fba-4d0a-babf-dc0585be1287}">
+      <Implementation>
+        <ST><![CDATA[
+l_fb_GetConfSlaves(
+	i_NetId:= i_MasterNetID, 
+	i_ptr_a_ArrEcConfSlaveInfo:= ADR(l_a_EcSlaveConfigData1), 
+	i_ui_Slaves:= TO_UINT(o_i_SlaveCountCfg), 
+	i_b_Execute:= TRUE, 
+	i_t_Timeout:= i_t_Timeout,
+	o_i_ErrorState => , 
+	o_b_Busy=> , 
+	o_b_Error=> , 
+	o_udi_ErrorId=> , 
+	o_ui_SlavesOut=> );
+
+IF NOT l_fb_GetConfSlaves.o_b_Busy THEN
+	IF l_fb_GetConfSlaves.o_b_Error THEN
+		memset(ADR(l_a_EcSlaveConfigData2), 0, SIZEOF(l_a_EcSlaveConfigData2));
+		l_i_ErrorStep := o_i_State;
+		o_str_ErrorPath := l_fb_GetConfSlaves.o_str_Path;
+		o_i_State := 9999;	
+		o_b_Error := TRUE;
+	ELSE
+		//done, next step
+		l_a_EcSlaveConfigData2 := l_a_EcSlaveConfigData1;
+		o_i_State := o_i_State + 1;
+		FOR l_i_ := 1 TO o_i_SlaveCountCfg DO
+			l_a_stc_SlaveInfo[l_i_].ui_ECAddr := l_a_EcSlaveConfigData1[l_i_].nAddr;
+			l_a_stc_SlaveInfo[l_i_].str_Name := l_a_EcSlaveConfigData1[l_i_].sName;	
+			l_a_stc_SlaveInfo[l_i_].str_Type := l_a_EcSlaveConfigData1[l_i_].sType;
+		END_FOR		
+	END_IF
+	l_fb_GetConfSlaves(i_b_Execute:= FALSE, o_i_ErrorState => );
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetCrcErrorsEx" Id="{1feb15e6-a1c6-46a8-b174-e897d00a3243}">
+      <Implementation>
+        <ST><![CDATA[
+l_i_ := LIMIT(1, l_i_, o_i_SlaveCountCfg);
+
+//COMMENT_HG 191029: Zusätzliche Überwachung zur Verhinderung einer AccessViolation.
+//Für den Fall, dass o_i_SlaveCountScanned<1 ist, liefert l_i_ einen ungültigen Wert (0).
+IF l_i_>0 THEN
+
+	l_fb_EcGetSlaveCrcErrorEx(
+		sNetId:= i_MasterNetID, 
+		nSlaveAddr:= l_a_EcSlaveConfigData1[l_i_].nAddr, 
+		bExecute:= TRUE, 
+		tTimeout:= i_t_Timeout, 
+		bBusy=> , 
+		bError=> , 
+		nErrId=> , 
+		crcError=> l_a_EcSlaveCrcErrorsEx[l_i_]);
+		
+	IF NOT l_fb_EcGetSlaveCrcErrorEx.bBusy THEN
+		l_fb_EcGetSlaveCrcErrorEx(bExecute := FALSE);
+		IF NOT l_fb_EcGetSlaveCrcErrorEx.bError THEN
+			l_a_stc_SlaveInfo[l_i_].PortCRCErrors := l_a_EcSlaveCrcErrorsEx[l_i_];
+		END_IF
+		l_i_ := l_i_ + 1;
+		IF l_i_ > (o_i_SlaveCountCfg) THEN
+			o_i_State := o_i_State + 1;
+		END_IF
+	END_IF
+ELSE	
+	//keine gültigen Slaves gefunden
+	o_i_State := o_i_State + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetMasterFrameStatistic" Id="{bcfd8b8a-341e-412d-9fde-cd188a89936e}">
+      <Implementation>
+        <ST><![CDATA[l_fb_MasterFrameStatistic(
+	sNetId:= i_MasterNetID, 
+	bExecute:= TRUE, 
+	tTimeout:= i_t_Timeout, 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nLostFrames=> , 
+	fFramesPerSecond=> , 
+	nLostQueuedFrames=> , 
+	fQueuedFramesPerSecond=> );
+
+IF NOT l_fb_MasterFrameStatistic.bBusy THEN
+	l_fb_MasterFrameStatistic(
+		sNetId:= , 
+		bExecute:= FALSE); 
+	IF l_fb_MasterFrameStatistic.bError THEN
+		o_udi_LostFrames := 16#FFFFFFFF;
+		o_lr_FramesPerSecond := 0;
+		o_udi_LostQueuedFrames := 16#FFFFFFFF;
+		o_lr_QueuedFramesPerSecond := 0;
+		l_i_ErrorStep := o_i_State;
+		o_i_State := 9999;		
+	ELSE
+		o_udi_LostFrames := l_fb_MasterFrameStatistic.nLostFrames;
+		o_lr_FramesPerSecond := l_fb_MasterFrameStatistic.fFramesPerSecond;
+		o_udi_LostQueuedFrames := l_fb_MasterFrameStatistic.nLostQueuedFrames;
+		o_lr_QueuedFramesPerSecond := l_fb_MasterFrameStatistic.fQueuedFramesPerSecond;
+		o_i_State := o_i_State + 1;
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetMasterState" Id="{a932ac5b-4f6c-48f6-acef-c838dc25e2bc}">
+      <Implementation>
+        <ST><![CDATA[l_fb_GetMasterState(
+	sNetId:= i_MasterNetID, 
+	bExecute:= TRUE, 
+	tTimeout:= i_t_Timeout, 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	State=> );
+
+//Equals PDO Input "DevState" of Master	
+l_fb_GetMasterDevState(
+	sNetId:= i_MasterNetID, 
+	bExecute:= TRUE, 
+	tTimeout:= i_t_Timeout, 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nDevState=> );
+
+IF NOT l_fb_GetMasterState.bBusy AND NOT l_fb_GetMasterDevState.bBusy THEN
+	l_fb_GetMasterState(
+		bExecute:= FALSE);
+	
+	l_fb_GetMasterDevState(
+		bExecute:= FALSE);
+		o_i_State := o_i_State + 1;
+
+	IF l_fb_GetMasterState.bError THEN
+		l_i_ErrorStep := o_i_State;
+		o_i_State := 9999;
+		o_w_MasterState := 16#FFFF;
+	ELSE	
+		o_w_MasterState := l_fb_GetMasterState.state;
+	END_IF
+	IF l_fb_GetMasterDevState.bError THEN
+		l_i_ErrorStep := o_i_State;
+		o_i_State := 9999;
+		memset(ADR(o_stc_MasterDevState), 0, SIZEOF(o_stc_MasterDevState));
+	ELSE
+		o_stc_MasterDevState.w_EcState := l_fb_GetMasterDevState.nDevState;
+		o_stc_MasterDevState.b_AtLeastOneNotInOp	:= (l_fb_GetMasterDevState.nDevState AND 16#F00) <> 0;
+		o_stc_MasterDevState.b_DcNotInSync := (l_fb_GetMasterDevState.nDevState AND 16#1000) <> 0;
+		o_stc_MasterDevState.b_DriverNotFound := (l_fb_GetMasterDevState.nDevState AND 16#40) <> 0;
+		o_stc_MasterDevState.b_LinkError := (l_fb_GetMasterDevState.nDevState AND 16#4) <> 0;
+		o_stc_MasterDevState.b_MissFrmRedMode := (l_fb_GetMasterDevState.nDevState AND 16#8) <> 0;
+		o_stc_MasterDevState.b_ResetActive := (l_fb_GetMasterDevState.nDevState AND 16#80) <> 0;
+		o_stc_MasterDevState.b_OutOfSendResources := (l_fb_GetMasterDevState.nDevState AND 16#10) <> 0;
+		o_stc_MasterDevState.b_WatchdogTriggerd := (l_fb_GetMasterDevState.nDevState AND 16#20) <> 0;
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetScannedSlaves" Id="{96bbafce-87d0-4437-af9a-44a789c35f21}">
+      <Implementation>
+        <ST><![CDATA[//Auslesen der Slavekonfiguration
+l_fb_GetScannedSlaves(
+	i_b_Execute:= TRUE, 
+	i_NetId:= i_MasterNetID, 
+	i_ptr_a_ArrEcScannedSlaveInfo:= ADR(l_a_EcSlaveScannedData1), 
+	i_udi_CbBufLen:= SIZEOF(l_a_EcSlaveScannedData1), 
+	i_t_Timeout:= i_t_Timeout, 
+	o_str_Namespace=> , 
+	o_str_Path=> , 
+	o_b_Busy=> , 
+	o_b_Error=> , 
+	o_udi_ErrorId=> , 
+	o_ui_Slaves=> );
+
+IF NOT l_fb_GetScannedSlaves.o_b_Busy THEN
+	IF l_fb_GetScannedSlaves.o_b_Error THEN 	
+		memset(ADR(l_a_EcSlaveScannedData2), 0, SIZEOF(l_a_EcSlaveScannedData2));
+		
+		// ADSERR_DEVICE_TIMEOUT: 1817
+		IF l_fb_GetScannedSlaves.o_udi_ErrorId = 1817 THEN
+			//Sonderfall DeviceTimeout -> tritt auch auf, wenn kein Slave angeschlossen
+			l_i_SlaveCountScanned := 0;
+			o_i_State := o_i_State + 1;
+		ELSE
+			l_i_ErrorStep := o_i_State;
+			o_str_ErrorPath := l_fb_GetScannedSlaves.o_str_Path;
+			o_i_State := 9999;	
+			o_b_Error := TRUE;
+		END_IF
+	ELSIF l_fb_GetScannedSlaves.o_ui_Slaves < 0 THEN
+		o_udi_ErrorID := 1;
+		l_i_ErrorStep := o_i_State;
+		o_str_ErrorPath := l_fb_GetScannedSlaves.o_str_Path;
+		o_i_State := 9999;
+		o_b_Error := TRUE;
+	ELSE //OK, next step
+		l_a_EcSlaveScannedData2 := l_a_EcSlaveScannedData1;
+		l_i_SlaveCountScanned := TO_INT(l_fb_GetScannedSlaves.o_ui_Slaves);	//Equals to PDO Input "SlaveCount" of Master
+		o_i_State := o_i_State + 1;
+	END_IF
+	l_fb_GetScannedSlaves(i_b_Execute:= FALSE);	
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetSlaveStates" Id="{361e465c-9cf7-41fc-993a-568a1aaf868e}">
+      <Implementation>
+        <ST><![CDATA[l_fb_GetAllSlaveStates(
+	i_NetId		:= i_MasterNetID,
+	i_ptr_a_StateBuf	:= ADR(l_a_SlaveStates),
+	i_udi_Slaves	:= TO_UINT(o_i_SlaveCountCfg),
+	i_b_Execute	:= TRUE,
+	i_t_Timeout	:= i_t_Timeout);
+
+IF NOT l_fb_GetAllSlaveStates.o_b_Busy THEN
+	l_fb_GetAllSlaveStates(i_b_Execute:= FALSE);
+
+	IF l_fb_GetAllSlaveStates.o_b_Error THEN
+		l_i_ErrorStep := o_i_State;
+		o_i_State := 9999;			
+	ELSE
+		(*slave gvAPP.g_stc_State*)
+		o_b_SlaveErr := FALSE;
+		o_str_SlaveErr := '';
+		
+		FOR l_i_ := 1 TO MIN(o_i_SlaveCountCfg, gvFxStdLib.gc_i_MaxEtcdiagSlave) DO
+			l_a_stc_SlaveInfo[l_i_].stc_State.e_EcState 	:= l_a_SlaveStates[l_i_].deviceState AND 16#0F;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_Error 			:= l_a_SlaveStates[l_i_].deviceState.4;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_InvalidVPRS 	:= l_a_SlaveStates[l_i_].deviceState.5;
+			(* link gvAPP.g_stc_State *)
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_NoCommToSlave 	:= l_a_SlaveStates[l_i_].linkState.0;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_LinkError 		:= l_a_SlaveStates[l_i_].linkState.1;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_MissingLink 	:= l_a_SlaveStates[l_i_].linkState.2;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_UnexpectedLink  := l_a_SlaveStates[l_i_].linkState.3;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_PortA 			:= l_a_SlaveStates[l_i_].linkState.4;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_PortB 			:= l_a_SlaveStates[l_i_].linkState.5;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_PortC 			:= l_a_SlaveStates[l_i_].linkState.6;
+			l_a_stc_SlaveInfo[l_i_].stc_State.b_PortD 			:= l_a_SlaveStates[l_i_].linkState.7;
+		
+			//Prüfen, ob beim Slave ein Fehler ansteht, abgekoppelte HotConnect-Slaves werden dabei ignoriert
+			IF (NOT l_a_b_SlaveHCDisconnected[l_i_]) AND ((l_a_SlaveStates[l_i_].deviceState <> 8) OR (l_a_SlaveStates[l_i_].linkState <> 0)) AND (l_i_CycleCounter > 1) THEN
+				o_b_SlaveErr := TRUE;
+				o_str_SlaveErr := CONCAT(o_str_SlaveErr,INT_TO_STRING(l_i_));
+				o_str_SlaveErr := CONCAT(o_str_SlaveErr,':');
+				o_str_SlaveErr := CONCAT(o_str_SlaveErr,l_a_EcSlaveConfigData2[l_i_].sName);
+				o_str_SlaveErr := CONCAT(o_str_SlaveErr,'|');
+			END_IF
+
+			//HotConnect Baugruppe?
+			o_b_HcSlaveDisconnected := FALSE;	
+			// l_a_arrTopologyDataEx[1].nStatusBits.2 => Slave vorhanden
+			// l_a_arrTopologyDataEx[1].nStatusBits.3 => Slave ist Startknoten von HC-Gruppe
+			// l_a_arrTopologyDataEx[1].nStatusBits.4 => Slave ist in HC-Gruppe
+			IF NOT l_a_TopologyDataEx[l_i_].nStatusBits.2 AND (l_a_TopologyDataEx[l_i_].nStatusBits.3 OR l_a_TopologyDataEx[l_i_].nStatusBits.4) THEN
+				o_b_HcSlaveDisconnected := TRUE;
+			END_IF;
+
+		END_FOR
+
+		FOR l_i_ := 0 TO 3 DO
+			l_a_i_DiagIndex[l_i_] := 0;
+		END_FOR
+		
+		(* split slave gvAPP.g_State and link gvAPP.g_stc_State *)
+		FOR l_i_ := 1 TO MIN(o_i_SlaveCountCfg, gvFxStdLib.gc_i_MaxEtcdiagSlave) DO
+			(* DiagData *)
+			l_a_stc_SlaveInfo[l_i_].b_DiagData	:= ((l_a_SlaveStates[l_i_].deviceState AND 16#F0) <> 0) OR
+				(((l_a_SlaveStates[l_i_].deviceState AND 16#0F) > 0) AND ((l_a_SlaveStates[l_i_].deviceState AND 16#0F) < 8)) OR
+				(l_a_SlaveStates[l_i_].linkState <> 0);
+
+			IF l_a_stc_SlaveInfo[l_i_].b_DiagData THEN
+				IF (l_i_=0) THEN
+					l_a_i_DiagIndex[0] := 0;
+				ELSE
+					IF (l_a_i_DiagIndex[0] = 0) AND NOT l_a_stc_SlaveInfo[1].b_DiagData THEN
+						l_a_i_DiagIndex[0] :=  l_i_;
+					END_IF
+				END_IF
+			END_IF
+		END_FOR
+		o_i_State := o_i_State + 1;
+	END_IF
+
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetStateChanges" Id="{b4acdcd9-dab4-45b8-b022-72f4aa4aa03f}">
+      <Implementation>
+        <ST><![CDATA[l_fb_GetAllSlavePresentStateChanges(
+	sNetId:= i_MasterNetID, 
+	pAddrBuf:= ADR(l_a_udi_EcSlavePresentStateChange), 
+	cbBufLen:= SIZEOF(l_a_udi_EcSlavePresentStateChange), 
+	bExecute:= TRUE, 
+	tTimeout:= , 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nSlaves=> );
+	
+IF NOT l_fb_GetAllSlavePresentStateChanges.bBusy THEN
+	l_fb_GetAllSlavePresentStateChanges(bExecute := FALSE);
+END_IF
+	
+l_fb_GetAllSlaveAbnormalStateChange(
+	sNetId:= i_MasterNetID, 
+	pAddrBuf:= ADR(l_a_udi_EcSlaveAbnormalStateChange), 
+	cbBufLen:= SIZEOF(l_a_udi_EcSlaveAbnormalStateChange), 
+	bExecute:= TRUE, 
+	tTimeout:= , 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nSlaves=> );
+
+IF NOT l_fb_GetAllSlaveAbnormalStateChange.bBusy THEN
+	l_fb_GetAllSlaveAbnormalStateChange(bExecute := FALSE);
+END_IF	
+
+l_fb_GetAllSlaveCrcErros(
+	sNetId:= i_MasterNetID, 
+	pCrcErrorBuf:= ADR(l_a_dw_EcSlaveCrcErrors), 
+	cbBufLen:= SIZEOF(l_a_dw_EcSlaveCrcErrors), 
+	bExecute:= TRUE, 
+	tTimeout:= , 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nSlaves=> );	
+	
+IF NOT l_fb_GetAllSlaveCrcErros.bBusy THEN
+	l_fb_GetAllSlaveCrcErros(bExecute := FALSE);
+END_IF
+
+IF NOT l_fb_GetAllSlavePresentStateChanges.bBusy AND NOT l_fb_GetAllSlaveAbnormalStateChange.bBusy AND NOT l_fb_GetAllSlaveCrcErros.bBusy
+AND NOT l_fb_GetAllSlavePresentStateChanges.bError AND NOT l_fb_GetAllSlaveAbnormalStateChange.bError AND NOT l_fb_GetAllSlaveCrcErros.bError THEN
+	o_i_State := o_i_State + 1;
+	
+	FOR l_i_ := 1 TO gvFxStdLib.gc_i_MaxEtcdiagSlave DO
+		l_a_stc_SlaveInfo[l_i_].udi_SumCRCErrors := l_a_dw_EcSlaveCrcErrors[l_i_];
+	END_FOR		
+
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetTopoData" Id="{0333a6fc-57ab-4b49-9e6b-488edb8cfdab}">
+      <Implementation>
+        <ST><![CDATA[l_GetTopologyData(
+	NETID	:= i_MasterNetID,
+	PORT	:= EC_AMSPORT_MASTER,
+	IDXGRP	:= 16#22,
+	IDXOFFS	:= 0,
+	LEN		:= TO_UDINT(l_i_TopologyData) * SIZEOF(l_a_stc_TopologyData[1]),
+	DESTADDR:= ADR(l_a_stc_TopologyData),
+	READ	:= TRUE,
+	TMOUT	:= i_t_Timeout);
+
+l_a_i_DiagIndex[0] := LIMIT(1, l_a_i_DiagIndex[0], gvFxStdLib.gc_i_MaxEtcdiagSlave);
+l_a_i_DiagIndex[1] := LIMIT(1, l_a_i_DiagIndex[1], gvFxStdLib.gc_i_MaxEtcdiagSlave);
+l_a_i_DiagIndex[2] := LIMIT(1, l_a_i_DiagIndex[2], gvFxStdLib.gc_i_MaxEtcdiagSlave);
+l_a_i_DiagIndex[3] := LIMIT(1, l_a_i_DiagIndex[3], gvFxStdLib.gc_i_MaxEtcdiagSlave);
+
+IF NOT l_GetTopologyData.BUSY THEN
+	l_GetTopologyData(READ := FALSE);
+
+	IF NOT l_GetTopologyData.ERR THEN
+		l_a_ui_DiagPort[0] := l_a_stc_TopologyData[l_a_i_DiagIndex[0]].ui_OwnPhysicalAddr;
+		l_a_ui_DiagPort[1] := l_a_stc_TopologyData[l_a_i_DiagIndex[0]].stc_PhysicalAddr.ui_portB;
+		l_a_ui_DiagPort[2] := l_a_stc_TopologyData[l_a_i_DiagIndex[0]].stc_PhysicalAddr.ui_portC;
+		l_a_ui_DiagPort[3] := l_a_stc_TopologyData[l_a_i_DiagIndex[0]].stc_PhysicalAddr.ui_portD;
+
+		(* clear diag index  *)
+		l_a_i_DiagIndex[0] := 1;
+		l_a_i_DiagIndex[1] := 1;
+		l_a_i_DiagIndex[2] := 1;
+		l_a_i_DiagIndex[3] := 1;
+
+		(* find slaves on PortB of first slave with diag *)
+		IF l_a_ui_DiagPort[1] > 0 THEN
+			FOR l_i_ := 1 TO MIN(l_i_TopologyData,gvFxStdLib.gc_i_MaxEtcdiagSlave) DO
+				IF l_a_stc_TopologyData[l_i_].ui_OwnPhysicalAddr = l_a_ui_DiagPort[1] THEN
+					l_a_i_DiagIndex[1] := l_i_;
+					EXIT;
+				END_IF
+			END_FOR
+		END_IF
+
+		(* find slaves on PortC of first slave with diag *)
+		IF l_a_ui_DiagPort[2] > 0 THEN
+			FOR l_i_ := 1 TO MIN(l_i_TopologyData,gvFxStdLib.gc_i_MaxEtcdiagSlave) DO
+				IF l_a_stc_TopologyData[l_i_].ui_OwnPhysicalAddr = l_a_ui_DiagPort[2] THEN
+					l_a_i_DiagIndex[2] := l_i_;
+					EXIT;
+				END_IF
+			END_FOR
+		END_IF
+
+		(* find slaves on PortD of first slave with diag *)
+		IF l_a_ui_DiagPort[3] > 0 THEN
+			FOR l_i_ := 1 TO MIN(l_i_TopologyData-1,gvFxStdLib.gc_i_MaxEtcdiagSlave) DO
+				IF l_a_stc_TopologyData[l_i_].ui_OwnPhysicalAddr = l_a_ui_DiagPort[3] THEN
+					l_a_i_DiagIndex[3] := l_i_;
+					EXIT;
+				END_IF
+			END_FOR
+		END_IF
+	END_IF
+
+	l_i_Idx := 0;
+	o_i_State := o_i_State + 1;
+	l_i_ := 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetTopoDataEx" Id="{036f54d2-6976-4361-8358-e0d40e294cb7}">
+      <Implementation>
+        <ST><![CDATA[l_fb_GetTopologyDataEx(
+	sNetId:= i_MasterNetID, 
+	pAddrBuf:= ADR(l_a_TopologyDataEx),
+	cbBufLen:= SIZEOF(l_a_TopologyDataEx), 
+	bExecute:= TRUE, 
+	tTimeout:= i_t_Timeout, 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nSlaves=> 
+);
+
+IF NOT l_fb_GetTopologyDataEx.bBusy THEN
+	
+	l_fb_GetTopologyDataEx(bExecute := FALSE);
+	
+	IF l_fb_GetTopologyDataEx.bError THEN
+		l_i_ErrorStep := o_i_State;
+		o_i_State := 9999;	
+	ELSE
+		
+		//Aktualisieren der HotConnect-Infos
+		l_i_SlaveCountHCDisconnected:=0;
+		o_i_SlaveCountHCCfg:=0;
+		FOR l_i_ := 1 TO MIN(o_i_SlaveCountCfg, gvFxStdLib.gc_i_MaxEtcdiagSlave) DO
+			
+			// HC wird in diesem Array vermerkt:
+			// l_a_arrTopologyDataEx[1].nStatusBits.2 => Slave vorhanden
+			// l_a_arrTopologyDataEx[1].nStatusBits.3 => Slave ist Startknoten von HC-Gruppe
+			// l_a_arrTopologyDataEx[1].nStatusBits.4 => Slave ist in HC-Gruppe
+			IF (l_a_TopologyDataEx[l_i_].nStatusBits.3 OR l_a_TopologyDataEx[l_i_].nStatusBits.4) THEN
+				l_a_b_SlaveHCCfg[l_i_] := TRUE;
+				o_i_SlaveCountHCCfg := o_i_SlaveCountHCCfg +1;
+				
+				IF (NOT l_a_TopologyDataEx[l_i_].nStatusBits.2) THEN
+					l_a_b_SlaveHCDisconnected[l_i_] := TRUE;
+					l_i_SlaveCountHCDisconnected := l_i_SlaveCountHCDisconnected +1;
+				END_IF;
+			ELSE
+				l_a_b_SlaveHCCfg[l_i_] := FALSE;
+				l_a_b_SlaveHCDisconnected[l_i_] := FALSE;
+			END_IF;
+		END_FOR
+
+		o_i_State := o_i_State + 1;
+
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_GetTopoDataLen" Id="{36b67135-d3bd-4a9d-a1a4-486c50a0870d}">
+      <Implementation>
+        <ST><![CDATA[l_GetTopologyData(
+	NETID	:= i_MasterNetID,
+	PORT	:= EC_AMSPORT_MASTER,
+	IDXGRP	:= EC_ADS_IGRP_MASTER_COUNT_SLAVE,	//Returns the number of parametrized / configured slaves
+	IDXOFFS	:= EC_ADS_IOFFS_MASTER_COUNT_SLAVE,
+	LEN		:= SIZEOF(l_i_TopologyData),
+	DESTADDR:= ADR(l_i_TopologyData),
+	READ	:= TRUE,
+	TMOUT	:= i_t_Timeout,
+);
+
+IF NOT l_GetTopologyData.BUSY THEN
+	l_GetTopologyData(READ := FALSE);
+	IF l_GetTopologyData.ERR THEN
+		l_i_ErrorStep := o_i_State;
+		o_i_State := 9999;	
+	ELSE
+		o_i_State := o_i_State + 1;
+	END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_ClearFrameStatistics" Id="{825e3a36-bdaf-4960-a31e-da486e540271}">
+      <Declaration><![CDATA[METHOD M_ClearFrameStatistics : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_fb_FrameStatisticClearFrames.bExecute := TRUE; //zurücksetzen erfolgt nach Ausführung der Funktion in M_Execute
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_CycleEnd" Id="{d9c80256-575d-4f5b-b252-385aede1a698}">
+      <Declaration><![CDATA[METHOD PROTECTED M_CycleEnd
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[o_i_State := o_i_State + 1;	]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Execute" Id="{698aa365-875c-46b6-a070-75157e39738c}">
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Asynchrone Busdiagnose
+CASE o_i_State OF
+0: (* IDLE *)
+	l_fb_TonMasterStateCycle(IN := FALSE);
+	M_Idle();
+	l_i_CycleCounter := l_i_CycleCounter +1;
+	o_i_State := o_i_State + 1;
+
+1:		//Get Master gvAPP.g_stc_State
+	l_fb_TonMasterStateCycle(IN := TRUE, PT := i_t_CyclePause);
+	IF l_fb_TonMasterStateCycle.Q THEN
+		A_GetMasterState();
+	END_IF
+
+2:	//Get Master frame statistic
+	A_GetMasterFrameStatistic();
+	
+3:	//Get Slave count and check if configured size is correct
+	M_GetSlaveCount();
+
+4: (* get all slave states *)
+	A_GetSlaveStates();
+	
+5:	//Get configured slaves
+	A_GetConfigSlaves();
+
+6:	//Get configured slaves
+	A_GetScannedSlaves();
+	
+7:	(* get topology data length *)
+	A_GetTopoDataLen();
+
+8:	(* get topology data *)
+	A_GetTopoData();
+
+9:	(* get topology data Ex*)
+	A_GetTopoDataEx();
+
+10: (* update data for diag-fb *)
+	o_i_SlaveCountScanned := l_i_SlaveCountScanned; 
+	o_i_SlaveCountHCDisconnected := l_i_SlaveCountHCDisconnected;
+	o_i_State := o_i_State + 1;
+	
+11:	(* get crc errors *)
+	A_GetCrcErrorsEx();
+	
+12: //get gvAPP.g_stc_State changes
+	A_GetStateChanges();
+
+13: //Zyklusende (Vorbereiteter Einsprungpunkt für abgeleitete Klassen)
+	M_CycleEnd();
+
+14:	(* DONE *)
+	o_b_Busy := FALSE;
+	o_i_State := 0;
+
+9999:;	//Error
+END_CASE
+
+//Clear Frame statistic on request
+l_fb_FrameStatisticClearFrames(
+	sNetId:= i_MasterNetID, 
+	bExecute:= , 
+	tTimeout:= i_t_Timeout, 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> );
+
+l_fb_FrameStatisticClearFrames.bExecute := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetSlaveCount" Id="{1a440923-e1a2-4c97-8ba8-91c38e3733f7}">
+      <Declaration><![CDATA[METHOD PRIVATE M_GetSlaveCount : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Get number of Slaves
+l_fb_EcGetSlaveCount(
+	sNetId:= i_MasterNetID, 
+	bExecute:= TRUE, 
+	tTimeout:= i_t_Timeout, 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nSlaves=> );
+	
+IF NOT l_fb_EcGetSlaveCount.bBusy THEN
+		l_fb_EcGetSlaveCount(bExecute:= FALSE);
+	//Check if Data size fits to number of slaves
+	IF TO_INT(l_fb_EcGetSlaveCount.nSlaves) > gvFxStdLib.gc_i_MaxEtcdiagSlave THEN
+		o_udi_ErrorID := 1797;	//parameter size not correct
+		o_i_State := 9999;
+		l_i_ErrorStep := o_i_State;
+	END_IF
+	IF l_fb_EcGetSlaveCount.bError THEN
+		o_udi_ErrorID := l_fb_EcGetSlaveCount.nErrId;
+		o_i_SlaveCountCfg := 0;
+		l_i_ErrorStep := o_i_State;
+		o_i_State := 9999;		
+	ELSE
+		IF l_fb_EcGetSlaveCount.nSlaves = 0 THEN
+			o_udi_ErrorID := 1;
+			o_i_SlaveCountCfg := 0;
+			l_i_ErrorStep := o_i_State;
+			o_i_State := 9999;					
+		ELSE
+			o_i_SlaveCountCfg := TO_INT(l_fb_EcGetSlaveCount.nSlaves);
+			//done, next step
+			o_i_State := o_i_State + 1;
+		END_IF
+	END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Idle" Id="{edac39ff-6aa8-41d2-9b6f-10b4103aba76}">
+      <Declaration><![CDATA[METHOD PRIVATE M_Idle 
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+l_fb_GetMasterState(
+	sNetId:= , 
+	bExecute:= FALSE, 
+	tTimeout:= , 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	State=> );
+	
+l_fb_GetMasterDevState(
+	sNetId:= , 
+	bExecute:= FALSE, 
+	tTimeout:= , 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nDevState=> );
+	
+l_fb_MasterFrameStatistic(
+	sNetId:= , 
+	bExecute:= FALSE, 
+	tTimeout:= , 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nLostFrames=> , 
+	fFramesPerSecond=> , 
+	nLostQueuedFrames=> , 
+	fQueuedFramesPerSecond=> );
+	
+l_fb_EcGetSlaveCount(
+	sNetId:= , 
+	bExecute:= FALSE, 
+	tTimeout:= , 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	nSlaves=> );
+	
+l_fb_GetAllSlaveStates(
+	i_NetId:= , 
+	i_ptr_a_StateBuf:= , 
+	i_udi_Slaves:= , 
+	i_b_Execute:= FALSE, 
+	i_t_Timeout:= , 
+	o_str_Namespace=> , 
+	o_str_Path=> , 
+	o_b_Busy=> , 
+	o_b_Error=> , 
+	o_udi_ErrId=> );
+	
+l_fb_GetConfSlaves(
+	i_NetId:= , 
+	i_ptr_a_ArrEcConfSlaveInfo:= , 
+	i_ui_Slaves:= , 
+	i_b_Execute:= FALSE,  
+	i_t_Timeout:= , 
+	o_b_Busy=> , 
+	o_b_Error=> , 
+	o_udi_ErrorId=> , 
+	o_ui_SlavesOut=> );
+	
+l_fb_GetScannedSlaves(
+	i_b_Execute:= FALSE, 
+	i_NetId:= , 
+	i_ptr_a_ArrEcScannedSlaveInfo:= , 
+	i_udi_CbBufLen:= , 
+	i_t_Timeout:= , 
+	o_str_Namespace=> , 
+	o_str_Path=> , 
+	o_b_Busy=> , 
+	o_b_Error=> , 
+	o_udi_ErrorId=> , 
+	o_ui_Slaves=> );
+	
+l_GetTopologyData(
+	NETID:= , 
+	PORT:= , 
+	IDXGRP:= , 
+	IDXOFFS:= , 
+	LEN:= , 
+	DESTADDR:= , 
+	READ:= FALSE, 
+	TMOUT:= , 
+	BUSY=> , 
+	ERR=> , 
+	ERRID=> );
+	
+l_fb_EcGetSlaveCrcErrorEx(
+	sNetId:= , 
+	nSlaveAddr:= , 
+	bExecute:= FALSE, 
+	tTimeout:= , 
+	bBusy=> , 
+	bError=> , 
+	nErrId=> , 
+	crcError=> );
+
+l_fb_GetAllSlavePresentStateChanges(bExecute := FALSE);
+l_fb_GetAllSlaveAbnormalStateChange(bExecute := FALSE);
+l_fb_GetAllSlaveCrcErros(bExecute := FALSE);
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FB_EcMaster_V3">
+      <LineId Id="3" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetConfigSlaves">
+      <LineId Id="2" Count="31" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetCrcErrorsEx">
+      <LineId Id="2" Count="30" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetMasterFrameStatistic">
+      <LineId Id="2" Count="29" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetMasterState">
+      <LineId Id="2" Count="48" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetScannedSlaves">
+      <LineId Id="2" Count="41" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetSlaveStates">
+      <LineId Id="2" Count="76" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetStateChanges">
+      <LineId Id="2" Count="52" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetTopoData">
+      <LineId Id="2" Count="64" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetTopoDataEx">
+      <LineId Id="2" Count="46" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.A_GetTopoDataLen">
+      <LineId Id="2" Count="19" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.M_ClearFrameStatistics">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.M_CycleEnd">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.M_Execute">
+      <LineId Id="3" Count="68" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.M_GetSlaveCount">
+      <LineId Id="3" Count="35" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_EcMaster_V3.M_Idle">
+      <LineId Id="3" Count="102" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

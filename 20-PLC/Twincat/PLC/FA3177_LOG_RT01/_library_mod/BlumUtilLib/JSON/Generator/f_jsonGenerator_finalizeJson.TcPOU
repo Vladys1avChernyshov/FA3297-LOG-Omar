@@ -1,0 +1,114 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonGenerator_finalizeJson" Id="{340cb674-a92d-4d70-b775-9fbd0b25f1d8}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonGenerator_finalizeJson : BOOL
+(*
+short description	:	JSON generator: finalize JSON
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion schließt einen offenen JSON String und hängt die ltzte geschweifte Klammer an. Wahrweise können auch Carriage Return und Line Feed als letztes
+	Zeichen angehängt werden (Für nicht Standard konforme JSON Implementationen).
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_ptstr_jsonOutputData				:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch}; (* JSON Ausgangsstring *)
+	i_ui_sizeOfJsonOutputData			:UINT;	(* Größe des JSON Ausgangstrings Puffer in bytes *)
+	
+	i_b_appendCarriageReturn			:BOOL;	(* Carriage return anhängen *)
+	i_b_appendLineFeed					:BOOL;	(* Line feed anhängen *)
+	i_b_appendNullByte					:BOOL;	(* Ein NULL Byte am Ende des JSON Strings anhängen (C Style String Termination) *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_generatorContext		:tJsonGeneratorContext;	(* Generator Kontext *)
+	io_error						:tJsonError;				(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Prüfen ob das Einrückungs level korrekt ist *)
+IF io_generatorContext.ui_currentIndentationLevel <> UINT#1 THEN
+	io_error.error := enJsonError.jsonErrGenerator_invalidIdentationLevel;
+	io_error.ui_additionalErrorInfo	:= io_generatorContext.ui_currentIndentationLevel;
+	RETURN;
+END_IF
+
+IF i_ui_sizeOfJsonOutputData < io_generatorContext.ui_currentOffset THEN
+	io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+	RETURN;
+END_IF
+
+(* Geschlossene geschweifte Klammer anhängen *)
+i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#7D(* } *);
+io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+
+(* Wenn geforderd ein Carriage return anhängen *)
+IF i_b_appendCarriageReturn THEN
+	
+	IF i_ui_sizeOfJsonOutputData < io_generatorContext.ui_currentOffset THEN
+		io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+		RETURN;
+	END_IF
+	
+	i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#0D(* CR *);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+	
+END_IF
+
+(* Wenn geforderd ein Line feed anhängen *)
+IF i_b_appendLineFeed THEN
+	
+	IF i_ui_sizeOfJsonOutputData < io_generatorContext.ui_currentOffset THEN
+		io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+		RETURN;
+	END_IF
+	
+	i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#0A(* LF *);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+	
+END_IF
+
+(* Wenn geforderd ein NULL Byte anhängen *)
+IF i_b_appendNullByte THEN
+	
+	IF i_ui_sizeOfJsonOutputData < io_generatorContext.ui_currentOffset THEN
+		io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+		RETURN;
+	END_IF
+	
+	i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#00(* NULL *);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+	
+END_IF
+
+io_generatorContext.ui_currentIndentationLevel := io_generatorContext.ui_currentIndentationLevel - UINT#1;
+io_generatorContext.b_lastObjClosed := TRUE;
+
+f_jsonGenerator_finalizeJson := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

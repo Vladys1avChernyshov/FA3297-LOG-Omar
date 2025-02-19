@@ -1,0 +1,103 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FCIF_S_IOSingleByte" Id="{1559da8f-d6df-42de-badb-36df0430388b}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Interface zur Weiterleitung eines EA-Bytes mit einem FIP
+ (z.B. SRI/Selogica)
+==========================================================
+Dieser Baustein dient zur Weiterleitung von E/As an das FIP (z.B. SRI/Selogica). Ein Kommunikationsbaustein zum FIP selbst ist nicht vorgesehen,
+da diese Bausteine zwingend an den Anfang vor den FCIF Bausteinen aufgerufen werden müssen. Die ersten 10 Byten dienen der
+Kommunikation in welchen z.B. die Startadresse für den Adressbereich für den flexiblen Aufbau drin steht. Anschließend
+können x Instanzen dieses Bausteins verwednet werden, wodurch sich der E/A Bereich der FCIF nach hinten verschiebt.
+
+:V1.2.0_DH_200415 (Library-Grundentwicklung):
+	- Workvisual Startadresse (für FIP) als VAR_INPUT statt globaler Variable 
+
+:V1.1.0_DH_200415 (Library-Grundentwicklung):
+	- Master/Slave in Client/Server umbenannt
+	
+:V1.0.0_SW_180822:
+	- Grundentwicklung.
+
+*(c) 2018 FPT Systems GmbH*
+*)
+
+FUNCTION_BLOCK FCIF_S_IOSingleByte  EXTENDS FCIF_S_FIP
+VAR_INPUT PERSISTENT
+	   ip_i_FipMappingOffsetInputs   :INT := 512;		 //Gibt die Startadresse aus Workvisual als Offset an um die Werte an den Bausteinen direkt auslesen zu können (einfacheres Mapping)
+	   ip_i_FipMappingOffsetOutputs  :INT := 1572;	 //Gibt die Startadresse aus Workvisual als Offset an um die Werte an den Bausteinen direkt auslesen zu können (einfacheres Mapping)
+END_VAR
+VAR_INPUT
+	
+	//SRI Byte Component
+	   i_b_Bit0                      :BOOL;
+	   i_b_Bit1                      :BOOL;
+	   i_b_Bit2                      :BOOL;
+	   i_b_Bit3                      :BOOL;
+	   i_b_Bit4                      :BOOL;
+	   i_b_Bit5                      :BOOL;
+	   i_b_Bit6                      :BOOL;
+	   i_b_Bit7                      :BOOL;
+END_VAR
+VAR_OUTPUT
+	   o_b_Bit0                      :BOOL;
+	   o_b_Bit1                      :BOOL;
+	   o_b_Bit2                      :BOOL;
+	   o_b_Bit3                      :BOOL;
+	   o_b_Bit4                      :BOOL;
+	   o_b_Bit5                      :BOOL;
+	   o_b_Bit6                      :BOOL;
+	   o_b_Bit7                      :BOOL;
+END_VAR
+
+VAR
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[SUPER^.M_Execute();
+]]></ST>
+    </Implementation>
+    <Action Name="A_Interface" Id="{d97c2283-02fb-4be5-9845-a95d3dce2208}">
+      <Implementation>
+        <ST><![CDATA[(*-------------------------------------------------------*)
+(* ClientOut -> ServerIn *)						
+(*-------------------------------------------------------*)
+
+// Server-Eingänge auf Peripherie-Ausgänge 
+
+o_b_Bit0 := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S].0;
+o_b_Bit1 := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S].1;
+o_b_Bit2 := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S].2;
+o_b_Bit3 := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S].3;
+o_b_Bit4 := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S].4;
+o_b_Bit5 := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S].5;
+o_b_Bit6 := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S].6;
+o_b_Bit7 := i_ref_a_by_ServerInArr[io_i_FipIoOffsetC2S].7;
+
+o_i_AdressInByte := io_i_FipIoOffsetC2S + ip_i_FipMappingOffsetInputs;
+io_i_FipIoOffsetC2S:=io_i_FipIoOffsetC2S+1;
+
+(*-------------------------------------------------------*)
+(* ServerOut -> ClientIn *)						
+(*-------------------------------------------------------*)
+
+// Peripherie-Eingänge auf Server-Ausgänge
+
+i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C].0 := i_b_Bit0;
+i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C].1 := i_b_Bit1;
+i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C].2 := i_b_Bit2;
+i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C].3 := i_b_Bit3;
+i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C].4 := i_b_Bit4;
+i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C].5 := i_b_Bit5;
+i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C].6 := i_b_Bit6;
+i_ref_a_by_ServerOutArr[io_i_FipIoOffsetS2C].7 := i_b_Bit7;
+
+o_i_AdressOutByte := io_i_FipIoOffsetS2C + ip_i_FipMappingOffsetOutputs;
+io_i_FipIoOffsetS2C:=io_i_FipIoOffsetS2C+1;
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

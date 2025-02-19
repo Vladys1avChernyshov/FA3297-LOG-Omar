@@ -1,0 +1,140 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompMsgErr_V2_1" Id="{59c6308a-f55a-45eb-adfa-bb8e0c4a1a2f}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+==========================================================
+Erzeugen einer FlexOP-Fehlermeldung (rot)
+==========================================================
+
+:V2.2 HG 210410:
+	- Neue Methode "M_SetError" zum manuellen Auslösen eines Fehlers (Flankenauswertung)
+	- Neue Methode "M_ConfirmError" zum manuellen Quittieren eines Fehlers (Flankenauswertung)
+
+:V2.1_HG_190223:
+	- Überwachung, ob die Meldung initialisiert wurde - ansonsten blinken lassen
+
+:V2_HG_190219:
+	- Anpassung auf neue Basisklassen- g_version:V1.1_HG_180929:
+	- Erweiterung um Möglichkeit zur Fehlerquittierung im Handbetrieb 
+
+:V1.2_HG_19012&:
+	- Erweiterung um Triggersignal beim Auftreten des Fehlers, um z.B. einmalige Aktionen auszuführen.
+	
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompMsgErr_V2_1 EXTENDS FxCompMsg_V2
+VAR_INPUT
+	   i_b_ResetOnErr            :BOOL:=FALSE; 			//Wenn TRUE, wird mit der Aktivierung der Meldung eine Reset-Anforderung ausgelöst
+	   i_b_AllowQuitInModeHand   :BOOL:=FALSE; 	//Erlaubt das Quittieren der Meldung im Handbetrieb.
+END_VAR
+VAR_OUTPUT
+	   o_b_ResetReq              :BOOL; 			//Resetanforderung aktiv
+	   o_b_TrgOn                 :BOOL;				//Einmaliger Puls "Fehler aktiv
+END_VAR
+VAR 
+	   l_fb_SrErr                :SR;
+	   l_fb_SrResetReq           :SR;
+	   l_fb_RTrigErr             :R_TRIG;
+	   l_b_Err                   :BOOL;
+	
+	   l_fb_RTrigSetByMethod     :R_TRIG;
+	   l_fb_RTrigConfirmByMethod :R_TRIG;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+l_stc_Type := e_FxCompMsgType.e_Err; //Message-Typ "Fehlermeldung"
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+l_b_Active := l_b_Active OR l_fb_RTrigSetByMethod.Q;
+
+l_fb_RTrigErr(CLK:=l_b_Active, Q=> );
+IF (i_b_AllowQuitInModeHand AND l_stc_ControlPar.stc_SysInfo.b_ModeHand) THEN
+	//Fehler anzeigen; im Handbetrieb quittierung zulassen
+	l_b_Err:=l_fb_RTrigErr.Q;
+ELSE	
+	l_b_Err:=l_b_Active;
+END_IF
+o_b_TrgOn:=l_fb_RTrigErr.Q;
+
+l_fb_SrErr(SET1:= l_b_Err, Reset:=l_stc_ControlPar.stc_SysInfo.b_MsgConfirm OR l_fb_RTrigConfirmByMethod.Q, Q1=> o_b_Active); //Fehler müssen immer quittiert werden
+l_fb_SrResetReq(SET1:= l_b_Active AND i_b_ResetOnErr, Reset:=l_stc_ControlPar.stc_SysInfo.b_MsgConfirm OR l_fb_RTrigConfirmByMethod.Q, Q1=> o_b_ResetReq); //Reset-Anforderung ausgelöst
+
+IF NOT l_b_InitDone THEN
+	o_b_Active:=l_b_QNoInit; //Meldung nicht initialisiert - blinken lassen
+END_IF
+
+
+//Auto-gvFlexPack.g_b_Reset Methoden-Aufrufe 
+l_fb_RTrigSetByMethod(CLK:=FALSE, Q=> );
+l_fb_RTrigConfirmByMethod(CLK:=FALSE, Q=> );
+
+]]></ST>
+    </Implementation>
+    <Method Name="M_ConfirmError" Id="{0045400b-2af6-43d4-83c3-b36a604967bc}">
+      <Declaration><![CDATA[METHOD PUBLIC M_ConfirmError : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Methode zum einfachen Quittieren eines Fehlers. Nützlich, wenn die Fehler von extern aus dem Programm heraus quittiert werden soll.
+//Der Aufruf der Methode wird als Trigger ausgewertet.  
+l_fb_RTrigConfirmByMethod(CLK:=TRUE, Q=> );
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetError" Id="{ffcd58ee-ce93-4abf-8ac7-7d2f88864859}">
+      <Declaration><![CDATA[METHOD PUBLIC M_SetError : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Methode zum einfachen einmaligen Setzen eines Fehlers. Nützlich, wenn die Fehler i_b_In einer Schrittkette gesetzt werden.
+//Der Aufruf der Methode wird als Trigger ausgewertet.  
+l_fb_RTrigSetByMethod(CLK:=TRUE, Q=> );
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_HasErr" Id="{f3a4817a-7f51-4d19-83d6-335a7de664ff}">
+      <Declaration><![CDATA[PROPERTY P_HasErr : BOOL]]></Declaration>
+      <Get Name="Get" Id="{d07f35ee-ca3d-4e19-8025-8d5d80974234}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_HasErr:=o_b_Active; //weiterleiten an Basisklassen-Schnittstelle]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="P_ResetReq" Id="{614d89a9-0ff8-42b0-9d46-ffc6eb9065ea}">
+      <Declaration><![CDATA[PROPERTY P_ResetReq : BOOL]]></Declaration>
+      <Get Name="Get" Id="{e1afceee-9f91-4a47-9d6e-297f70cf06d1}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_ResetReq:=o_b_ResetReq; //weiterleiten an Basisklassen-Schnittstelle]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxCompMsgErr_V2_1">
+      <LineId Id="3" Count="26" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgErr_V2_1.M_ConfirmError">
+      <LineId Id="3" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgErr_V2_1.M_SetError">
+      <LineId Id="3" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgErr_V2_1.P_HasErr.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompMsgErr_V2_1.P_ResetReq.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

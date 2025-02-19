@@ -1,0 +1,65 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="CTUDF" Id="{a4a8dafa-a597-4dae-a228-1525f5f6ad5a}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK CTUDF
+(*
+==========================================================
+Auf- und Abwärtszähler mit Faktor
+==========================================================
+
+*)
+
+
+VAR_INPUT
+	 i_b_Cu                      :BOOL;	// Count Up
+	 i_b_Cd                      :BOOL;	// Count Down
+	 i_b_Reset                   :BOOL;	// Reset Counter to Null
+	 i_b_Load                    :BOOL;	// Load Start Value
+	 i_i_StartValue              :INT;	// Start Value
+	 i_i_Faktor                  :INT;	//Zählfaktor
+END_VAR
+VAR_OUTPUT
+	 o_b_Qd                      :BOOL;	// Counter reached Null
+	 o_i_Cv                      :INT;	// Current Counter Value
+END_VAR
+VAR
+	 l_fb_RTrigCu                :R_TRIG;
+	 l_fb_RTrigCd                :R_TRIG;
+	 l_fb_RTrigReset             :R_TRIG;
+	 l_fb_RTrigLoad              :R_TRIG;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+l_fb_RTrigCu(CLK:= i_b_Cu);
+l_fb_RTrigCd(CLK:= i_b_Cd);
+l_fb_RTrigReset(CLK:= i_b_Reset);
+l_fb_RTrigLoad(CLK:= i_b_Load);
+
+// hochzählen
+IF l_fb_RTrigCu.Q THEN
+	o_i_Cv := o_i_Cv + i_i_Faktor;
+END_IF;
+
+// runter zählen
+IF l_fb_RTrigCd.Q THEN
+	o_i_Cv := o_i_Cv - i_i_Faktor;
+END_IF;
+
+// i_b_RESET Zähler
+IF l_fb_RTrigReset.Q THEN
+	o_i_Cv := 0;
+END_IF;
+
+//Load Zähler
+IF l_fb_RTrigLoad.Q THEN
+	o_i_Cv := i_i_StartValue;
+END_IF;
+
+IF o_i_Cv < 0 THEN
+	o_b_Qd := TRUE;
+END_IF;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

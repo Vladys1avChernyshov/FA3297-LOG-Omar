@@ -1,0 +1,576 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_TcpIpClient" Id="{b25f9f07-975d-4805-a7df-82da9f373da9}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_TcpIpClient
+(*
+short description	:	TCPIP CLIENT
+versionNo.			:	3.00a
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2009-10-01
+programmer			:	Gappmaier Michael
+TwinCAT support	:  TC3
+
+(c) BLUM, 2009
+
+changes to version		:	3.00 		on <2019-10-29> by <fste>: - Änderung von grem (V2.24a für TC2) für TC3 übernommen:
+																					  Im Schritt 0 werden nun alle Beckhoff FBs mit Execute False aufgerufen bis diese wieder bereit sind
+																					  Hintergrund: Wenn der Baustein mit i_b_reset zurückgesetzt wurde konnte es sein, dass die Bausteine nicht
+																					  sauber beendet wurden.
+changes to version 		:  2.24 		on <2018-08-20> by <gap>:  - TwinCAT3 / 64Bit
+																					- iterationCounter hinzugefügt
+																					- l_str_VersionTcpIpLib entfernt
+changes to version		:	2.23		on <2015-04-18> by <alt>:  - SocketClose: bei Error kein erneuter Close-Versuch Schritt: 50,170,520
+changes to version		:	2.22		on <2015-04-13> by <gap>:  - Pointer zyklisch beim send und receive übergeben
+changes to version		:	2.21		on <2015-01-10> by <alt>:  - Schritt 110: "l_b_loopCycle" hinzugefügt
+																					- Schritt 110: SocketCloseAll überwachen auf Fehler
+																					- Socket nicht mehr persistent abspeichern
+changes to version		:	2.20		on <2014-11-18> by <alt>:  - i_by_config.5 hinzugefügt 
+																					- timeout für empfang eingebaut
+																					- Konfig Prüfung in Schritt 120 überarbeitet
+changes to version		:	2.10		on <2014-06-18> by <alt>:  - Schritt 500: o_str_status nur beschreiben wenn kein Fehler anliegt.
+																					- "i_dw_ADR_EndString" und "i_udi_SIZE_EndString" hinzugefügt
+																					- FB unabhängig von der globaler Variable "_udi_TcpIp_DataSize" gemacht.
+																					- Variablen entfernt: "l_LastSendBuffer", "l_LastReceiveBuffer", "l_ReceiveBuffer"
+changes to version		:	2.00		on <2014-01-03> by <gap>:  - Variablendeklaration von "SIZE_SendBuffer & SIZE_ReceiveBuffer" bereinigt 
+changes to version		:	1.02 		on <2013-09-05> by <gap>:  - Umgestellt auf Bytearray
+changes to version		:	1.01 		on <2012-02-28> by <gap>:  - reset Kommunikation hinzugefügt
+changes to version		:	1.00 		on <2012-10-22> by <gap>:  - Abfrage Sendung ausführen wenn Daten vorhanden sind (S300)
+																					- Abbau 'handle' bereinigt durch Schritt 30-60
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+functional description:
+	Mit den Funktionsbausteinen können in der TwinCAT SPS Client-Applikationen realisiert werden. 
+	Über das Transmission Control Protocol (TCP) können Daten mit anderen Kommunikationsteilnehmern austauschen.
+
+
+Benötigte Bausteine (siehe Onlinehilfe)
+		TcpIp.lib				
+		FB_SocketConnect
+		FB_SocketSend
+		FB_SocketReceive
+		FB_SocketClose
+
+	TcSystem.lib
+		GETCPUCOUNTER
+
+
+*)
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:T_IPv4Addr:= '127.0.0.1';						(* IP adress of remote server *)
+	i_udi_PortRemoteHost							:UDINT(1..65353):= 2000;						(* Port Kommunikationsaufbau *)
+	i_str_NetIdTcpipServer						:T_AmsNetID;										(* NetID vom TCPIP Server *)
+	i_pvo_ADR_EndString							:PVOID;												(* Daten empfangen bis EndString gefunden wird !!ACHTUNG i_by_config.2 muss FALSE sein!!*)
+	i_udi_SIZE_EndString							:UDINT;												(*	Beispiel Konfigurationen:
+
+																													Beispiel1 - einfachen String suchen: 
+																													l_c_str_EndString:STRING:='$N$R'; -> Endstring der gefunden werden soll
+																													i_dw_ADR_EndString:=ADR(l_c_str_EndString); -> Adresse übergeben 	
+																													i_udi_SIZE_EndString:=LEN(l_c_str_EndString); -> Länge des Suchstrings übergeben
+																													i_by_config.2:=FALSE; -> warten bis Endstring gefunden wurde
+
+																													Beispiel2 - spezielle Abschlusszeichen suchen: 
+																													l_c_by_EndString ARRAY[0..2]OF BYTE:=16#30,16#0,16#30; -> Endstring der gefunden werden soll
+																													i_dw_ADR_EndString:=ADR(l_c_by_EndString); -> Adresse übergeben 	
+																													i_udi_SIZE_EndString:=SIZEOF(l_c_by_EndString); -> Länge des Suchstrings übergeben
+																													i_by_config.2:=FALSE; -> warten bis Endstring gefunden wurde
+
+																													Beispiel3 - nur 1 Paket empfangen: 
+																													Nur warten auf erstes Paket:
+																													i_dw_ADR_EndString:=; -> muss nicht angegeben werden
+																													i_udi_SIZE_EndString:=; -> muss nicht angegeben werden
+																													i_by_config.2:=TRUE; -> nach dem ersten empfangenen Paket fertig*)
+
+	i_pvo_ADR_SendBuffer							:PVOID;												(* Adresse des Sendepuffer *)
+	i_udi_SIZE_SendBuffer						:UDINT;												(* Länge des Sendepuffer *)
+	i_pvo_ADR_ReceiveBuffer						:PVOID;												(* Adresse des Empfangspuffer *)
+	i_udi_SIZE_ReceiveBuffer					:UDINT;												(* Länge des Empfangspuffer *)
+	i_b_execute										:BOOL;												(* start *)
+	i_by_config										:BYTE;												(* Konfigurationen
+																													0 0 0 0  0 0 0 0
+																						                         | | 	| | | |
+																							                      | | 	| | | close handle every transmission		Handle mit dem Server nach jedem Sende-/Empfangsvorgang schließen
+																							                      | | 	| | close existing handle						sollte ein Handle offen sein, dieses zuerst schliessen 
+																							                      | | 	| receive only one packet						nur ein Packet für Empfang nötig
+																														 |	| 	ignore response									Empfangspacket wird nicht abgefragt 
+																														 |	destroy handle											nur Handle schliessen 
+																														 listener mode, no senddata                     nur lauschen	
+																														*)
+	i_b_reset										:BOOL;												(* reset *)
+	i_t_ReceiveTimeout							:TIME:=t#3s;										(* Timout für das Empfangen von Daten *)
+END_VAR
+
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_b_error										:BOOL;												(* Fehler *)
+	o_str_status									:STRING(MAX_STRING_LENGTH);					(* Status Client *)
+	o_udi_LenDataReceive							:UDINT;												(* Anzahl Empfangsdaten *)
+END_VAR
+
+
+VAR
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_usi_iterationCounter						:USINT;												(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycle									:BOOL;												(* Anforderung ausführen des nächsten Schrittes im selben Zyklus *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_Error										:BOOL;												(* interner Fehler *)
+
+	l_fb_re_reset									:R_TRIG;												(* reset Kommunikation *)
+
+	l_fb_SocketConnect 							:FB_SocketConnect;								(* Socket CONNECT *)
+	l_fb_SocketSend								:FB_SocketSend;									(* Socket SEND *)
+	l_fb_SocketReceive							:FB_SocketReceive;								(* Socket RECEIVE *)
+	l_fb_SocketClose								:FB_SocketClose;									(* Socket CLOSE *)
+	l_i_RepetitionCounter						:INT;													(* Wiederholungszähler *)
+	l_i_loops										:INT;													(* Anzahl empfangene Packete *)
+
+	l_b_debug										:BOOL;												(* Debugvariable *)
+
+	l_b_measure_runningtime						:BOOL;												(* Laufzeitmessung aktivieren *)
+	l_fb_cpucounter								:GETCPUCOUNTER;									(* Zyklusticker der CPU  in 100ns *)
+	l_udi_cpucounter_startrec					:UDINT;												(* Zyklusticks beim Start der Messung *)
+	l_r_runningtime								:REAL;												(* Laufzeit Fileschreiben in ms *)
+	l_pvo_ADR_temp									:pvoid;												(* temporärer Adresspeicher *)
+	l_hSocket										:T_HSOCKET;											(* Handle eines geöffneten Sockets *)
+	l_b_Connected									:BOOL;												(* Verbindung zum Server hergestellt *)
+END_VAR
+
+VAR CONSTANT
+	lc_usi_maximumNumberOfIterations				:USINT := USINT#50;					(* Maximale Anzahl von Iterationen der Schrittkette *)
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[FOR l_usi_iterationCounter := 0 TO lc_usi_maximumNumberOfIterations DO l_b_loopCycle := FALSE;
+	
+	CASE l_i_sc OF
+
+		0: (* Init *)
+			l_fb_ton_wait(IN:= FALSE);
+			o_b_busy:= TRUE;
+			o_b_error:= FALSE;
+			l_b_error:= FALSE;
+			o_str_status:= '';
+			l_i_RepetitionCounter:= 0;
+			o_udi_LenDataReceive:= 0;
+			l_fb_SocketConnect(bExecute := FALSE);
+			l_fb_SocketSend(bExecute := FALSE);
+			l_fb_SocketReceive(bExecute := FALSE);
+			l_fb_SocketClose(bExecute := FALSE);
+
+			IF NOT l_fb_SocketConnect.bBusy AND NOT l_fb_SocketSend.bBusy AND NOT l_fb_SocketReceive.bBusy AND NOT l_fb_SocketClose.bBusy THEN
+				l_i_sc:= 20;
+			END_IF
+
+		20: (* Socket noch connect ? *)
+			o_b_busy:= TRUE;
+			IF l_b_Connected THEN
+				l_i_sc:= 30;
+			ELSE
+				l_i_sc:= 70;
+			END_IF
+
+		30: (* config CLOSE *)
+			o_str_status:= 'SOCKET CLOSE';
+			l_fb_SocketClose(
+				sSrvNetId:= i_str_NetIdTcpipServer,
+				hSocket:= l_hSocket,
+				tTimeout:= T#5s,
+				bExecute:= FALSE);
+			l_b_loopCycle:= TRUE;
+			l_i_sc:= 40;
+
+		40: (* start CLOSE *)
+			l_fb_SocketClose(bExecute:= TRUE);
+			IF l_fb_SocketClose.bBusy THEN
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 50;
+			END_IF
+
+		50: (* wait CLOSE *)
+			l_fb_SocketClose(bExecute:= FALSE);
+			IF l_fb_SocketClose.bError OR NOT l_fb_SocketClose.bBusy THEN
+				l_b_Connected:= FALSE;
+				MEMSET( ADR(l_hSocket), 0, SIZEOF(l_hSocket));
+				l_i_RepetitionCounter:= 0;
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 70;
+			END_IF
+
+		70: (* finish CLOSE *)
+			IF NOT i_by_config.4 THEN (* destroy handle*)
+				o_b_busy:= FALSE;
+				l_i_sc:= 100;
+			END_IF
+
+
+		100: (* start *)
+			IF i_b_execute THEN
+				o_b_busy:= TRUE;
+				o_b_error:= FALSE;
+				l_b_error:= FALSE;
+				l_b_loopCycle:= TRUE;
+				o_str_status:= '';
+				IF l_b_measure_runningtime THEN
+					l_fb_cpucounter(cpuCntLoDW=> l_udi_cpucounter_startrec);
+				END_IF
+				IF i_by_config.4 THEN (* destroy handle*)
+					l_i_sc:= 20;
+				ELSE
+					l_i_sc:= 110;
+				END_IF
+			END_IF
+
+			
+		110: (* Konfigurationen prüfen *)
+			l_i_sc:= 130;
+			o_b_error:=FALSE;
+			l_b_loopCycle:= TRUE;
+
+			(* Endstring Konfiguration gültig ? *)
+			IF NOT i_by_config.2 AND  (i_pvo_ADR_EndString <= 0 OR i_udi_SIZE_EndString = 0) THEN
+				o_b_error:= TRUE;
+				l_b_loopCycle:= FALSE;
+				l_i_sc:= 110;
+				o_str_status:= 'endstring or i_by_config.2 invalid';
+			END_IF
+
+			(* SendBuffer/listenerMode Konfiguration gültig ? *)
+			IF (NOT i_by_config.5 AND  (i_pvo_ADR_SendBuffer <= 0 OR i_udi_SIZE_SendBuffer = 0)) OR
+				(i_by_config.5 AND i_udi_SIZE_SendBuffer > 0) THEN
+				o_b_error:= TRUE;
+				l_b_loopCycle:= FALSE;
+				l_i_sc:= 110;
+				o_str_status:= 'sendBuffer or i_by_config.5 invalid';
+			END_IF
+
+			(* ReceiveBuffer Konfiguration gültig ? *)
+			IF  i_pvo_ADR_ReceiveBuffer <= 0 OR i_udi_SIZE_ReceiveBuffer = 0  THEN
+				o_b_error:= TRUE;
+				l_b_loopCycle:= FALSE;
+				l_i_sc:= 110;
+				o_str_status:= 'receiveBuffer pointer or lenght invalid';
+			END_IF
+
+			(*<TC2>* )
+			(* Fehler SocketCloseAll ? *)
+			IF p_task_A.l_fb_TcpIpSocketCloseAll.bError THEN
+				o_b_error:= TRUE;
+				l_b_loopCycle:= FALSE;
+				l_i_sc:= 110;
+				o_str_status:= 'Fehler SocketCloseAll p_task_A';
+			END_IF
+			( *</TC2>*)
+
+			IF NOT i_b_execute THEN
+				l_i_sc:= 0;
+			END_IF
+
+
+		130: (* ABF neue Verbindung aufbauen *)
+			l_b_loopCycle:= TRUE;
+			MEMSET(i_pvo_ADR_ReceiveBuffer, 0, i_udi_SIZE_ReceiveBuffer);
+			IF l_b_Connected THEN
+				IF i_by_config.1 THEN		(* close existing handle *)
+					l_i_sc:= 150;
+				ELSE
+					l_i_sc:= 300;
+				END_IF
+			ELSE
+				l_i_sc:= 200;
+			END_IF
+
+
+		150: (* config CLOSE *)
+			o_str_status:= 'SOCKET CLOSE';
+			l_fb_SocketClose(
+				sSrvNetId:= i_str_NetIdTcpipServer,
+				hSocket:= l_hSocket,
+				tTimeout:= T#5s,
+				bExecute:= FALSE);
+			l_b_loopCycle:= TRUE;
+			l_i_sc:= 160;
+
+		160: (* start CLOSE *)
+			l_fb_SocketClose(bExecute:= TRUE);
+			IF l_fb_SocketClose.bBusy THEN
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 170;
+			END_IF
+
+		170: (* wait CLOSE *)
+			l_fb_SocketClose(bExecute:= FALSE);
+			IF l_fb_SocketClose.bError OR NOT l_fb_SocketClose.bBusy THEN
+				l_b_Connected:= FALSE;
+				MEMSET( ADR(l_hSocket), 0, SIZEOF(l_hSocket));
+				l_i_RepetitionCounter:= 0;
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 200;
+			END_IF
+
+		200: (* config CONNECT *)
+			o_str_status:= 'SOCKET CONNECT';
+			l_fb_SocketConnect(
+				sSrvNetId:= i_str_NetIdTcpipServer,
+				sRemoteHost:= i_str_IpAdrRemoteHost,
+				nRemotePort:= i_udi_PortRemoteHost,
+				tTimeout:= T#45s,
+				bExecute:= FALSE);
+			l_b_loopCycle:= TRUE;
+			l_i_sc:= 210;
+
+		210: (* start CONNECT *)
+			l_fb_SocketConnect(bExecute:= TRUE);
+			IF l_fb_SocketConnect.bBusy THEN
+				l_fb_SocketConnect.bExecute:= FALSE;
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 220;
+			END_IF
+
+		220: (* wait CONNECT *)
+			l_fb_SocketConnect();
+			IF l_fb_SocketConnect.bError THEN
+				IF l_i_RepetitionCounter >= 2 THEN	(* Fehler *)
+					l_i_RepetitionCounter:= 0;
+					o_str_status:= CONCAT('socket connect error ', UDINT_TO_STRING(l_fb_SocketConnect.nErrId));
+					l_i_sc:= 1000;
+				ELSE
+					l_i_RepetitionCounter:= l_i_RepetitionCounter + 1;
+					l_i_sc:= 230;
+				END_IF
+			ELSIF NOT l_fb_SocketConnect.bBusy THEN
+				l_b_Connected:= TRUE;
+				l_hSocket:= l_fb_SocketConnect.hSocket;
+				l_i_RepetitionCounter:= 0;
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 300;
+			END_IF
+
+		230: (* timeout CONNECT *)
+			l_fb_ton_wait(IN:= TRUE, PT:= T#3s);
+			IF l_fb_ton_wait.Q THEN
+				l_fb_ton_wait(IN:= FALSE);
+				l_i_sc:= 200;
+			END_IF
+
+
+		300: (* config SEND *)
+			IF i_udi_SIZE_SendBuffer = 0 THEN	(* da nur Empfang von Daten nötig ist *)
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 400;
+			ELSE
+				o_str_status:= 'SOCKET SEND';
+				l_fb_SocketSend(
+					sSrvNetId:= i_str_NetIdTcpipServer,
+					hSocket:= l_hSocket,
+					pSrc:= i_pvo_ADR_SendBuffer,
+					cbLen:= i_udi_SIZE_SendBuffer,
+					bExecute:= FALSE,
+					tTimeout:= T#5s);
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 310;
+			END_IF
+
+		310: (* start SEND *)
+			l_fb_SocketSend(bExecute:= TRUE,
+								 pSrc:= i_pvo_ADR_SendBuffer,
+								 cbLen:= i_udi_SIZE_SendBuffer);
+			IF l_fb_SocketSend.bBusy THEN
+				l_fb_SocketSend.bExecute:= FALSE;
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 320;
+			END_IF
+
+		320: (* wait SEND *)
+			l_fb_SocketSend(pSrc:= i_pvo_ADR_SendBuffer,
+								 cbLen:= i_udi_SIZE_SendBuffer);
+			IF l_fb_SocketSend.bError THEN
+				IF l_i_RepetitionCounter >= 2 THEN	(* Fehler *)
+					l_i_RepetitionCounter:= 0;
+					o_str_status:= CONCAT('socket send error ', UDINT_TO_STRING(l_fb_SocketSend.nErrId));
+					l_i_sc:= 1000;
+				ELSE
+					l_i_RepetitionCounter:= l_i_RepetitionCounter + 1;
+					l_i_sc:= 330;
+				END_IF
+			ELSIF NOT l_fb_SocketSend.bBusy THEN
+				l_i_RepetitionCounter:= 0;
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 400;
+			END_IF
+
+		330: (* timeout SEND *)
+			l_fb_ton_wait(IN:= TRUE, PT:= T#3s);
+			IF l_fb_ton_wait.Q THEN
+				l_fb_ton_wait(IN:= FALSE);
+				l_i_sc:= 300;
+			END_IF
+
+
+		400: (* config RECEIVE *)
+			o_udi_LenDataReceive:= 0;
+			o_str_status:= 'SOCKET RECEIVE';
+			l_fb_ton_wait(in:=NOT i_by_config.5 ,pt:=i_t_ReceiveTimeout); (* Timout nur anstarten wenn "listener mode" nicht aktiv ist *)
+			l_fb_SocketReceive(
+				sSrvNetId:= i_str_NetIdTcpipServer,
+				hSocket:= l_hSocket,
+				pDest:= i_pvo_ADR_ReceiveBuffer + o_udi_LenDataReceive,
+				cbLen:= MAX(1,i_udi_SIZE_ReceiveBuffer - o_udi_LenDataReceive), (* Len muss mindestens 1 sein, sonst gibt der FB keine Fehler mehr aus *)
+				bExecute:= FALSE,
+				tTimeout:= T#5s);
+			l_i_loops:= 0;
+			l_b_loopCycle:= TRUE;
+			l_i_sc:= 410;
+
+		410: (* start RECEIVE *)
+			l_fb_ton_wait();
+			l_fb_SocketReceive(bExecute:= TRUE,
+									 pDest:= i_pvo_ADR_ReceiveBuffer + o_udi_LenDataReceive,
+									 cbLen:= MAX(1,i_udi_SIZE_ReceiveBuffer - o_udi_LenDataReceive)); (* Len muss mindestens 1 sein, sonst gibt der FB keine Fehler mehr aus *)
+			IF l_fb_SocketReceive.bBusy THEN
+				l_fb_SocketReceive.bExecute:= FALSE;
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 420;
+			END_IF
+			IF l_fb_ton_wait.Q THEN
+					o_str_status:= 'timeout receive';	(* Fehler *)
+					l_fb_ton_wait(IN:= FALSE);
+					l_i_sc:= 1000;
+			END_IF
+
+		420: (* wait RECEIVE *)
+			l_fb_ton_wait();
+			l_fb_SocketReceive(pDest:= i_pvo_ADR_ReceiveBuffer + o_udi_LenDataReceive,
+									 cbLen:= MAX(1,i_udi_SIZE_ReceiveBuffer - o_udi_LenDataReceive)); (* Len muss mindestens 1 sein, sonst gibt der FB keine Fehler mehr aus *)
+			IF l_fb_SocketReceive.bError THEN
+				o_str_status:= CONCAT('socket receive error ', UDINT_TO_STRING(l_fb_SocketReceive.nErrId));
+				l_fb_ton_wait(IN:= FALSE);
+				l_i_sc:= 1000;
+
+			ELSIF NOT l_fb_SocketReceive.bBusy THEN
+				IF l_fb_SocketReceive.nRecBytes > (i_udi_SIZE_ReceiveBuffer - o_udi_LenDataReceive) THEN
+					o_str_status:= 'to many bytes receive';	(* Fehler *)
+					l_fb_ton_wait(IN:= FALSE);
+					l_i_sc:= 1000;
+
+				ELSIF l_fb_SocketReceive.nRecBytes > 0 THEN	(* bytes received *)
+
+					o_udi_LenDataReceive:= o_udi_LenDataReceive + l_fb_SocketReceive.nRecBytes;
+
+					l_i_loops:= l_i_loops + 1;
+					l_b_loopCycle:= TRUE;
+
+					IF i_by_config.2 THEN(* receive only one packet *)
+						l_fb_ton_wait(IN:= FALSE);
+						IF i_by_config.0 THEN	(* close handle every transmission *)
+							l_i_sc:= 500;
+						ELSE
+							l_i_sc:=600;
+						END_IF
+					ELSE
+						l_pvo_ADR_temp:= i_pvo_ADR_ReceiveBuffer + o_udi_LenDataReceive - i_udi_SIZE_EndString;
+						IF  MEMCMP(l_pvo_ADR_temp,i_pvo_ADR_EndString,i_udi_SIZE_EndString)=0 THEN (* endstring found *)
+							l_fb_ton_wait(IN:= FALSE);
+							IF i_by_config.0 THEN	(* close handle every transmission *)
+								l_i_sc:= 500;
+							ELSE
+								l_i_sc:=600;
+							END_IF
+						ELSE
+							l_i_sc:= 410;
+						END_IF
+					END_IF
+
+				ELSIF i_by_config.3 THEN 	(* ignore response*)
+					l_b_loopCycle:= TRUE;
+					l_fb_ton_wait(IN:= FALSE);
+					IF i_by_config.0 THEN	(* close handle every transmission *)
+						l_i_sc:= 500;
+					ELSE
+						l_i_sc:=600;
+					END_IF
+
+				ELSE
+					l_b_loopCycle:= TRUE;
+					l_i_sc:= 410;
+				END_IF
+			END_IF
+			IF l_fb_ton_wait.Q THEN
+					o_str_status:= 'timeout receive';	(* Fehler *)
+					l_fb_ton_wait(IN:= FALSE);
+					l_i_sc:= 1000;
+			END_IF
+
+
+		500: (* config CLOSE *)
+			IF NOT l_b_Error THEN
+				o_str_status:= 'SOCKET CLOSE';
+			END_IF
+			l_fb_SocketClose(
+				sSrvNetId:= i_str_NetIdTcpipServer,
+				hSocket:= l_hSocket,
+				tTimeout:= T#5s,
+				bExecute:= FALSE);
+			l_b_loopCycle:= TRUE;
+			l_i_sc:= 510;
+
+		510: (* start CLOSE *)
+			l_fb_SocketClose(bExecute:= TRUE);
+			IF l_fb_SocketClose.bBusy THEN
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 520;
+			END_IF
+
+		520: (* wait CLOSE *)
+			l_fb_SocketClose(bExecute:= FALSE);
+			IF l_fb_SocketClose.bError OR NOT l_fb_SocketClose.bBusy THEN
+				l_b_Connected:= FALSE;
+				MEMSET( ADR(l_hSocket), 0, SIZEOF(l_hSocket));
+				l_i_RepetitionCounter:= 0;
+				l_b_loopCycle:= TRUE;
+				l_i_sc:= 600;
+			END_IF
+
+		600: (* Übertragungsabschluss *)
+			o_b_error:= l_b_error;
+			o_b_busy:= FALSE;
+			IF l_b_measure_runningtime THEN
+				l_fb_cpucounter();
+				l_r_runningtime:= UDINT_TO_REAL((l_fb_cpucounter.cpuCntLoDW - l_udi_cpucounter_startrec)) / 10000;
+			END_IF
+			IF NOT i_b_execute THEN
+				MEMSET(i_pvo_ADR_SendBuffer, 0, i_udi_SIZE_SendBuffer);
+				l_b_loopCycle:= TRUE;
+				l_i_sc := 100;
+			END_IF
+
+
+		1000: (* Error *)
+			l_b_Error:= TRUE;
+			l_fb_ton_wait(IN:= FALSE);
+			IF NOT l_b_debug THEN
+				IF l_b_Connected THEN
+					l_i_sc:= 500;
+				ELSE
+					l_i_sc:= 600;
+				END_IF
+			END_IF
+
+	END_CASE
+		
+	IF NOT l_b_loopCycle THEN
+		EXIT;
+	END_IF
+
+END_FOR
+
+	(* reset Kommunikation *)
+	l_fb_re_reset(CLK:= i_b_reset);
+	IF l_fb_re_reset.Q THEN
+		l_i_sc:= 0;
+	END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

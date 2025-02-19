@@ -1,0 +1,62 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonStrCmpInterpreter" Id="{f8c3c83f-e51b-4f95-80fb-ac423fab9577}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonStrCmpInterpreter: BOOL
+(*
+short description	:	JSON Special variant for string compare for JSON interpreter
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Funktionsbeschreibung:
+----------------------
+	Dies ist eine spezielle Variante eines String Vergleichs für den JSON Interpreter. Hierbei wird ein Null Terminierter String mit
+	einem String mit einer angegebenen Länge verglichen. Wenn die Strings gleich sind wird TRUE zurückgegeben.
+
+*)
+VAR_INPUT
+	
+	i_ptstr_stringTypRefTable			:POINTER TO ARRAY[0..JSON_Configuration.c_ui_jsonRefMaxLenghtOfSymbol] OF BYTE;	(* String in der Datentyp Reflexions Tabelle *)
+	i_ptstr_stringJson					:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch};	(* String im JSON *)
+	i_ui_lenghtOfStringJson				:UINT;	(* Länge des Strings im JSON *)
+
+END_VAR
+
+VAR
+
+	l_ui_charIdx		:UINT;
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Prüfen ob der String im JSON überhaupt mit der Maximallänge in der Datentyp Reflexions Tabelle auskommt oder ob er 0 ist *)
+IF (i_ui_lenghtOfStringJson > JSON_Configuration.c_ui_jsonRefMaxLenghtOfSymbol) OR (i_ui_lenghtOfStringJson = UINT#0) THEN
+	RETURN;
+END_IF
+
+(* Durch alle Chars iterieren *)
+FOR l_ui_charIdx := UINT#0 TO i_ui_lenghtOfStringJson - UINT#1 DO
+
+	(* Sobald ein char ungeleich ist, den Baustein verlassen *)
+	IF i_ptstr_stringTypRefTable^[l_ui_charIdx] <> i_ptstr_stringJson^[l_ui_charIdx] THEN
+		RETURN;
+	END_IF
+
+END_FOR
+
+(* Prüfen ob der String in der Datentyp Reflexions Tabelle mit einem Null byte abgeschlossen ist *)
+IF i_ptstr_stringTypRefTable^[l_ui_charIdx] = BYTE#0 THEN
+	(* Beide Strings sind gleich und der String in der Datentyp Reflexions Tabelle ist mit Null abgeschlossen *)
+	f_jsonStrCmpInterpreter := TRUE;
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

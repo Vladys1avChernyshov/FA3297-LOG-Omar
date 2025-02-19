@@ -1,0 +1,274 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxGetRefInfo_V1" Id="{0f1b8daf-0e65-4ddb-a840-1a880c36ab91}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+// Functionblock zum Auslesen von Variablen Informationen einer "Reference To"
+// (andere Variablenarten sind ebenfalls möglich)
+==========================================================
+
+:V1.0 AW 050109:
+	- Baustein neu entwickelt, Auslesen von Variablen Informationen, insbesondere von Ursprungsvariablen einer Reference
+	
+*(c) 2017 FPT Systems GmbH*
+*)
+
+FUNCTION_BLOCK FxGetRefInfo_V1
+VAR_INPUT
+	i_any_Variable	: ANY;	// Variable/Object, dessen Informationen ermittelt werden sollen
+	i_b_Start		: BOOL;	// Eine steigende Flanke startet den Baustein
+END_VAR
+VAR_OUTPUT
+	o_b_Busy			: BOOL;				// Baustein aktiv
+	o_b_Done			: BOOL;				// Baustein ist fertig
+	o_b_Err				: BOOL;				// Bausteinfehler
+	o_b_NoValidHandle	: BOOL;				// Eingangsvariable ist eine ungültige Referenz oder ungültiger Zeiger
+	o_str_ErrText		: STRING;			// Fehlertext
+	o_str_Path			: STRING(255);		// Pfad der Variable
+	o_stc_Info			: SYMINFOSTRUCT;	// Infostruktur der Variable
+END_VAR
+VAR
+	l_i_Step					: INT;									// Schrittzähler
+	l_uli_Addr					: ULINT;								// Adresse der Variable im Speicher
+	l_uli_Size					: ULINT;								// Größe der Variable im Speicher
+	l_fb_AdsRWEx				: Tc2_System.ADSRDWRTEX;				// Baustein zum Ausführen von ADS Read/Write Commands
+	l_b_StartRW					: BOOL;									// Positive Flanke startet den Lese/Schreib Baustein
+	l_fb_ReadSymbolInfoByName	: Tc2_Utilities.PLC_ReadSymInfoByName;	// Baustein zum Auslesen von Symbolinformationen via Variablenname
+	l_b_StartReadSymbolInfo		: BOOL;									// Positive Flanke startet den ReadSymbolInfo Baustein
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Call SubFBs
+M_CallFBs();
+
+// StepChain
+CASE l_i_Step OF
+	
+	0:	// idle
+	
+		// Signale zurücksetzen
+		l_b_StartRW				:= FALSE;
+		l_b_StartReadSymbolInfo	:= FALSE;
+		
+		// Warte auf Startsignal
+		IF i_b_Start
+		THEN
+			// Baustein Signale rücksetzen, Busy setzen
+			o_b_Busy			:= TRUE;
+			o_b_Done			:= FALSE;
+			o_b_Err				:= FALSE;
+			o_b_NoValidHandle	:= FALSE;
+			o_str_ErrText		:= '';
+			o_str_Path			:= '';
+			MEMSET(ADR(o_stc_Info), 0, SIZEOF(o_stc_Info));
+			
+			l_uli_Addr	:= i_any_Variable.pValue;			// Speicheradresse erfassen
+			l_uli_Size	:= TO_ULINT(i_any_Variable.diSize);	// Größe der Speicherdaten erfassen
+			
+			// next step
+			l_i_Step	:= 1;
+		END_IF
+		
+		
+	1:	// get symbol name
+		
+		// Auf Nullpointer prüfen
+		IF 		l_uli_Addr <> 0
+			AND l_uli_Size <> 0
+		THEN
+			// Starte ReadWrite Baustein
+			l_b_StartRW	:= TRUE;
+				
+			// Warte bis Baustein aktiv ist
+			IF l_fb_AdsRWEx.BUSY
+			THEN
+				l_b_StartRW	:= FALSE;
+				l_i_Step	:= 2;
+			END_IF
+		ELSE
+			// Error setzen
+			o_str_ErrText 		:= 'symbol handle not valid';
+			o_b_Err				:= TRUE;
+			o_b_NoValidHandle	:= TRUE;
+			l_i_Step			:= 99;
+		END_IF
+		
+		
+	2:	// Warten bis Symbolname gelesen wurde
+		
+		// Baustein nicht mehr busy
+		IF NOT l_fb_AdsRWEx.BUSY
+		THEN
+			// kein Bausteinfeher, nächster Schritt
+			IF NOT l_fb_AdsRWEx.ERR
+			THEN
+				l_i_Step	:= 3;
+			ELSE
+				// Bei Bausteinfehler ErrorText und ErrorBit setzen und in Schritt 99 springen
+				o_str_ErrText := CONCAT('ProgramError during reading symbol name, AdsError ADSRDWRTEX: ',TO_STRING(l_fb_AdsRWEx.ERRID));
+				o_b_Err			:= TRUE;
+				l_i_Step		:= 99;
+			END_IF
+		END_IF
+		
+		
+	3:	// read symbol information
+		
+		// Starte ReadSymbolInfo Baustein
+		l_b_StartReadSymbolInfo	:= TRUE;
+			
+		// Warte bis Baustein aktiv ist
+		IF l_fb_ReadSymbolInfoByName.BUSY
+		THEN
+			l_b_StartReadSymbolInfo	:= FALSE;
+			l_i_Step				:= 4;
+		END_IF
+		
+		
+	4:	// Warten bis Symbolinformationen gelesen wurden
+	
+		// Baustein nicht mehr busy
+		IF NOT l_fb_ReadSymbolInfoByName.BUSY
+		THEN
+			// kein Bausteinfeher, nächster Schritt
+			IF NOT l_fb_ReadSymbolInfoByName.ERR
+			THEN
+				l_i_Step	:= 99;
+			ELSE
+				// Bei Bausteinfehler ErrorText und ErrorBit setzen und in Schritt 99 springen
+				o_str_ErrText := CONCAT('ProgramError during reading symbol information, AdsError PLC_ReadSymInfoByName: ',TO_STRING (l_fb_ReadSymbolInfoByName.ERRID));
+				o_b_Err			:= TRUE;
+				l_i_Step		:= 99;
+			END_IF
+		END_IF
+			
+	99: // Finish
+		
+		// Reset Busy
+		o_b_Busy	:= FALSE;
+		// Done setzen, falls kein Error anliegt
+		o_b_Done	:= NOT o_b_Err;
+		
+		// Warten bis Startsingal zurückgesetzt wurde, dann zurück zu idle Step
+		IF NOT i_b_Start
+		THEN
+			l_i_Step	:= 0;
+		END_IF
+END_CASE]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{044fc3f9-8732-4bfb-aa70-f3d1b79516ad}" />
+    <Method Name="M_CallFBs" Id="{20cd72d9-4252-4f1f-b6b5-30db45706bf4}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_CallFBs : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Aufruf des ADS ReadWrite Bausteins
+// Read 16x40A1: Symbol Name
+// WriteLen = 16 (Grund unbekannt)
+l_fb_AdsRWEx(
+	NETID		:= '',
+	PORT		:= TwinCAT_SystemInfoVarList._AppInfo.AdsPort,
+	IDXGRP		:= 16#40A1,
+	IDXOFFS		:= 0,
+	WRITELEN	:= 16,
+	READLEN		:= SIZEOF(o_str_Path),
+	SRCADDR		:= ADR(l_uli_Addr),
+	DESTADDR	:= ADR(o_str_Path),
+	WRTRD		:= l_b_StartRW,
+	TMOUT		:= );
+	
+// Aufruf Baustein ReadSymbolInfoByName
+l_fb_ReadSymbolInfoByName(
+	NETID	:= ,
+	PORT	:= TwinCAT_SystemInfoVarList._AppInfo.AdsPort,
+	SYMNAME	:= o_str_Path,
+	START	:= l_b_StartReadSymbolInfo,
+	TMOUT	:= ,
+	SYMINFO	=> o_stc_Info);]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxGetRefInfo_V1">
+      <LineId Id="166" Count="0" />
+      <LineId Id="168" Count="0" />
+      <LineId Id="167" Count="0" />
+      <LineId Id="9" Count="0" />
+      <LineId Id="38" Count="0" />
+      <LineId Id="41" Count="1" />
+      <LineId Id="46" Count="0" />
+      <LineId Id="172" Count="0" />
+      <LineId Id="171" Count="0" />
+      <LineId Id="175" Count="0" />
+      <LineId Id="184" Count="0" />
+      <LineId Id="47" Count="0" />
+      <LineId Id="43" Count="1" />
+      <LineId Id="66" Count="3" />
+      <LineId Id="254" Count="0" />
+      <LineId Id="210" Count="2" />
+      <LineId Id="70" Count="0" />
+      <LineId Id="48" Count="0" />
+      <LineId Id="52" Count="0" />
+      <LineId Id="50" Count="0" />
+      <LineId Id="71" Count="0" />
+      <LineId Id="53" Count="0" />
+      <LineId Id="45" Count="0" />
+      <LineId Id="54" Count="0" />
+      <LineId Id="178" Count="0" />
+      <LineId Id="55" Count="0" />
+      <LineId Id="73" Count="3" />
+      <LineId Id="78" Count="0" />
+      <LineId Id="164" Count="0" />
+      <LineId Id="96" Count="0" />
+      <LineId Id="98" Count="3" />
+      <LineId Id="165" Count="0" />
+      <LineId Id="103" Count="0" />
+      <LineId Id="102" Count="0" />
+      <LineId Id="81" Count="0" />
+      <LineId Id="85" Count="0" />
+      <LineId Id="82" Count="0" />
+      <LineId Id="253" Count="0" />
+      <LineId Id="83" Count="1" />
+      <LineId Id="77" Count="0" />
+      <LineId Id="104" Count="0" />
+      <LineId Id="179" Count="0" />
+      <LineId Id="105" Count="4" />
+      <LineId Id="213" Count="0" />
+      <LineId Id="111" Count="1" />
+      <LineId Id="114" Count="1" />
+      <LineId Id="214" Count="0" />
+      <LineId Id="121" Count="0" />
+      <LineId Id="120" Count="0" />
+      <LineId Id="119" Count="0" />
+      <LineId Id="113" Count="0" />
+      <LineId Id="110" Count="0" />
+      <LineId Id="176" Count="0" />
+      <LineId Id="180" Count="0" />
+      <LineId Id="177" Count="0" />
+      <LineId Id="183" Count="0" />
+      <LineId Id="186" Count="7" />
+      <LineId Id="185" Count="0" />
+      <LineId Id="194" Count="3" />
+      <LineId Id="199" Count="2" />
+      <LineId Id="217" Count="0" />
+      <LineId Id="202" Count="3" />
+      <LineId Id="215" Count="0" />
+      <LineId Id="206" Count="3" />
+      <LineId Id="198" Count="0" />
+      <LineId Id="72" Count="0" />
+      <LineId Id="56" Count="3" />
+      <LineId Id="86" Count="0" />
+      <LineId Id="60" Count="1" />
+      <LineId Id="216" Count="0" />
+      <LineId Id="62" Count="1" />
+      <LineId Id="65" Count="0" />
+      <LineId Id="64" Count="0" />
+      <LineId Id="40" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGetRefInfo_V1.M_CallFBs">
+      <LineId Id="16" Count="1" />
+      <LineId Id="31" Count="0" />
+      <LineId Id="6" Count="9" />
+      <LineId Id="5" Count="0" />
+      <LineId Id="32" Count="8" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

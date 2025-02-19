@@ -1,0 +1,369 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_bps2Logger" Id="{c06e8d94-dd14-4e29-b2ab-b2a338e4ae3b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_bps2Logger
+(*
+short description	:	BPS JSON logger
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, JSON, BPS JSON
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Bausteil loggt div. Operationen / übertragenen Daten eines BPS JSON Bausteines für die Fehlerdiagnose.
+	ACHTUNG: Der Baustein stellt den Performance Mode des BPS Bausteines auf relaxed (=Langsamer) um.
+
+Anwendung:
+----------
+	Baustein Parametrieren und den BPS JSON Baustein, der Aufgezeichnet werden soll, anhängen. Im Log Buffer stehen dann die geloggten Daten.
+
+*)
+VAR_IN_OUT
+
+	io_fb_bps2		:fb_bps2;	(* BPS JSON Baustein, der aufgezeichnet werden soll *)
+
+END_VAR
+
+VAR_INPUT
+
+	i_b_enable									:BOOL;	(* Logging aktivieren *)
+	i_b_clearLogBuffer						:BOOL;	(* Log löschen (1nen Zyklus setzen - wird intern gelöscht) *)
+	i_b_logJsonStrings						:BOOL := TRUE;	(* Sollen die JSON Strings auch mitgeloggt werden *)
+
+END_VAR
+
+VAR_OUTPUT
+
+	o_str_logBuffer		:ARRAY[1..BPS2Logger_Configuration.c_ui_bps2Logger_nbOfLogBufferEntries] OF STRING(BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry);	(* Log Puffer *)
+
+END_VAR
+
+VAR
+
+	l_pt_currentSystemTime				:POINTER TO TIMESTRUCT;	(* Zeiger auf aktuelle Systemzeit *)
+	
+	l_fb_fTrig_enable						:F_TRIG;
+	
+	l_fb_rTrig_socketConnect			:R_TRIG;
+	l_fb_fTrig_socketDisconnect		:F_TRIG;
+	l_fb_rTrig_socketConnect_error	:R_TRIG;
+	l_fb_rTrig_sendData					:R_TRIG;
+	l_fb_rTrig_sendData_error			:R_TRIG;
+	l_fb_fTrig_receive					:F_TRIG;
+	l_fb_rTrig_receive_error			:F_TRIG;
+	
+	l_fb_rTrig_error						:R_TRIG;
+	l_fb_rTrig_sendError					:R_TRIG;
+	l_fb_rTrig_receiveError				:R_TRIG;
+	
+	l_fb_rTrig_messageReceivedSuccessfully		:R_TRIG;
+	l_fb_rTrig_partialMessageReceived			:R_TRIG;
+	l_fb_rTrig_receivedDataContainsNoJson		:R_TRIG;
+	
+	l_i_lenPreamble					:INT;
+	l_previousPerformanceMode		:enBps2PerformanceMode;
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Wenn "enable" wieder ausgeschaltet wird, dann den Performance mode wieder zurückstellen *)
+l_fb_fTrig_enable(CLK := i_b_enable);
+IF l_fb_fTrig_enable.Q THEN
+	io_fb_BPS2.i_performanceMode := l_previousPerformanceMode;
+END_IF
+
+IF i_b_enable THEN
+	(* Logging ist aktiviert *)
+	(* Performance Mode auf relaxed stellen *)
+	io_fb_BPS2.i_performanceMode := enBps2PerformanceMode.bps2PM_relaxed;
+	
+	(* Zeiger auf aktuellen Systemzeit *)
+	l_pt_currentSystemTime := ADR(_TimeStamp);
+	
+	l_fb_rTrig_socketConnect(CLK := io_fb_BPS2.l_fb_IPscTcpClientSocket.o_b_connected);
+	IF l_fb_rTrig_socketConnect.Q THEN
+		a_shiftLogBuffer();
+	
+		o_str_logBuffer[1] :=
+			CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), CONCAT(' #CONN# Socket Connected. Socket: ',
+					 DATA_TO_HEXSTR(
+						pData 	:= ADR(io_fb_BPS2.l_fb_IPscTcpClientSocket.o_socket),
+						cbData 	:= MIN(SIZEOF(io_fb_BPS2.l_fb_IPscTcpClientSocket.o_socket), BPS2Logger_Configuration.c_ui_bps2Logger_maxDataLogLength),
+						bLoCase	:= FALSE
+					 )));
+	END_IF
+	
+	l_fb_fTrig_socketDisconnect(CLK := io_fb_BPS2.l_fb_IPscTcpClientSocket.o_b_connected);
+	IF l_fb_fTrig_socketDisconnect.Q THEN
+		a_shiftLogBuffer();
+	
+		o_str_logBuffer[1] :=
+			CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #CONN# Socket Disconnected');
+			
+	END_IF
+	
+	l_fb_rTrig_socketConnect_error(CLK := io_fb_BPS2.l_fb_IPscTcpClientSocket.o_b_error);
+	IF l_fb_rTrig_socketConnect_error.Q THEN
+	
+		a_shiftLogBuffer();
+
+		o_str_logBuffer[1] :=
+			CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), CONCAT(' #CONN# Socket Connect Error. ErrorId: ',
+					 UDINT_TO_STRING(io_fb_BPS2.l_fb_IPscTcpClientSocket.o_udi_adsErrorId)));
+
+	END_IF
+	
+	IF i_b_logJsonStrings THEN
+	
+		l_fb_rTrig_sendData(CLK := io_fb_BPS2.l_fb_IPscTcpSocketSend.o_b_busy);
+		IF l_fb_rTrig_sendData.Q THEN
+	
+			a_shiftLogBuffer();
+			
+			o_str_logBuffer[1] 	:= CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #SDAT# ');
+			l_i_lenPreamble 		:= LEN(o_str_logBuffer[1]);
+			
+			MEMCPY(
+				destAddr	:= ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble),
+				srcAddr	:= io_fb_BPS2.l_fb_IPscTcpSocketSend.i_pvo_sendBlock, 
+				n			:= MIN(io_fb_BPS2.l_fb_IPscTcpSocketSend.i_udi_sizeOfSendBlock, BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry - INT_TO_DWORD(l_i_lenPreamble)) 
+			);
+			
+			MEMSET(
+				destAddr := MIN((ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble) + io_fb_BPS2.l_fb_IPscTcpSocketSend.i_udi_sizeOfSendBlock), (ADR(o_str_logBuffer[1]) + BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry)),
+				fillByte := 16#00, 
+				n 			:= 1
+			);
+
+		END_IF
+
+	END_IF
+
+	l_fb_rTrig_sendData_error(CLK := io_fb_BPS2.l_fb_IPscTcpSocketSend.o_b_error);
+	IF l_fb_rTrig_sendData_error.Q THEN
+	
+		a_shiftLogBuffer();
+
+		o_str_logBuffer[1] :=
+			CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), CONCAT(' #SDAT# Send Data Error. ErrorId: ',
+					 UDINT_TO_STRING(io_fb_BPS2.l_fb_IPscTcpSocketSend.o_udi_adsErrorId)));
+
+	END_IF
+
+	IF i_b_logJsonStrings THEN
+
+		l_fb_fTrig_receive(CLK := io_fb_BPS2.l_fb_IPscTcpSocketReceive.o_b_busy);
+		IF l_fb_fTrig_receive.Q THEN
+	
+			IF io_fb_BPS2.l_fb_IPscTcpSocketReceive.o_udi_bytesReceived > 0 THEN
+
+				a_shiftLogBuffer();
+
+				o_str_logBuffer[1] := CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #RECV# ');
+				l_i_lenPreamble 		:= LEN(o_str_logBuffer[1]);
+				
+				MEMCPY(
+					destAddr	:= ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble),
+					srcAddr	:= io_fb_BPS2.l_fb_IPscTcpSocketReceive.i_pvo_receiveBuffer, 
+					n			:= MIN(io_fb_BPS2.l_fb_IPscTcpSocketReceive.o_udi_bytesReceived, BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry - INT_TO_DWORD(l_i_lenPreamble))
+				);
+				
+				MEMSET(
+					destAddr := MIN((ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble) + io_fb_BPS2.l_fb_IPscTcpSocketReceive.o_udi_bytesReceived), (ADR(o_str_logBuffer[1]) + BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry)),
+					fillByte := 16#00, 
+					n 			:= 1
+				);
+
+			END_IF
+
+		END_IF
+	END_IF
+
+	l_fb_rTrig_receive_error(CLK := io_fb_BPS2.l_fb_IPscTcpSocketReceive.o_b_error);
+	IF l_fb_rTrig_receive_error.Q THEN
+
+		IF io_fb_BPS2.l_fb_IPscTcpSocketReceive.o_udi_bytesReceived > 0 THEN
+	
+			a_shiftLogBuffer();
+
+			o_str_logBuffer[1] :=
+				CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), CONCAT(' #RECV# Receive Data Error. ErrorId: ',
+						 UDINT_TO_STRING(io_fb_BPS2.l_fb_IPscTcpSocketReceive.o_udi_adsErrorId)));
+
+		END_IF
+
+	END_IF
+	
+	l_fb_rTrig_error(CLK := io_fb_BPS2.l_stepCounterMainSequence = 102 (* sc_error *));
+	IF l_fb_rTrig_error.Q THEN
+	
+		a_shiftLogBuffer();
+		o_str_logBuffer[1] := CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #MainSC# Error BPSErrorID: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], INT_TO_STRING(io_fb_BPS2.i_clientInterface.bpsErrorId));
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' ADS ErrorId: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], UDINT_TO_STRING(io_fb_BPS2.i_clientInterface.udi_adsErrorId));		
+	
+	END_IF
+	
+	l_fb_rTrig_sendError(CLK := io_fb_BPS2.l_stepCounterSendSequence = 101 (* scS_error *));
+	IF l_fb_rTrig_sendError.Q THEN
+	
+		a_shiftLogBuffer();
+		o_str_logBuffer[1] := CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #SendSC# Error BPSErrorID: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], INT_TO_STRING(io_fb_BPS2.i_clientInterface.sendInterface.bpsErrorId));
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' ADS ErrorId: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], UDINT_TO_STRING(io_fb_BPS2.i_clientInterface.sendInterface.udi_adsErrorId));
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' JSON ErrorId: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], INT_TO_STRING(io_fb_BPS2.i_clientInterface.sendInterface.jsonError.error));
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' JSON additionalErrorInfo: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], UINT_TO_STRING(io_fb_BPS2.i_clientInterface.sendInterface.jsonError.ui_additionalErrorInfo));
+	
+	END_IF
+	
+	l_fb_rTrig_receiveError(CLK := io_fb_BPS2.l_stepCounterReceiveSequence = 101 (* scR_error *));
+	IF l_fb_rTrig_receiveError.Q THEN
+	
+		a_shiftLogBuffer();
+		o_str_logBuffer[1] := CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #ReceiveSC# Error BPSErrorID: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], INT_TO_STRING(io_fb_BPS2.i_clientInterface.receiveInterface.bpsErrorId));
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' ADS ErrorId: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], UDINT_TO_STRING(io_fb_BPS2.i_clientInterface.receiveInterface.udi_adsErrorId));
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' JSON ErrorId: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], INT_TO_STRING(io_fb_BPS2.i_clientInterface.receiveInterface.jsonError.error));
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' JSON additionalErrorInfo: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], UINT_TO_STRING(io_fb_BPS2.i_clientInterface.receiveInterface.jsonError.ui_additionalErrorInfo));
+	
+	END_IF
+	
+	l_fb_rTrig_messageReceivedSuccessfully(CLK := io_fb_BPS2.l_stepCounterReceiveSequence = 14 (* scR_messageReceivedSuccessfully *));
+	IF l_fb_rTrig_messageReceivedSuccessfully.Q THEN
+	
+		IF io_fb_BPS2.l_udi_nbOfReceivedBytes > UDINT#0 THEN
+	
+			a_shiftLogBuffer();
+			o_str_logBuffer[1] := CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #ReceiveSC# Coalesced Message. Remaining Bytes: ');
+			o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], UDINT_TO_STRING(io_fb_BPS2.l_udi_nbOfReceivedBytes));
+			
+			IF i_b_logJsonStrings THEN
+			
+				o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' Remaining message: ');
+	
+				l_i_lenPreamble 		:= LEN(o_str_logBuffer[1]);
+					
+				MEMCPY(
+					destAddr	:= ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble),
+					srcAddr	:= io_fb_BPS2.i_clientInterface.receiveInterface.pvo_receiveBuffer, 
+					n			:= MIN(io_fb_BPS2.l_udi_nbOfReceivedBytes, BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry - INT_TO_DWORD(l_i_lenPreamble))
+				);
+				
+				MEMSET(
+					destAddr := MIN((ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble) + io_fb_BPS2.l_udi_nbOfReceivedBytes), (ADR(o_str_logBuffer[1]) + BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry)),
+					fillByte := 16#00, 
+					n 			:= 1
+				);
+				
+			END_IF
+			
+		END_IF
+	
+	END_IF
+	
+	
+	l_fb_rTrig_partialMessageReceived(CLK := io_fb_BPS2.l_stepCounterReceiveSequence = 17 (* scR_partialMessageReceived *));
+	IF l_fb_rTrig_partialMessageReceived.Q THEN
+	
+		a_shiftLogBuffer();
+		o_str_logBuffer[1] := CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #ReceiveSC# Partial message received. Bytes so far: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], UDINT_TO_STRING(io_fb_BPS2.l_udi_nbOfReceivedBytes));
+		
+		IF i_b_logJsonStrings THEN
+		
+			o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' Partial message: ');
+
+			l_i_lenPreamble 		:= LEN(o_str_logBuffer[1]);
+				
+			MEMCPY(
+				destAddr	:= ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble),
+				srcAddr	:= io_fb_BPS2.i_clientInterface.receiveInterface.pvo_receiveBuffer, 
+				n			:= MIN(io_fb_BPS2.l_udi_nbOfReceivedBytes, BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry - INT_TO_DWORD(l_i_lenPreamble))
+			);
+			
+			MEMSET(
+				destAddr := MIN((ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble) + io_fb_BPS2.l_udi_nbOfReceivedBytes), (ADR(o_str_logBuffer[1]) + BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry)),
+				fillByte := 16#00, 
+				n 			:= 1
+			);
+			
+		END_IF
+
+	END_IF	
+	
+	l_fb_rTrig_receivedDataContainsNoJson(CLK := io_fb_BPS2.l_stepCounterReceiveSequence = 18 (* scR_receivedDataContainsNoJson *));
+	IF l_fb_rTrig_receivedDataContainsNoJson.Q THEN
+	
+		a_shiftLogBuffer();
+		o_str_logBuffer[1] := CONCAT(SYSTEMTIME_TO_STRING(l_pt_currentSystemTime^), ' #ReceiveSC# Received data contains no JSON. Bytes so far: ');
+		o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], UDINT_TO_STRING(io_fb_BPS2.l_udi_nbOfReceivedBytes));
+		
+		IF i_b_logJsonStrings THEN
+		
+			o_str_logBuffer[1] := CONCAT(o_str_logBuffer[1], ' Data: ');
+
+			l_i_lenPreamble 		:= LEN(o_str_logBuffer[1]);
+				
+			MEMCPY(
+				destAddr	:= ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble),
+				srcAddr	:= io_fb_BPS2.i_clientInterface.receiveInterface.pvo_receiveBuffer, 
+				n			:= MIN(io_fb_BPS2.l_udi_nbOfReceivedBytes, BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry - INT_TO_DWORD(l_i_lenPreamble))
+			);
+			
+			MEMSET(
+				destAddr := MIN((ADR(o_str_logBuffer[1]) + INT_TO_DWORD(l_i_lenPreamble) + io_fb_BPS2.l_udi_nbOfReceivedBytes), (ADR(o_str_logBuffer[1]) + BPS2Logger_Configuration.c_ui_bps2Logger_lenghtOfLogBufferEntry)),
+				fillByte := 16#00, 
+				n 			:= 1
+			);
+			
+		END_IF
+
+	END_IF	
+	
+END_IF
+
+(* Log löschen *)
+IF i_b_clearLogBuffer THEN
+	MEMSET(destAddr := ADR(o_str_logBuffer), fillByte := 16#00, n:= SIZEOF(o_str_logBuffer));
+	i_b_clearLogBuffer := FALSE;
+END_IF
+]]></ST>
+    </Implementation>
+    <Action Name="a_shiftLogBuffer" Id="{79c418fc-4655-4391-9de5-7351617e3d0e}">
+      <Implementation>
+        <ST><![CDATA[(* Log Puffer um einen Eintrag verschieben (Schieberegister) *)
+
+MEMMOVE(
+	destAddr := ADR(o_str_logBuffer[2]),
+	srcAddr 	:= ADR(o_str_logBuffer[1]),
+	n 			:= SIZEOF(o_str_logBuffer) - SIZEOF(o_str_logBuffer[1])
+);
+
+MEMSET(
+	destAddr := ADR(o_str_logBuffer[1]),
+	fillByte := 16#00, 
+	n 			:= SIZEOF(o_str_logBuffer[1])
+);
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

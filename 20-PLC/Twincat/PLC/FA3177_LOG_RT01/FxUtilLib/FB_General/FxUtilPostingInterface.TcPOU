@@ -1,0 +1,90 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxUtilPostingInterface" Id="{4ec9f155-0490-4aa1-9b27-d177c4525c01}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxUtilLib
+==========================================================
+Schnittstellen zum Posting-AddIn in FlexOP.
+==========================================================
+Ermöglicht eine einefache zyklische Abspeicherung einer konfigurierbaren
+Variablenliste. Notwendiges AddIn in FlexOP: FxA_Reporting.
+
+:V1_HG_190220:
+	- Grundentwicklung.
+
+*(c) 2019 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxUtilPostingInterface
+VAR_IN_OUT
+	   io_i_Command          :INT;				//Kommandocode für UserInterface
+	   io_i_CommandRet       :INT;			//Returncode vom UserInterface
+END_VAR
+VAR_INPUT
+	   i_b_Active            :BOOL;				//Posting aktiv
+	   i_b_Execute           :BOOL;				//Posting-Anforderung ausführen (zurückseten erst, wenn Done-Flag=true)
+	   i_t_TimeoutComm       :TIME:=T#30S;	//Timeout für Antwort von UserInterface
+	   i_t_DelCmdRetOK       :TIME:=T#1S;		//Entprellzeit für Kommando-Rückgabewert
+	   i_t_DelEnableNewCmd   :TIME:=T#1S; 	//Verzögerungszeit, bis das nächste Kommando ausgeführt werden darf (notwendig, damit AddIn den Wechsel korrekt erkennt)
+END_VAR
+VAR_OUTPUT
+	   o_b_Busy              :BOOL;			//Anforderung gesendet, warten auf Rückinfo
+	   o_b_Done              :BOOL;			//Kommando erfolgreich ausgeführt (nur TRUE, solange Execute ansteht)
+	   o_b_WrnTimeout        :BOOL;			//Maximale Wartezeit überschritten
+	   o_t_Response          :TIME;			//Zeitspanne bis zum Eintreffen der Antwort vom AddIn
+END_VAR
+VAR
+	   l_t_Start             :TIME;
+	   l_fb_TonPostRet       :TON;
+	   l_fb_TonPostTO        :TON;
+	   l_fb_TonEnableNewCmd  :TON;
+	   l_fb_RTrigExecute     :R_TRIG;
+	   l_fb_RTrigTimeout     :R_TRIG;
+END_VAR
+
+VAR PERSISTENT	
+	   lp_i_CountPostTimeout :INT;			//Anzahl aufgetretener Timeouts
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//Kommandoausführung
+l_fb_TonEnableNewCmd(IN:=(io_i_Command=0) AND (io_i_CommandRet=0), PT:=i_t_DelEnableNewCmd, Q=> , ET=> ); //Sicherstellen, dass vor neuem Kommando die Schnittstelle korrekt zurückgesetzt
+
+l_fb_RTrigExecute(CLK:=l_fb_TonEnableNewCmd.Q AND i_b_Execute AND i_b_Active, Q=> );
+IF l_fb_RTrigExecute.Q THEN
+	io_i_Command :=1; 
+	l_t_Start:=TIME();
+	o_t_Response:=T#0S;
+END_IF
+
+IF NOT (i_b_Execute AND i_b_Active) THEN
+	//Schnittstelle zurücksetzen
+	io_i_Command :=0; 
+	io_i_CommandRet :=0;
+END_IF
+
+//Antwort erhalten? verzögerte Auswertung
+l_fb_TonPostRet(IN:=io_i_CommandRet>0, PT:=i_t_DelCmdRetOK, Q=> , ET=> );
+
+//Statusanzeigen
+o_b_Busy:=(io_i_Command>0);
+o_b_Done:=o_b_Busy AND l_fb_TonPostRet.Q;
+
+IF o_b_Busy THEN
+	o_t_Response:=TIME()-l_t_Start;
+END_IF
+
+//Kommunikationsüberwachung
+l_fb_TonPostTO(IN:=io_i_Command>0, PT:=i_t_TimeoutComm, Q=>o_b_WrnTimeout, ET=> );
+l_fb_RTrigTimeout(CLK:=o_b_WrnTimeout, Q=> );
+IF l_fb_RTrigTimeout.Q THEN
+	lp_i_CountPostTimeout:=lp_i_CountPostTimeout+1;
+END_IF
+
+]]></ST>
+    </Implementation>
+    <LineIds Name="FxUtilPostingInterface">
+      <LineId Id="3" Count="33" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

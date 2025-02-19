@@ -1,0 +1,78 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_bps2GetProjectName" Id="{a2e218ca-edbe-4c4c-aaf6-87a38a358d6a}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_bps2GetProjectName : STRING(BPS2.c_usi_bps2NbOfCharsGetProjectName)
+(*
+short description	:	BPS2 (BypassProcessingService JSON)  get project name
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, BPS JSON
+
+Funktionsbeschreibung:
+----------------------
+	Dieser Baustein liest den TwinCAT Projekt Namen aus, wandelt alle Zeichen wenn nötig in Großbuchstaben um und gibt diesen zurück.
+
+Anwendung:
+----------
+	Funktion aufrufen. Als Rückgabewert wird der TwinCAT Projekt Name in Großbuchstraben zurückgegeben.
+
+*)
+VAR
+	
+	l_ptby_srcPtr		:POINTER TO ARRAY[1..MAX_STRING_LENGTH] OF BYTE {flag nowatch};
+	l_ptby_dstPtr		:POINTER TO ARRAY[1..MAX_STRING_LENGTH] OF BYTE {flag nowatch};
+	l_ui_i				:UINT;
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Setze Pointer *)
+l_ptby_srcPtr := ADR(_Appinfo.ProjectName);
+l_ptby_dstPtr := ADR(f_bps2GetProjectName);
+
+(* Durch alle Zeichen iterieren und von Kleinbuchstaben (Falls vorhanden) auf Großbuchstaben umwandeln *)
+(* @Developer: SIZEOF statt der länge verwenden, damit die NULL Terminierung auch mitkopiert wird *)
+FOR l_ui_i := UINT#1 TO MIN(BPS2.c_usi_bps2NbOfCharsGetProjectName, SIZEOF(_Appinfo.ProjectName)) DO
+
+	CASE l_ptby_srcPtr^[l_ui_i] OF
+		(* Kleinbuchstaben und NULL Terminierung behandeln *)
+
+		(* a .. z 		 ä		  ö		ü *)
+		16#61..16#7A, 16#E4, 16#F6, 16#FC:
+
+			l_ptby_dstPtr^[l_ui_i] := l_ptby_srcPtr^[l_ui_i] - 16#20;	(* Wenn -0x20 gerechnet wird, dann wird aus einem Kleinbuchstaben ein Großbuchstaben *)
+	
+		(* Null termination (Ende vom String) *)
+		16#00:
+		
+			l_ptby_dstPtr^[l_ui_i] := l_ptby_srcPtr^[l_ui_i];
+			RETURN;
+			
+	ELSE
+		(* Die restlichen Zeichen 1:1 kopieren *)	
+		l_ptby_dstPtr^[l_ui_i] := l_ptby_srcPtr^[l_ui_i];
+
+	END_CASE
+	
+END_FOR
+
+(* Null Terminierung anhängen, wenn der ProjectName String länger sein sollte, als die Maximallänge des Rückgabestrings *)
+(* @Developer: Sieht hier zwar so aus, als währe das setzen des NULL Bytes ein möglicher Speicherzugriffsfehler, wenn die obere FOR Schleife bis ans Ende
+	von c_usi_bps2NbOfCharsGetProjectName läuft. Jedoch wird bei TwinCAT Impliziert bei jedem String ein Byte mehr allokiert um die NULL Terminierung
+	zu speichern. D.H.: auch wenn wir die ganze Parametrierte Läge verwenden, dann ist dies kein Speicherzugriffsfehler *)
+l_ptby_dstPtr^[l_ui_i] := 16#00;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

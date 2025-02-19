@@ -1,0 +1,200 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <DUT Name="tModulInternal" Id="{8f9b7e74-d681-4505-a7cb-80fcd9b17b69}">
+    <Declaration><![CDATA[TYPE tModulInternal:
+(*
+short description	:	module internal data
+versionNo.			:	1.00
+adaptationNo. 		:	2.00 <= for version control of system-dependent adjustments 
+date					:	????-??-??
+programmer			:	Alge Thomas
+
+(c) BLUM, 2024
+
+Änderung gegenüber	 	:	V1.00 	am <12-06-2024> von <alt> :	Adaption für FPT
+------------------------------------------------------------------------
+changes to adaptation	:	x.00 		on <yyyy-mm-dd> by <xx>: - 
+
+
+
+functional description:
+
+*)
+STRUCT
+
+	(*
+	================
+	GML-CI - CONTROL
+	================
+	*)
+
+	(*
+	ENG:	call GML-CI-handling program
+	GER:	Aufruf des Handling-GML-CI-Bausteines 
+	*)
+	EnableHandling :BOOL;
+
+	(*
+	ENG:	reset SS' in GML-CI-programs
+	GER:	Reset des SSW`s in den GML-CI-Bausteinen 
+	*)
+	ResetSswAndFunctions :BOOL;
+
+	(*
+	ENG:	reset GML-CI-handling program ready
+	GER:	Reset Handling-GML-Baustein fertig 
+	*)
+	ResetHandlingReady :BOOL;
+
+
+	(*
+	ENG:	initial handling sequence is ready 
+	GER:	Fertigmeldung der Initialisierungskette, wird am Ende der Initialisierungskette gesetzt. *)
+	InitialHandlingReady :BOOL;
+
+	(*
+	ENG:	step is ready counter, will be increased with each drop out of step and is used for control functions (hydraulic off,...)
+	GER:	Schritt-Fertig - Zähler, wird bei jedem Schrittwechsel erhöht und dient für Kontrollfunktionen (Hydraulik aus, ... ) 
+	*)
+	FunctionReady_Counter_handling :UINT;
+	FunctionReady_Counter_initialHandlingAndHandling :UINT;
+
+	(*
+	ENG:	GML-CI-break can be set in action steps and branch steps.
+	GER:	Gml-Break, kann bei jedem Aktionsschritt (0) bzw. Verzweigungsschritt (1) gesetzt werden *) 
+	GmlBreak :BOOL;
+	
+		(*
+	ENG:	no action- and branch step active
+	GER:	Kein Aktionsschritt und kein Verzweigungsschritt aktiv *)
+	NoGmlStepActive :BOOL;
+	
+	str32_lockStartInitHandling :ARRAY [1..20] OF STRING(32) := [20('empty')];
+
+	(*
+	==============
+	OPERATION MODE
+	==============
+	*)
+
+	(*
+	ENG:	step forward for SS in GML-CI- functions.
+	GER:	Schritt vorwärts für SSW`s in den GML-Bausteinen 
+	*)
+	StepForward :BOOL;
+
+	(*
+	ENG:	automatic for SSW in GML-CI- functions.
+	GER:	Automatiksignal für SSW`s in den GML-Bausteinen 
+	*)
+	Automatic :BOOL;
+
+	(*
+	ENG:	manual selected
+	GER:	Handbetrieb angewählt 
+	*)
+	b_manualDialled :BOOL;
+
+	(*
+	ENG:	disjunction of all start buttons from module
+	GER:	Veroderung aller Modulstarttasten
+	*)
+	Start_direct :BOOL;
+
+
+
+
+
+	(*#Begin-Wiki "energy-DT-1"#*)
+
+	(*
+	ENG:	no emergency stop -> if emergency stop, then emergencyBreak and emergencyBreakPreparation are set too
+	GER:	Kein NOT-HALT -> wenn NOT-HALT ist, dann ist auch NOT-STOPP und NOT-STOPP-Einrichten 
+	*)
+	NoEmergencyStop :BOOL;
+
+
+	(*
+	ENG:	no emergency break
+	GER:	Kein NOT-STOPP 
+	*)
+	NoEmergencyBreak :BOOL;
+
+
+(*
+	ENG:	program stop
+	GER:	Programmstop 
+	*)
+	ProgramStop :BOOL;
+
+	(*
+	ENG:	Start initial sequence after emergency stop, will be set/reset in sequence.
+	GER:	Initialisierungskette durchlaufen nach NOT-HALT, wird im Ablauf gesetzt/zurückgesetzt. 
+	*)
+	InitialingAfterEmergencyStop :BOOL;
+
+	(*
+	ENG:	Start initial sequence after emergency break, will be set/reset in sequence.
+	GER:	Initialisierungskette durchlaufen nach Not-Stopp, wird im Ablauf gesetzt/zurückgesetzt. 
+	*)
+	InitialingAfterEmergencyBreak :BOOL;
+
+	(*
+	ENG:	Start initial sequence (only when no "lockStartInitHandling" is present!)
+			can be set by user and leads to an automatic start of initial sequence when module has "automatic" mode.
+	GER:	Initialisierungskette starten (nur wenn kein "lockStartInitHandling" ansteht!)
+			kann vom Anwender gesetzt werden, führt zu einem automatischen Anfahren der Grundstellung falls Modul Betriebsart "Automatik hat" 
+	*)
+	startInitHandling :BOOL;
+
+	(*
+	ENG:	Start initial sequence (only when no "lockStartInitHandling" is present!)
+			can be set by user and leads to an automatic start of initial sequence plus activation of the necessary operating mode. 
+	GER:	Initialisierungskette starten (nur wenn kein "lockStartInitHandling" ansteht!)
+			kann vom Anwender gesetzt werden, führt zu einem automatischen Anfahren der Grundstellung plus Aktivierung eines dazu erforderlichen Betriebsmodus 
+	*)
+	startInitHandlingWithOperationMode :BOOL;
+
+
+
+	(*
+	ENG:	module is empty (no parts in Module (is parametrized in p_task_C_user_ix)
+	GER: 	Modul ist leer (keine Teile im Modul (wird in p_task_C_user_ix parametriert) 
+	*)
+	b_handlingIsEmpty :BOOL;
+
+	(*
+	ENG:	manual selection from VB-A-Panel
+	GER:	Handanwahl vom VB-APult 
+	*)
+	ManualSelection_VB :BOOL;
+
+	(*
+	ENG:	start from  VB-A-Panel
+	GER:	Start vom VB-APult 
+	*)
+	Start_VB :BOOL;
+
+	(*
+	ENG:	automatic from VB-A-Panel
+	GER:	Automatik vom VB-APult 
+	*)
+	AutomaticSelection_VB :BOOL := TRUE;
+
+	(*
+	ENG:	error lamp on VB-A-Panel
+	GER:	Störungslampe VB-APult 
+	*)
+	Errorlamp_VB :BOOL;
+
+	(*
+	ENG:	start VB-A-Panel
+	GER:	Startlampe VB-APult 
+	*)
+	Startlamp_VB :BOOL;
+		
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

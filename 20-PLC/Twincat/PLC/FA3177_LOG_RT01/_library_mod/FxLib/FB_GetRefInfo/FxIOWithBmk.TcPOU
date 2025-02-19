@@ -1,0 +1,230 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxIOWithBmk" Id="{9ddab83f-666f-457e-a227-d51638c3afe2}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'} 
+FUNCTION_BLOCK FxIOWithBmk
+(*
+Funktionsbeschreibung:
+Mit Hilfe dieses FBs werden zusätzliche Informationen im Kommentar zu einer angehängten Variable am Eingang "i_ref_b_Signal" ausgelesen.
+Der Kommentar muss wie im Baustein "F_ExtractBMK" beschrieben definiert sein.
+Um auf das Signal zugreifen zu können, sollten die abgeleiteten FBs "FxIWithBmk" und "FxOWithBmk" verwendet werden.
+Die BMK wird beim OnlineChange aktualisiert.
+*)
+
+VAR_INPUT
+	i_ref_b_Signal            	:REFERENCE TO BOOL; 			//Variable für die die Zusatzinformationen gelesen werden sollen als Refernz.
+	i_str_ReplacementBMK			:STRING;                		//Wenn statt der BMK des Sensors eine andere BMK angezeigt werden soll, kann diese hier übergeben werden.
+	i_ref_stc_MsgControl	    	:REFERENCE TO stc_MsgControl;	// Referenz zu Messagecontrol der Component	
+END_VAR
+VAR_OUTPUT
+	o_str_ErrorString	: STRING;		//interner Fehler
+	o_str_BMK			: STRING(255);	//Ermittelte BMK	
+	o_str_Description	: STRING(255);	//Beschreibung aus dem Kommentar ermittelt
+END_VAR
+VAR
+	//BMK Ermittlung
+	l_fb_ExtractBMKInfo        :FxGetRefInfo_V1;	        // Baustein zur Erfassung der Variableninfos der physischen Ein- und Ausgänge
+	l_i_StepCounterGetRefInfo  :(scGetRef_Idle:=0,		//Stepcounter für die Schrittkette zur Variablenermittlung
+                                 scGetRef_StartGetRefInfo:=1,
+                                 scGetRef_WaitForDone:=2,
+                                 scGetRef_Error):=0;
+																  
+ 	l_b_ReadBMKErr            	:BOOL;     			//Es ist ein Fehler beim Auslesen der BMK Info aus dem Kommentarbereich der Variable aufgetreten	
+	l_fb_MessageConfigErr		:FxMessage_V1;		//Warnung: Bewegung Einfahren verriegelt
+
+   {attribute 'instance-path'} 
+   {attribute 'noinit'} 
+  	l_str_Path                  :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 	
+	l_fb_TonError				:TON:=(PT:=T#2S); //Nach Ablauf dieser Zeit wird im Fehlerfall erneut versucht die BMK auszulesen.		   
+	l_udi_OnlineChangeCntLast   :UDINT :=4294967295;	 
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF __ISVALIDREF(i_ref_b_Signal) THEN
+	IF l_udi_OnlineChangeCntLast <> _AppInfo.OnlineChangeCnt THEN
+		l_udi_OnlineChangeCntLast := _AppInfo.OnlineChangeCnt;
+		M_ResetError();
+		l_fb_ExtractBMKInfo(i_any_Variable:= i_ref_b_Signal);
+		l_fb_ExtractBMKInfo(i_b_Start:= FALSE);
+		l_fb_TonError(in:=FALSE);
+	END_IF
+	//BMK Information holen
+	A_GetRefInfos();
+	//Fehlermeldungen ausgeben
+	M_Msg();
+END_IF]]></ST>
+    </Implementation>
+    <Action Name="A_GetRefInfos" Id="{dba85c11-b218-429d-a7a7-ad37b05df053}">
+      <Implementation>
+        <ST><![CDATA[//Hier werden für die angehängten E/As die BMK Informationen aus dem Kommentar geparst.
+
+CASE l_i_StepCounterGetRefInfo OF
+	scGetRef_Idle:
+		;
+		
+	scGetRef_StartGetRefInfo:
+		//Aufruf vorbereiten
+		IF  l_fb_ExtractBMKInfo.i_any_Variable.pValue <> 0 THEN
+			l_fb_ExtractBMKInfo(i_b_Start := TRUE);
+			IF l_fb_ExtractBMKInfo.o_b_Err THEN
+				//Fehler aufgetreten
+				l_i_StepCounterGetRefInfo := scGetRef_Error;
+			ELSIF	l_fb_ExtractBMKInfo.o_b_Busy THEN
+				//Baustein aktiv
+				l_i_StepCounterGetRefInfo := scGetRef_WaitForDone;
+			ELSIF l_fb_ExtractBMKInfo.o_b_Done THEN
+				l_fb_ExtractBMKInfo(i_b_Start := FALSE);
+			END_IF
+		ELSE
+			l_i_StepCounterGetRefInfo := scGetRef_Idle;
+		END_IF
+		
+	scGetRef_WaitForDone:
+					// VarInfo gelesen, BMK extrahieren
+					l_fb_ExtractBMKInfo();
+					IF l_fb_ExtractBMKInfo.o_b_Done THEN
+						o_str_BMK :=	F_ExtractBMK(
+													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+													o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr THEN
+							o_str_BMK := i_str_ReplacementBMK;
+							IF o_str_BMK  = '' THEN
+								o_str_BMK := 'no BMK found, no replacement BMK set!';
+			            		l_i_StepCounterGetRefInfo := scGetRef_Error;
+							ELSE								
+								l_i_StepCounterGetRefInfo := scGetRef_Idle;
+								l_fb_ExtractBMKInfo(i_b_Start := FALSE);
+							END_IF
+						ELSE
+							l_i_StepCounterGetRefInfo := scGetRef_Idle;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err THEN
+						l_i_StepCounterGetRefInfo := scGetRef_Error;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle THEN
+							o_str_BMK			:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							o_str_BMK			:= gvBMKErrors.gc_str_ErrSensorPosIn;
+						END_IF
+					END_IF
+					
+	scGetRef_Error:;
+		//Prüfbar via P_Error, quittierbar mit M_ResetError()
+
+END_CASE]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_GetBMK" Id="{d1aaf86e-110b-40ed-b009-e022766b9430}">
+      <Declaration><![CDATA[METHOD M_GetBMK : STRING
+VAR_INPUT
+	i_any_GetVarInfo:ANY;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF i_any_GetVarInfo.pValue <> l_fb_ExtractBMKInfo.i_any_Variable.pValue AND l_i_StepCounterGetRefInfo = scGetRef_Idle  THEN
+	l_i_StepCounterGetRefInfo := scGetRef_StartGetRefInfo;
+	l_fb_ExtractBMKInfo(i_any_Variable :=i_any_GetVarInfo);
+ELSE
+	M_GetBMK := o_str_BMK;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Msg" Id="{02759d7b-68f5-4564-aa38-40b3ed59d22e}">
+      <Declaration><![CDATA[METHOD PROTECTED M_Msg
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Fehler Lesen/Extrahieren BMK/SymbolInfo
+o_str_ErrorString := concat('error while reading mmi: ',o_str_BMK);
+IF __ISVALIDREF(i_ref_stc_MsgControl) THEN
+	IF NOT l_fb_MessageConfigErr.P_IsSetUp
+	THEN
+		l_fb_MessageConfigErr.M_SetupInfo(
+			i_di_MsgNo				:= 10000,
+			i_str_Text				:= 'Fehler ReadSymbolInfo/BMK',
+			i_t_DelayOn				:= T#0MS,
+			i_t_DelayOff			:= T#0MS,
+			i_str_WildCard			:= F_BuildWcString(
+										i_str_Wildcard1	:= o_str_BMK,
+										i_str_Wildcard2	:= l_str_Path,
+										i_str_Wildcard3	:= '',
+										i_str_Wildcard4	:= '',
+										i_str_Wildcard5	:= '',
+										i_str_Wildcard6	:= '',
+										i_str_Wildcard7	:= '',
+										i_str_Wildcard8	:= ''),
+			i_ref_stc_MsgControl	:= i_ref_stc_MsgControl);
+	END_IF	
+   l_fb_MessageConfigErr(i_b_Activate := P_Error);
+	// Fehler Lesen/Extrahieren BMK/SymbolInfo
+	// Fehlerausgabe im M_Msg
+	IF 		i_ref_stc_MsgControl.b_Ack
+		AND P_Error
+	THEN
+		M_ResetError();
+		l_fb_ExtractBMKInfo(i_b_Start := FALSE);
+	END_IF
+ELSE
+	//Wenn keine gültige Meldungsschnittstelle übergeben wurde, dann Fehler intern behandeln
+	IF l_i_StepCounterGetRefInfo = scGetRef_Error THEN
+		// Fehler Lesen/Extrahieren BMK/SymbolInfo
+		// Fehlerausgabe im M_Msg
+		l_fb_TonError(in:=TRUE);
+		IF l_fb_TonError.Q THEN
+			l_fb_TonError(in:=FALSE);
+			M_ResetError();
+		END_IF
+	END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ResetError" Id="{e868dd6a-3b56-45db-976b-34f18627789e}">
+      <Declaration><![CDATA[METHOD PUBLIC M_ResetError
+//Löscht Fehler die beim Auslesen der BMK aufgetreten sind.]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[o_str_ErrorString := '';
+l_i_StepCounterGetRefInfo := scGetRef_StartGetRefInfo;]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="P_Error" Id="{a2de9173-799c-40e5-b0ef-96f4433b3194}">
+      <Declaration><![CDATA[PROPERTY PUBLIC P_Error : BOOL]]></Declaration>
+      <Get Name="Get" Id="{7ff3ae4d-8c93-41e5-a5dd-f2f069119aaf}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[P_Error := l_i_StepCounterGetRefInfo = scGetRef_Error;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <LineIds Name="FxIOWithBmk">
+      <LineId Id="3" Count="11" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxIOWithBmk.A_GetRefInfos">
+      <LineId Id="2" Count="55" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxIOWithBmk.M_GetBMK">
+      <LineId Id="3" Count="5" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxIOWithBmk.M_Msg">
+      <LineId Id="3" Count="24" />
+      <LineId Id="44" Count="1" />
+      <LineId Id="28" Count="13" />
+      <LineId Id="2" Count="0" />
+      <LineId Id="48" Count="0" />
+    </LineIds>
+    <LineIds Name="FxIOWithBmk.M_ResetError">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxIOWithBmk.P_Error.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
