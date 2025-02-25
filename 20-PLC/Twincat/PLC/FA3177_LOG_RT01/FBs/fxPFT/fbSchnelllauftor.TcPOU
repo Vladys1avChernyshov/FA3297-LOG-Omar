@@ -11,7 +11,7 @@ VAR_INPUT
 	i_b_DeactivateOpen		: BOOL;					//Deaktiviert das öffnen des Tors
 	i_b_DeactivateClose		: BOOL;					//Deaktiviert das Schließen des Tors
 	
-	i_ref_b_ErrorGate		: REFERENCE TO BOOL;	//Refernz zu: Schnelllauftor Fehler
+	i_ref_b_ErrorGate		: REFERENCE TO BOOL;	//Referenz zu: Schnelllauftor Fehler
 	i_ref_b_GateOpen		: REFERENCE TO BOOL;	//Referenz zu: Schnelllauftor geöffnet
 	i_ref_b_GateClosed		: REFERENCE TO BOOL;	//Referenz zu: Schnelllauftor geschlossen
 	i_ref_b_OpenGate		: REFERENCE TO BOOL;	//Referenz zu: Schnellauftor öffnen		
@@ -42,6 +42,8 @@ VAR
 	l_fb_TON_GateClosed		: TON;
 	l_b_AutoActive			: BOOL;					//todo vcv löschen?
 	l_b_GotoNextState		: BOOL;
+	l_fb_ErrorGate			: FxIWithBmk;
+	l_b_GateNoError			: BOOL;
 END_VAR]]></Declaration>
     <Implementation>
       <ST><![CDATA[//----------------------------------------------------------
@@ -59,7 +61,10 @@ IF NOT i_b_ExtCmdActive THEN
 	A_SFC_Auto();
 	A_SFC_Reset();
 END_IF
-]]></ST>
+
+l_fb_ErrorGate(i_ref_b_Signal:= i_ref_b_ErrorGate,
+	i_b_SignalNegation := TRUE,
+	o_b_Signal => l_b_GateNoError);]]></ST>
     </Implementation>
     <Folder Name="Items" Id="{c12b1978-ed56-496f-82bf-43040904140e}" />
     <Action Name="A_Gate" Id="{a851f0dd-50ca-4f90-ba0c-941e119c5591}" FolderPath="Items\">
@@ -77,9 +82,9 @@ l_fb_Gate(
 	i_b_AutoBw				:= l_b_GateAutoOpen,
 	i_b_DisableFw			:= i_ref_b_GateClosed, 
 	i_b_DisableBw			:= i_ref_b_GateOpen,
-	i_ref_b_DriveOk			:= NOT i_ref_b_ErrorGate, 
-	i_b_CheckDrive			:= l_b_ModeAutoActive OR stc_FxStatusPar.b_ResetActive, 
-	i_b_CheckTOut			:= l_b_ModeAutoActive OR stc_FxStatusPar.b_ResetActive, 
+	i_ref_b_DriveOk			:= l_b_GateNoError, 
+	i_b_CheckDrive			:= l_b_ModeAutoActive OR o_stc_StatusPar.b_ResetActive, 
+	i_b_CheckTOut			:= l_b_ModeAutoActive OR o_stc_StatusPar.b_ResetActive, 
 	ip_t_DelDriveErr		:= T#1S, 
 	ip_t_DelTOutErr			:= T#5s,
 	//Ausgänge
@@ -269,8 +274,8 @@ M_RegisterForExtCmd(l_fb_Gate, 1);]]></ST>
       </Implementation>
     </Method>
     <LineIds Name="fbSchnelllauftor">
-      <LineId Id="893" Count="14" />
-      <LineId Id="9" Count="0" />
+      <LineId Id="996" Count="17" />
+      <LineId Id="953" Count="0" />
     </LineIds>
     <LineIds Name="fbSchnelllauftor.A_Gate">
       <LineId Id="124" Count="1" />
