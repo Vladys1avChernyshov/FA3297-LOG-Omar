@@ -1,0 +1,1460 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- 
+Zu beachtende Regeln:
+1.	Der Stammknoten heißt AddressSpaceConfiguration
+2.	Dieser muss drei Unterknoten besitzen: 
+ 	- Structure
+		In diesem Knoten wird die Struktur der Knoten beschrieben, sowie, auf welche Variablen in Selogica zugegriffen wird. Desweiteren können Methoden konfiguriert werden. 
+		Beim Konfigurieren der Methoden ist darauf zu achten, statische Methoden als Kinder eines Knotens mit der Klasse MethodsFolder zu erstellen. 
+		Methoden die ein Ziel benötigen, sollten als Kinder des Ziels erstellt werden.
+ 	- Users
+		Hier werden User erstellt die zum Login auf dem OPC UA Server verwendet werden können. 
+		Dabei müssen für einen User jeweils sein Benutzername sowie Password angegeben werden. Optional dazu können DefaultRights vergeben werden, dazu später mehr.
+		Außerdem sollten zu jedem User auch Gruppen zugeordnet werden, sodass der Client direkt alle Knoten die der Gruppe zugewiesen sind sehen kann.
+ 	- UserGroups
+		Hier werden Nutzergruppen definiert. Diese Definition besteht aus einer Liste aus AccessRights, welche Rechte der User auf welche Knoten hat.
+-->
+
+<!-- 
+Folgende Rechte können vergeben werden:
+ 	- Browse 
+		Erlaubt es dem Clienten den Damit markierten Knoten zu sehen
+ 	- Add
+		Erlaubt es dem Clienten den Knoten mit der ID hinzuzufügen. Dies bedeutet der Client kann zur Laufzeit des Servers dessen 
+		Adressraum umstrukturieren und sollte damit nur Administrativen Clienten gegeben werden. Desweiteren ist es im Normalfall 
+		unsinnig dieses Recht auf einzelne Nodes zu vergeben und sollte generell nur als Defaultrecht für eine Nutzergruppe vergeben werden.
+ 	- Read
+		Dieses Recht erlaubt es dem Client den Wert des Knotens zu lesen. Dies wird benötigt um z.B. einen Visualisierungsclienten zu schreiben
+ 	- Write
+		Dieses Recht erlaubt es dem Clienten, den aktuellen Wert eines Knotens zu überschreiben. Hier gleit es zu beachten, 
+		dass ein Schreiben des Wertes unter anderem die Funktionsweise der Anlage beeinträchtigen kann. 
+		Dieses Recht sollte nur unter Absprache mit dem Anlagenprogrammierer vergeben werden.
+ 	- Execute
+		Dieses Recht erlaubt Clients das Ausführen der damit dekorierten Methode. Dies kann je nach Methode unterschiedlichste 
+		Auswirkungen bis hin zum Anlagenstillstand zur Folge haben und sollte deshalb ebenfalls nur nach Absprache mit dem Anlagenprogrammierer vergeben werden.
+		
+Generell gilt:
+	Falls ein Client eine Operation auf einem Knoten durchführen will, für die er in seiner Usergruppe nicht explizite Rechte hat, wird auf seinen DefaultRights Eintrag zurückgefallen. 
+	So kann zum Beispiel ein Client mit den DefaultRights Read und Browse den gesamten Adressraum traversieren, ohne für die einzelnen Knoten im Baum explizite Rechte zu bekommen. 
+-->
+
+<AddressSpaceConfiguration>
+	<Structure>
+	
+		<!-- ALS Schnittstelle -->
+		<Node Name="Nodes" Class="Folder">
+			<Node Name="VersionOpcUa" VariableName="[XML:VersionOpcUa]" Type="String"/>
+			<Node Name="VersionSelogica" VariableName="[XML:VersionSelogica]" Type="String"/>
+			<Node Name="RobotType" VariableName="[XML:RobotType]" Type="String"/>
+			<Node Name="VersionControl" VariableName="[XML:VersionControl]" Type="String"/>
+			<Node Name="SerialRobot" VariableName="[XML:SerialRobot]" Type="String"/>
+			<Node Name="SerialControl" VariableName="[XML:SerialControl]" Type="String"/>
+			<Node Name="SerialSmartPad" VariableName="[XML:SerialSmartPad]" Type="String"/>
+			<Node Name="SerialMachine" VariableName="[XML:SerialMachine]" Type="String"/>
+			<!--<Node Name="State" VariableName="ALS_State" Type="Int32"/> vorerst nicht benutzt-->
+			<Node Name="Mode" VariableName="ALS_Mode" Type="Int32"/>
+			<!--<Node Name="ErrorNo" VariableName="ALS_ErrorNo" Type="Int32"/> vorerst nicht benutzt-->
+			<Node Name="AlarmNo" VariableName="ALS_AlarmNo" Type="Int32"/>
+			<Node Name="AlarmKat" VariableName="ALS_AlarmKat" Type="String"/>
+			<Node Name="AlarmText" VariableName="ALS_AlarmText" Type="String"/>
+			<Node Name="ProgramName" VariableName="[XML:ProgramName]" Type="String"/>
+			<Node Name="ArticleName" VariableName="[XML:ArticleName]" Type="String"/>
+			<Node Name="ArticleDesc" VariableName="[XML:ArticleDesc]" Type="String"/>
+			<Node Name="LastCycleTime" VariableName="mSYS_tmCycle1" Type="Double"/>
+			<Node Name="PartsIO" VariableName="mFMFuncParam_Zaehler11" Type="Int32" />
+			<Node Name="PartsNIO" VariableName="mFMFuncParam_Zaehler12" Type="Int32" />
+			<Node Name="OrderName" VariableName="[XML:OrderName]" Type="String"/>
+			<Node Name="TargetQuantity" VariableName="mrALS_TargetQuantity" Type="Int32"/>
+		</Node>	
+		<Node Name="Static Methods" NodeId="ns=2;s=StaticMethods" Class="MethodsFolder">
+			<Node Name="ReadProgram" Class="Method"/>
+			<Node Name="WriteProgram" Class="Method"/>
+			<Node Name="WriteOrder" Class="Method"/>
+			<Node Name="WriteStandstills" Class="Method"/>
+		</Node>	
+		
+		<!-- ATCM Schnittstelle -->
+		<Node Name="Roboter" NodeId="ns=2;s=R1" Class="Folder">				
+			<MessageArrayNode Name="Meldungsliste" NodeId="ns=2;s=Messages" />
+			<Node Name="Betriebsart" NodeId="ns=2;s=OperationMode" VariableName="ALS_Mode" Type="Int32"/>
+			
+			<Node Name="Letzte Zykluszeit" NodeId="ns=2;s=PreviousCycleTime" VariableName="mSYS_tmCycle1" Type="Double" />
+			
+			<Node Name="Zähler" NodeId="ns=2;s=Counters" Class="Folder">
+				<Node Name="Teilezähler IO" NodeId="ns=2;s=CounterIO" VariableName="mFMFuncParam_Zaehler11" Type="Int32" />
+				<Node Name="Teilezähler NIO" NodeId="ns=2;s=CounterNIO" VariableName="mFMFuncParam_Zaehler12" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 1" NodeId="ns=2;s=Counter1" VariableName="mFMFuncParam_Zaehler1" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 2" NodeId="ns=2;s=Counter2" VariableName="mFMFuncParam_Zaehler2" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 3" NodeId="ns=2;s=Counter3" VariableName="mFMFuncParam_Zaehler3" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 4" NodeId="ns=2;s=Counter4" VariableName="mFMFuncParam_Zaehler4" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 5" NodeId="ns=2;s=Counter5" VariableName="mFMFuncParam_Zaehler5" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 6" NodeId="ns=2;s=Counter6" VariableName="mFMFuncParam_Zaehler6" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 7" NodeId="ns=2;s=Counter7" VariableName="mFMFuncParam_Zaehler7" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 8" NodeId="ns=2;s=Counter8" VariableName="mFMFuncParam_Zaehler8" Type="Int32" />
+				<Node Name="Frei konfigurierbarer Zähler 9" NodeId="ns=2;s=Counter9" VariableName="mFMFuncParam_Zaehler9" Type="Int32" />				
+				<Node Name="Frei konfigurierbarer Zähler 10" NodeId="ns=2;s=Counter10" VariableName="mFMFuncParam_Zaehler10" Type="Int32" />
+			</Node>
+			
+			<Node Name="Kennzahlen" NodeId="ns=2;s=KeyFigures" Class="Folder" >		
+			
+				<Node Name="Standardausgänge" NodeId="ns=2;s=BasicOutputs" Class="Folder" >
+					<Node Name="S681C Werkzeugbereich frei" NodeId="ns=2;s=oRZ_S681C" VariableName="oRZ_FreigabeS681C" />	
+					<Node Name="S6328 Stillstand Robot System" NodeId="ns=2;s=oRZ_RobotStandStill" VariableName="oRZ_StillstandRoboter"  />	
+					<Node Name="Ampel Grün" NodeId="ns=2;s=oRZ_SignalLampGreen" VariableName="oRZ_AmpelGruen" />	
+					<Node Name="Ampel Gelb" NodeId="ns=2;s=oRZ_SignalLampYellow" VariableName="oRZ_AmpelGelb" />	
+					<Node Name="Ampel Rot" NodeId="ns=2;s=oRZ_SignalLampRed" VariableName="oRZ_AmpelRot" />
+					<Node Name="Ampel Blau" NodeId="ns=2;s=oRZ_SignalLampBlue" VariableName="oRZ_AmpelBlau" />
+				</Node>	
+				
+				<Node Name="Standardeingänge (kompakt)" NodeId="ns=2;s=BasicInputs_Compact" Class="Folder">
+					<Node Name="DI473 Lichtgitter S681 frei" NodeId="ns=2;s=iRZ_DI473_LightCurtainS681_Free" VariableName="iRZ_LG_S681_Frei_SR" />
+					<Node Name="DI474 Lichtgitter S681 Warnung" NodeId="ns=2;s=iRZ_DI474_LightCurtainS681_Warning" VariableName="iRZ_LG_Warnung_SR" />
+					<Node Name="DI475 Förderband 1 - Taster" NodeId="ns=2;s=iRZ_DI475_Conveyor1_Button" VariableName="iRZ_FB1_Taster_SR" />
+					<Node Name="DI476 Förderband 2 - Taster" NodeId="ns=2;s=iRZ_DI476_Conveyor2_Button" VariableName="iRZ_FB2_Taster_SR" />
+					<Node Name="DI477 Druckluftkontrolle" NodeId="ns=2;s=iRZ_DI477_AirPressureControl" VariableName="iRZ_Druckluftkontrolle_SR" />
+					<Node Name="DI478Absperrventil Druckluft IO" NodeId="ns=2;s=iRZ_DI478_ShutoffValveIO" VariableName="iRZ_AbsperrVent_Peri_SR" />
+					<Node Name="DI479 Bandende frei Förderband 1" NodeId="ns=2;s=iRZ_DI479_Conveyor1_BeltEndFree" VariableName="iRZ_FB1_Bandende_Frei_SR" />
+					<Node Name="DI480 FB2 frei/ Stopp Robot extern" NodeId="ns=2;s=iRZ_DI480_Conveyor2_BeltEndFree_StopRobotExtern" VariableName="iRZ_FB2Frei_RobStopExt_SR" />				
+				</Node>	
+				
+				<Node Name="Standardeingänge" NodeId="ns=2;s=BasicInputs_Standard" Class="Folder">
+					<Node Name="DI65 Störung Not-Aus Masterrelais" NodeId="ns=2;s=DI65_Error_EmergencyStop_MasterRelay" VariableName="iRZ_NotAusMasterNIO" />
+					<Node Name="DI66 Not-Aus 1 OK" NodeId="ns=2;s=DI66_EmergencyStop1_OK" VariableName="iRZ_NotAus1OK" />
+					<Node Name="DI67 Not-Aus 2 OK" NodeId="ns=2;s=DI67_EmergencyStop2_OK" VariableName="iRZ_NotAus2OK"/>
+					<Node Name="DI68 Schutztüre 1 offen" NodeId="ns=2;s=DI68_SafetyDoor1_Open" VariableName="iRZ_Schutztuere1Offen" />
+					<Node Name="DI69 Schutztüre 2 offen" NodeId="ns=2;s=DI69_SafetyDoor2_Open" VariableName="iRZ_Schutztuere2Offen" />
+					<Node Name="DI70 Lichtgitter S681 frei" NodeId="ns=2;s=DI70_LightCurtainS681_Free" VariableName="iRZ_LG_S681_Frei" />
+					<Node Name="DI71 Lichtgitter S681 Warnung" NodeId="ns=2;s=DI71_LightCurtainS681_Warning" VariableName="iRZ_LG_Warnung" />
+					<Node Name="DI72 Druckluftkontrolle" NodeId="ns=2;s=DI72_AirPressureControl" VariableName="iRZ_Druckluftkontrolle" />
+
+					<Node Name="DI73 Leerräumtatser Förderband 1" NodeId="ns=2;s=DI73_Conveyor1_EmptyingButton" VariableName="iRZ_FB1_Taster" />
+					<Node Name="DI74 Leerräumtatser Förderband 2" NodeId="ns=2;s=DI74_Conveyor2_EmptyingButton" VariableName="iRZ_FB2_Taster" />
+					<Node Name="DI75 Bandende frei Förderband 1" NodeId="ns=2;s=DI75_Conveyor1_BeltEndFree" VariableName="iRZ_FB1_Bandende_Frei" />
+					<Node Name="DI76 Bandende frei Förderband 2" NodeId="ns=2;s=DI76_Conveyor2_BeltEndFree" VariableName="iRZ_FB2_Bandende_Frei" />
+					<Node Name="DI77 Alarmeingang" NodeId="ns=2;s=DI77_Alert" VariableName="iRZ_Alarmeingang" />
+					<Node Name="DI78 Schutzkreis SGM OK" NodeId="ns=2;s=DI78_Safety_SGM_OK" VariableName="iRZ_SchutzkreisSGM_OK" />
+					<Node Name="DI79 Absperrventil Druck IO" NodeId="ns=2;s=DI79_ShutoffValveIO" VariableName="iRZ_AbsperrVent_Peri" />
+					<Node Name="DI80 Stopp Roboter extern" NodeId="ns=2;s=DI80_Stop_Robot_Extern" VariableName="iRZ_RobStopExt" />				
+				</Node>				
+				
+				<Node Name="Förderbänder" NodeId="ns=2;s=Conveyors" Class="Folder">
+					<Node Name="Förderband 1" NodeId="ns=2;s=Conveyor1" VariableName="oRZ_Foerderband1" />
+					<Node Name="Förderband 2" NodeId="ns=2;s=Conveyor2" VariableName="oRZ_Foerderband2" />
+					<Node Name="Förderband 1 Leerräumtaster" NodeId="ns=2;s=Conveyor1_EmptyingButton" VariableName="iRZ_FB1_Taster" />
+					<Node Name="Förderband 2 Leerräumtaster" NodeId="ns=2;s=Conveyor2_EmptyingButton" VariableName="iRZ_FB2_Taster" />				
+				</Node>
+				
+				<Node Name="Geräteschnittstelle 1" NodeId="ns=2;s=GSS1" Class="Folder">
+					<Node Name="S2511" VariableName="iGSS1_IN1" />
+					<Node Name="S2512" VariableName="iGSS1_IN2" />
+					<Node Name="S2513" VariableName="iGSS1_IN3" />
+					<Node Name="S2514" VariableName="iGSS1_IN4" />
+					<Node Name="K2511" VariableName="oGSS1_OUT1" />
+					<Node Name="K2512" VariableName="oGSS1_OUT2" />
+					<Node Name="K2513" VariableName="oGSS1_OUT3" />
+					<Node Name="K2514" VariableName="oGSS1_OUT4" />	
+			
+					<Node Name="Handshake" NodeId="ns=2;s=GSS1_HS" Class="Folder">
+						<Node Name="GSS1 Roboter im Überwachungsbereich" NodeId="ns=2;s=GSS1_Robot_in_MonitoredZone" VariableName="iRC_GSS1_Bereichbelegt" />
+						<Node Name="GSS1 Trigger Behälterwechsel" NodeId="ns=2;s=GSS1_Trigger_ContainerChange" VariableName="iRC_GSS1_Trigger" />
+						<Node Name="GSS1 Freigabe Überwachungsbereich" NodeId="ns=2;s=GSS1_MonitoredZone_Clear" VariableName="oRC_GSS1_BereichFreigabe" />
+						<Node Name="GSS1 Zähler zurücksetzen" NodeId="ns=2;s=GSS1_ResetCounter" VariableName="oRC_GSS1_Reset" />
+					</Node>			
+				</Node>	
+				
+				<Node Name="Geräteschnittstelle 2" NodeId="ns=2;s=GSS2" Class="Folder">
+					<Node Name="S2521" VariableName="iGSS2_IN1" />
+					<Node Name="S2522" VariableName="iGSS2_IN2" />
+					<Node Name="S2523" VariableName="iGSS2_IN3" />
+					<Node Name="S2524" VariableName="iGSS2_IN4" />
+					<Node Name="K2521" VariableName="oGSS2_OUT1" />
+					<Node Name="K2522" VariableName="oGSS2_OUT2" />
+					<Node Name="K2523" VariableName="oGSS2_OUT3" />
+					<Node Name="K2524" VariableName="oGSS2_OUT4" />		
+				
+					<Node Name="Handshake" NodeId="ns=2;s=GSS2_HS" Class="Folder">
+						<Node Name="GSS2 Roboter im Überwachungsbereich" NodeId="ns=2;s=GSS2_Robot_in_MonitoredZone" VariableName="iRC_GSS2_Bereichbelegt" />
+						<Node Name="GSS2 Trigger Behälterwechsel" NodeId="ns=2;s=GSS2_Trigger_ContainerChange" VariableName="iRC_GSS2_Trigger" />
+						<Node Name="GSS2 Freigabe Überwachungsbereich" NodeId="ns=2;s=GSS2_MonitoredZone_Clear" VariableName="oRC_GSS2_BereichFreigabe" />
+						<Node Name="GSS2 Zähler zurücksetzen" NodeId="ns=2;s=GSS2_ResetCounter" VariableName="oRC_GSS2_Reset" />
+					</Node>		
+				</Node>	
+				
+				<Node Name="Geräteschnittstelle 3" NodeId="ns=2;s=GSS3" Class="Folder">
+					<Node Name="S2531" VariableName="iGSS3_IN1" />
+					<Node Name="S2532" VariableName="iGSS3_IN2" />
+					<Node Name="S2533" VariableName="iGSS3_IN3" />
+					<Node Name="S2534" VariableName="iGSS3_IN4" />
+					<Node Name="K2531" VariableName="oGSS3_OUT1" />
+					<Node Name="K2532" VariableName="oGSS3_OUT2" />
+					<Node Name="K2533" VariableName="oGSS3_OUT3" />
+					<Node Name="K2534" VariableName="oGSS3_OUT4" />	
+				
+					<Node Name="Handshake" NodeId="ns=2;s=GSS3_HS" Class="Folder">
+						<Node Name="GSS3 Roboter im Überwachungsbereich" NodeId="ns=2;s=GSS3_Robot_in_MonitoredZone" VariableName="iRC_GSS3_Bereichbelegt" />
+						<Node Name="GSS3 Trigger Behälterwechsel" NodeId="ns=2;s=GSS3_Trigger_ContainerChange" VariableName="iRC_GSS3_Trigger" />
+						<Node Name="GSS3 Freigabe Überwachungsbereich" NodeId="ns=2;s=GSS3_MonitoredZone_Clear" VariableName="oRC_GSS3_BereichFreigabe" />
+						<Node Name="GSS3 Zähler zurücksetzen" NodeId="ns=2;s=GSS3_ResetCounter" VariableName="oRC_GSS3_Reset" />
+					</Node>			
+				</Node>	
+				
+				<Node Name="Geräteschnittstelle 4" NodeId="ns=2;s=GSS4" Class="Folder">
+					<Node Name="S2541" VariableName="iGSS4_IN1" />
+					<Node Name="S2542" VariableName="iGSS4_IN2" />
+					<Node Name="S2543" VariableName="iGSS4_IN3" />
+					<Node Name="S2544" VariableName="iGSS4_IN4" />
+					<Node Name="K2541" VariableName="oGSS4_OUT1" />
+					<Node Name="K2542" VariableName="oGSS4_OUT2" />
+					<Node Name="K2543" VariableName="oGSS4_OUT3" />
+					<Node Name="K2544" VariableName="oGSS4_OUT4" />		
+				
+					<Node Name="Handshake" NodeId="ns=2;s=GSS4_HS" Class="Folder">
+						<Node Name="GSS4 Roboter im Überwachungsbereich" NodeId="ns=2;s=GSS4_Robot_in_MonitoredZone" VariableName="iRC_GSS4_Bereichbelegt" />
+						<Node Name="GSS4 Trigger Behälterwechsel" NodeId="ns=2;s=GSS4_Trigger_ContainerChange" VariableName="iRC_GSS4_Trigger" />
+						<Node Name="GSS4 Freigabe Überwachungsbereich" NodeId="ns=2;s=GSS4_MonitoredZone_Clear" VariableName="oRC_GSS4_BereichFreigabe" />
+						<Node Name="GSS4 Zähler zurücksetzen" NodeId="ns=2;s=GSS4_ResetCounter" VariableName="oRC_GSS4_Reset" />
+					</Node>		
+				</Node>	
+				
+				<Node Name="Geräteschnittstelle 5" NodeId="ns=2;s=GSS5" Class="Folder">
+					<Node Name="S2551" VariableName="iGSS5_IN1" />
+					<Node Name="S2552" VariableName="iGSS5_IN2" />
+					<Node Name="S2553" VariableName="iGSS5_IN3" />
+					<Node Name="S2554" VariableName="iGSS5_IN4" />
+					<Node Name="K2551" VariableName="oGSS5_OUT1" />
+					<Node Name="K2552" VariableName="oGSS5_OUT2" />
+					<Node Name="K2553" VariableName="oGSS5_OUT3" />
+					<Node Name="K2554" VariableName="oGSS5_OUT4" />	
+					
+					<Node Name="Handshake" NodeId="ns=2;s=GSS5_HS" Class="Folder">
+						<Node Name="GSS5 Roboter im Überwachungsbereich" NodeId="ns=2;s=GSS5_Robot_in_MonitoredZone" VariableName="iRC_GSS5_Bereichbelegt" />
+						<Node Name="GSS5 Trigger Behälterwechsel" NodeId="ns=2;s=GSS5_Trigger_ContainerChange" VariableName="iRC_GSS5_Trigger" />
+						<Node Name="GSS5 Freigabe Überwachungsbereich" NodeId="ns=2;s=GSS5_MonitoredZone_Clear" VariableName="oRC_GSS5_BereichFreigabe" />
+						<Node Name="GSS5 Zähler zurücksetzen" NodeId="ns=2;s=GSS5_ResetCounter" VariableName="oRC_GSS5_Reset" />
+					</Node>			
+				</Node>	
+				
+				<Node Name="Geräteschnittstelle 6" NodeId="ns=2;s=GSS6" Class="Folder">
+					<Node Name="S2561" VariableName="iGSS6_IN1" />
+					<Node Name="S2562" VariableName="iGSS6_IN2" />
+					<Node Name="S2563" VariableName="iGSS6_IN3" />
+					<Node Name="S2564" VariableName="iGSS6_IN4" />
+					<Node Name="K2561" VariableName="oGSS6_OUT1" />
+					<Node Name="K2562" VariableName="oGSS6_OUT2" />
+					<Node Name="K2563" VariableName="oGSS6_OUT3" />
+					<Node Name="K2564" VariableName="oGSS6_OUT4" />	
+				
+					<Node Name="Handshake" NodeId="ns=2;s=GSS6_HS" Class="Folder">
+						<Node Name="GSS6 Roboter im Überwachungsbereich" NodeId="ns=2;s=GSS6_Robot_in_MonitoredZone" VariableName="iRC_GSS6_Bereichbelegt" />
+						<Node Name="GSS6 Trigger Behälterwechsel" NodeId="ns=2;s=GSS6_Trigger_ContainerChange" VariableName="iRC_GSS6_Trigger" />
+						<Node Name="GSS6 Freigabe Überwachungsbereich" NodeId="ns=2;s=GSS6_MonitoredZone_Clear" VariableName="oRC_GSS6_BereichFreigabe" />
+						<Node Name="GSS6 Zähler zurücksetzen" NodeId="ns=2;s=GSS6_ResetCounter" VariableName="oRC_GSS6_Reset" />
+					</Node>			
+				</Node>			
+			
+				<Node Name="Eingangsüberwachungen" NodeId="ns=2;s=InputMontioring" Class="Folder">
+					<Node Name="IRC 1421 Eingangsüberwachung 1 aktiv" NodeId="ns=2;s=IRC_1421_InputMonitoring1_Active" VariableName="iRC_Ueberw1_Aktiv" />
+					<Node Name="IRC 1422 Eingangsüberwachung 1 ausgelöst" NodeId="ns=2;s=IRC_1422_InputMonitoring1_Triggered" VariableName="iRC_Ueberw1_Ausgeloest" />
+					<Node Name="IRC 1373 Eingangsüberwachung 2 aktiv" NodeId="ns=2;s=IRC_1373_InputMonitoring2_Active" VariableName="iRC_Ueberw2_Aktiv" />
+					<Node Name="IRC 1374 Eingangsüberwachung 2 ausgelöst" NodeId="ns=2;s=IRC_1374_InputMonitoring2_Triggered" VariableName="iRC_Ueberw2_Ausgeloest" />
+					<Node Name="IRC 1375 Eingangsüberwachung 3 aktiv" NodeId="ns=2;s=IRC_1375_InputMonitoring3_Active" VariableName="iRC_Ueberw3_Aktiv" />
+					<Node Name="IRC 1376 Eingangsüberwachung 3 ausgelöst" NodeId="ns=2;s=IRC_1376_InputMonitoring3_Triggered" VariableName="iRC_Ueberw3_Ausgeloest" />
+					<Node Name="IRC 1377 Eingangsüberwachung 4 aktiv" NodeId="ns=2;s=IRC_1377_InputMonitoring4_Active" VariableName="iRC_Ueberw4_Aktiv" />
+					<Node Name="IRC 1378 Eingangsüberwachung 4 ausgelöst" NodeId="ns=2;s=IRC_1378_InputMonitoring4_Triggered" VariableName="iRC_Ueberw4_Ausgeloest" />
+					
+					<Node Name="IRC 1379 Eingangsüberwachung 5 aktiv" NodeId="ns=2;s=IRC_1379_InputMonitoring5_Active" VariableName="iRC_Ueberw5_Aktiv" />
+					<Node Name="IRC 1380 Eingangsüberwachung 5 ausgelöst" NodeId="ns=2;s=IRC_1380_InputMonitoring5_Triggered" VariableName="iRC_Ueberw5_Ausgeloest" />
+					<Node Name="IRC 1381 Eingangsüberwachung 6 aktiv" NodeId="ns=2;s=IRC_1381_InputMonitoring6_Active" VariableName="iRC_Ueberw6_Aktiv" />
+					<Node Name="IRC 1382 Eingangsüberwachung 6 ausgelöst" NodeId="ns=2;s=IRC_1382_InputMonitoring6_Triggered" VariableName="iRC_Ueberw6_Ausgeloest" />
+					<Node Name="IRC 1383 Eingangsüberwachung 7 aktiv" NodeId="ns=2;s=IRC_1383_InputMonitoring7_Active" VariableName="iRC_Ueberw7_Aktiv" />
+					<Node Name="IRC 1384 Eingangsüberwachung 7 ausgelöst" NodeId="ns=2;s=IRC_1384_InputMonitoring7_Triggered" VariableName="iRC_Ueberw7_Ausgeloest" />
+					<Node Name="IRC 1385 Eingangsüberwachung 8 aktiv" NodeId="ns=2;s=IRC_1385_InputMonitoring8_Active" VariableName="iRC_Ueberw8_Aktiv" />
+					<Node  Name="IRC 1386 Eingangsüberwachung 8 ausgelöst" NodeId="ns=2;s=IRC_1386_InputMonitoring8_Triggered" VariableName="iRC_Ueberw8_Ausgeloest"/>				
+				</Node>	
+				
+				<Node Name="Schnittstelle zur KRC" NodeId="ns=2;s=InterfaceToKRC" Class="Folder">
+					<Node Name="Signale zur KRC" NodeId="ns=2;s=SignalsToKRC" Class="Folder">
+						<Node Name="ORC 809 Anforderung Programmnummer lesen" NodeId="ns=2;s=ORC_809_Program_Request_ProgramNumber" VariableName="oRC_AE_PGNO_VALID" />
+						<Node Name="ORC 810 Programm starten oder fortsetzen" NodeId="ns=2;s=ORC_810_Program_Start_Or_Resume" VariableName="oRC_AE_EXT_START" />
+						<Node Name="ORC 811 Programmausfuehrung moeglich" NodeId="ns=2;s=ORC_811_Program_Execution_Possible" VariableName="oRC_AE_MOVE_ENABLE" />
+						<Node Name="ORC 812 Quittieren der Fehlermeldung" NodeId="ns=2;s=ORC_812_Quit_ErrorMessages" VariableName="oRC_AE_CONF_MESS" />
+						<Node Name="ORC 813 Roboterantriebe ausschalten" NodeId="ns=2;s=ORC_813_Drives_Off" VariableName="oRC_AE_DRIVES_OFF" />
+						<Node Name="ORC 814 Roboterantriebe einschalten" NodeId="ns=2;s=ORC_814_Drives_On" VariableName="oRC_AE_DRIVES_ON" />
+						
+						<Node Name="ORC 1033 Programm neu starten" NodeId="ns=2;s=ORC_1033_Program_Restart" VariableName="oRC_PrgReset" />
+						<Node Name="ORC 1034 Anforderung Stop am Zyklusende" NodeId="ns=2;s=ORC_1034_Program_Stop_At_EndOfCycle" VariableName="oRC_StopCycleActive" />
+						<Node Name="ORC 1036 Betriebsart Probe  aktiv" NodeId="ns=2;s=ORC_1036_Program_SimulationMode_Active" VariableName="oRC_SimuActive" />
+						<Node Name="ORC 1037 Betriebsart Satzweise aktiv" NodeId="ns=2;s=ORC_1037_Program_Stepwise_Execution_Active" VariableName="oRC_BASatzweise" />
+						<Node Name="ORC 1038 Starttaste Satzweise" NodeId="ns=2;s=ORC_1038_Program_Execute_NextStep" VariableName="oRC_BASatzweise_Start" />						
+						<Node Name="ORC 1408 Freigabe Zyklusstart" NodeId="ns=2;s=ORC_1408_Program_Enable_CycleStart" VariableName="oRC_SGM_ZyklusFreigabe" />
+					</Node>
+					
+					<Node Name="Signale von der KRC" NodeId="ns=2;s=SignalsFromKRC" Class="Folder">
+						<Node Name="IRC 801 Steuerung bereit" NodeId="ns=2;s=IRC_801_Controller_Ready" VariableName="iRC_RC_RDY" />
+						<Node Name="IRC 802 NOT-AUS-Kreis geschlossen" NodeId="ns=2;s=IRC_802_EmergencyStop_Circuit_Closed" VariableName="iRC_AE_ALARM_STOP" />
+						<Node Name="IRC 803 Bedienerschutzkreis geschlossen" NodeId="ns=2;s=IRC_803_OperatorSafety_Circuit_Closed" VariableName="iRC_AE_USER_SAF" />
+						<Node Name="IRC 804 Roboterantriebe eingeschaltet" NodeId="ns=2;s=IRC_804_Drives_On" VariableName="iRC_AE_PERI_RDY" />
+						<Node Name="IRC 805 Roboter justiert" NodeId="ns=2;s=IRC_805_Robot_Adjusted" VariableName="iRC_AE_ROB_CAL" />
+						<Node Name="IRC 806 Schnittstelle aktiv" NodeId="ns=2;s=IRC_806_Interface_Active" VariableName="iRC_AE_I_O_ACTCONF" />
+						<Node Name="IRC 807 Roboter angehalten" NodeId="ns=2;s=IRC_807_Robot_Stopped" VariableName="iRC_AE_STOPMESS" />
+						
+						<Node Name="IRC 809 NOT-AUS Taster Tableau betätigt" NodeId="ns=2;s=IRC_809_EmergencyStop_Smartpad_Triggered" VariableName="iRC_AE_IntNOTAUS" />
+						<Node Name="IRC 810 Programm aktiv" NodeId="ns=2;s=IRC_810_Program_Active" VariableName="iRC_AE_PRO_ACT" />
+						<Node Name="IRC 811 Anforderung: Neue Programmnummer" NodeId="ns=2;s=IRC_811_Program_Request_New_ProgramNumber" VariableName="iRC_AE_PGNO_REQ" />
+						<Node Name="IRC 812 Programm wird abgearbeitet" NodeId="ns=2;s=IRC_812_Program_Executing" VariableName="iRC_AE_APPL_RUN" />
+						<Node Name="IRC 813 Programmbewegung aktiv" NodeId="ns=2;s=IRC_813_Program_MovementActive" VariableName="iRC_AE_PRO_MOVE" />
+						<Node Name="IRC 814 Roboter in Home-Position" NodeId="ns=2;s=IRC_814_Program_Robot_In_HomePosition" VariableName="iRC_AE_IN_HOME" />
+						<Node Name="IRC 820 Roboter auf programmierter Bahn" NodeId="ns=2;s=IRC_820_Program_Robot_On_ProgrammedPath" VariableName="iRC_AE_ON_PATH" />
+						<Node Name="IRC 821 Roboter nahe der Bahn" NodeId="ns=2;s=IRC_821_Program_Robot_Near_ProgrammedPath" VariableName="iRC_AE_NEAR_POSRET" />
+						<Node Name="IRC 822 Roboter nicht in Bewegung" NodeId="ns=2;s=IRC_822_Robot_Not_Moving" VariableName="iRC_AE_ROB_STOPPED" />
+						<Node Name="IRC 823 Schlüsselschalterstellung T1" NodeId="ns=2;s=IRC_823_KeySwitch_T1" VariableName="iRC_AE_T1" />
+						<Node Name="IRC 824 Schlüsselschalterstellung T2" NodeId="ns=2;s=IRC_824_KeySwitch_T2" VariableName="iRC_AE_T2" />
+						<Node Name="IRC 825 Schlüsselschalterstellung AUT" NodeId="ns=2;s=IRC_825_KeySwitch_AUT" VariableName="iRC_AE_AUT" />
+						<Node Name="IRC 826 Schlüsselschalterstellung EXT" NodeId="ns=2;s=IRC_826_KeySwitch_EXT" VariableName="iRC_AE_EXTERN" />
+						<Node Name="IRC 827 Warnmeldung Akku" NodeId="ns=2;s=IRC_827_Battery_Warning" VariableName="iRC_AE_LAST_BUF_NOK" />
+						<Node Name="IRC 828 Hauptschalter ausgeschaltet" NodeId="ns=2;s=IRC_828_MainSwitch_Off" VariableName="iRC_PowerFail" />
+						<Node Name="IRC 1408 Zykluswechsel" NodeId="ns=2;s=IRC_1408_CycleChange" VariableName="iRC_SGM_Zykluswechsel" />
+						<Node Name="IRC 1423 Förderband 1 einschalten" NodeId="ns=2;s=IRC_1423_Conveyor1_On" VariableName="iRC_Foerderband1An" />
+						<Node Name="IRC 1424 Förderband 2 einschalten" NodeId="ns=2;s=IRC_1424_Conveyor2_On" VariableName="iRC_Foerderband2An" />
+						<Node Name="IRC 1425 Warte auf Starttaste bei BA Satzweise" NodeId="ns=2;s=IRC_1425_Program_StepwiseExecution_WaitingForStart" VariableName="iRC_WaitStartSatzweise" />
+					</Node>
+				</Node>
+				
+				<Node Name="Schnittstelle zur SGM" NodeId="ns=2;s=InterfaceToIMM" Class="Folder">
+					<Node Name="Signale zur SGM" NodeId="ns=2;s=SignalsToIMM" Class="Folder">
+						<Node Name="EM67" NodeId="ns=2;s=SignalsToIMM_EM67" Class="Folder">
+							<Node Name="Freigabe Werkzeug vollständig öffnen" NodeId="ns=2;s=Enable_Complete_MouldOpening" VariableName="oEM67_FormAuf" />
+							<Node Name="K685 Freigabe Werkzeug schließen" NodeId="ns=2;s=K685_Enable_MouldClosing" VariableName="oEM67_FormZu" />
+							<Node Name="K680 Betrieb ohne Robot-System" NodeId="ns=2;s=K680_Operation_Without_Robot" VariableName="oEM67_RobotInaktiv" />
+							<Node Name="K687 Freigabe Auswerfer zurück" NodeId="ns=2;s=K687_Enable_Ejector_Retraction" VariableName="oEM67_Auswerfer_zurueck" />
+							<Node Name="K686 Freigabe Auswerfer vor" NodeId="ns=2;s=K686_Enable_Ejector_Extension" VariableName="oEM67_Auswerfer_vor" />
+							<Node Name="K681 Werkzeugbereich frei" NodeId="ns=2;s=K681_Mould_Area_Clear" VariableName="oEM67_Bereich_frei" />
+							<Node Name="K688 Freigabe Kernzüge 1 einfahren" NodeId="ns=2;s=K688_Enable_CorePull1_Retraction" VariableName="oEM67_Kern1_ein" />
+							<Node Name="K689 Freigabe Kernzüge 1 ausfahren" NodeId="ns=2;s=K689_Enable_CorePull1_Extension" VariableName="oEM67_Kern1_aus" />
+							<Node Name="K692 Freigabe Kernzüge 2 einfahren" NodeId="ns=2;s=K692_Enable_CorePull2_Retraction" VariableName="oEM67_Kern2_ein" />						
+							<Node Name="K693 Freigabe Kernzüge 2 ausfahren" NodeId="ns=2;s=K693_Enable_CorePull2_Extension" VariableName="oEM67_Kern2_aus" />
+						</Node>
+						
+						<Node Name="Standard" NodeId="ns=2;s=SignalsToIMM_Standard" Class="Folder">
+							<Node Name="K3601 Roboter in Eingriff 1" NodeId="ns=2;s=K3601_Robot_in_Procedure1" VariableName="iRC_SGM_E1Aktiv" />
+							<Node Name="K3602 Roboter in Eingriff 2" NodeId="ns=2;s=K3602_Robot_in_Procedure2" VariableName="iRC_SGM_E2Aktiv" />
+							<Node Name="K3603 Roboter in Eingriff 3" NodeId="ns=2;s=K3603_Robot_in_Procedure3" VariableName="iRC_SGM_E3Aktiv" />
+							<Node Name="K3604 Roboter in Eingriff 4" NodeId="ns=2;s=K3604_Robot_in_Procedure4" VariableName="iRC_SGM_E4Aktiv" />
+							<Node Name="K3605 Roboter in Eingriff 5" NodeId="ns=2;s=K3605_Robot_in_Procedure5" VariableName="iRC_SGM_E5Aktiv" />
+							<Node Name="K3606 Roboter in Eingriff 6" NodeId="ns=2;s=K3606_Robot_in_Procedure6" VariableName="iRC_SGM_E6Aktiv" />
+							<Node Name="K3607 Roboter in Eingriff 7" NodeId="ns=2;s=K3607_Robot_in_Procedure7" VariableName="iRC_SGM_E7Aktiv" />
+							<Node Name="K3608 Roboter in Eingriff 8" NodeId="ns=2;s=K3608_Robot_in_Procedure8" VariableName="iRC_SGM_E8Aktiv" />							
+							<Node Name="K3610 Anzahl Eingriffe Bit 0" NodeId="ns=2;s=K3610_Number_of_Procedures_Bit0" VariableName="oSGM_K3610_AnzEingrBit0" />
+							<Node Name="K3611 Anzahl Eingriffe Bit 1" NodeId="ns=2;s=K3611_Number_of_Procedures_Bit1" VariableName="oSGM_K3611_AnzEingrBit1" />
+							<Node Name="K3612 Anzahl Eingriffe Bit 2" NodeId="ns=2;s=K3612_Number_of_Procedures_Bit2" VariableName="oSGM_K3612_AnzEingrBit2" />
+							<Node Name="K3613 Anzahl Eingriffe Bit 3" NodeId="ns=2;s=K3613_Number_of_Procedures_Bit3" VariableName="oSGM_K3613_AnzEingrBit3" />
+							<Node Name="K3626 Programm übernommen" NodeId="ns=2;s=K3626_Program_Accepted" VariableName="oSGM_K3626_ProgDone" />						
+							<Node Name="K3627 Programm bereit" NodeId="ns=2;s=K3608_Program_Ready" VariableName="oSGM_K3627_ProgReady" />
+							<Node Name="K3614 Zykluswechsel Robot-System" NodeId="ns=2;s=K3614_Robot_CycleChange" VariableName="oSGM_K3614_Zykluswechsel" />
+							<Node Name="K3615 Robot-System bereit" NodeId="ns=2;s=K3615_Robot_Ready" VariableName="oSGM_K3615_RobotBereit" />
+							<Node Name="K3616 Alarm Robot" NodeId="ns=2;s=K3616_Robot_Alert" VariableName="oSGM_K3616_AlarmRobot" />
+							<Node Name="K3617 Grundstellungsfahrt erforderlich" NodeId="ns=2;s=K3617_Robot_Reset_Requested" VariableName="oSGM_K3617_ResetReq" />
+							<Node Name="K3618 Schlüsselschalter in Pos." NodeId="ns=2;s=K3618_KeySwitch_in_Position" VariableName="oSGM_K3618_AutomaitkExt" />
+							<Node Name="K3619 Rob. wartet auf Starttaste" NodeId="ns=2;s=K3619_Robot_WaitingForStart" VariableName="oSGM_K3619_WaitStartt" />
+							
+							<Node Name="K3628/29 Roboter nicht in Bewegung" NodeId="ns=2;s=K3628_K3629_Robot_not_Moving" VariableName="oSGM_K3629_RobStopped" />
+							<Node Name="K3641 Einlegeteil eingelegt" NodeId="ns=2;s=K3641_InsertPart_Inserted" VariableName="oSGM_K3641_EinlTEingelegt" />
+							<Node Name="K3642 Fertigteil entnommen" NodeId="ns=2;s=K3642_FinishedPart_Removed" VariableName="oSGM_K3642_FertTEntn" />
+							<Node Name="K3643 Vorbereitungszyklus aktiv" NodeId="ns=2;s=K3643_PreparationCycle_Active" VariableName="oSGM_K3643_VorbZAkt" />
+							<Node Name="K3644 Nachbearbeitungszyklus aktiv" NodeId="ns=2;s=K3644_PostProcessingCycle_Active" VariableName="oSGM_K3644_LeerfahrZAkt" />
+							<Node Name="K3645 Einlegeteil Entnommen" NodeId="ns=2;s=K3645_InsertPart_removed" VariableName="oSGM_K3645_EinlTEntnmn" />
+							<Node Name="K3646 Vorspritzling entnommen" NodeId="ns=2;s=K3646_Preform_removed" VariableName="oSGM_K3646_VorSprEntn" />
+							<Node Name="K3647 Vorspritzling eingelegt" NodeId="ns=2;s=K3647_Preform_inserted" VariableName="oSGM_K3647_VorSprEing" />
+							<Node Name="K3648 Anfahrzyklen Roboter" NodeId="ns=2;s=K3648_Robot_in_StartupCycles" VariableName="oSGM_K3648_AnfahrzyklAkt" />						
+							<Node Name="K3649 Erweiterte Grundstellung aktiv" NodeId="ns=2;s=K3649_Robot_Advanced_Reset_Active" VariableName="oSGMV_K3649_ErwGr_Aktiv" />
+							
+							<Node Name="K3666 Externer Zyklusstopp" NodeId="ns=2;s=K3666_Robot_External_Stop" VariableName="oSGMV_K3666_AnfStopCycleEnd" />
+							<Node Name="K3667 Externer Zyklusstart" NodeId="ns=2;s=K3667_Robot_External_Start" VariableName="oSGMV_K3667_AnfCycleStart" />
+							<Node Name="K3668 Start freifahren extern" NodeId="ns=2;s=K3668_Robot_External_Start Advanced_Reset" VariableName="oSGMV_K3668_StartErGr" />
+							<Node Name="K3669 Standy extern" NodeId="ns=2;s=K3669_Robot_External_Standby" VariableName="oSGMV_K3669_Standby_Extern" />
+							<Node Name="Option Eingriff 9 aktiv" NodeId="ns=2;s=Optional_Procedure9_Actice" VariableName="iRC_SGM_E9Aktiv" />
+							<Node Name="Option Eingriff 10 aktiv" NodeId="ns=2;s=Optional_Procedure10_Actice" VariableName="iRC_SGM_E10Aktiv" />
+							<Node Name="Option Eingriff 11 aktiv" NodeId="ns=2;s=Optional_Procedure11_Actice" VariableName="iRC_SGM_E11Aktiv" />
+							<Node Name="Option Eingriff 12 aktiv" NodeId="ns=2;s=Optional_Procedure12_Actice" VariableName="iRC_SGM_E12Aktiv" />
+						</Node>
+						
+						<Node Name="Kundenspezifische Signale" NodeId="ns=2;s=SignalsToIMM_CustomerSpecific" Class="Folder">		
+							<Node Name="K36XX Kundenausgang 1" NodeId="ns=2;s=K36XX_CustomerSpecific_Output1" VariableName="oSGMV_K36XX_Kundenausg1" />	
+							<Node Name="K36XX Kundenausgang 2" NodeId="ns=2;s=K36XX_CustomerSpecific_Output2" VariableName="oSGMV_K36XX_Kundenausg2" />	
+							<Node Name="K36XX Kundenausgang 3" NodeId="ns=2;s=K36XX_CustomerSpecific_Output3" VariableName="oSGMV_K36XX_Kundenausg3" />
+							<Node Name="K36XX Kundenausgang 4" NodeId="ns=2;s=K36XX_CustomerSpecific_Output4" VariableName="oSGMV_K36XX_Kundenausg4" />
+							<Node Name="K36XX Kundenausgang 5" NodeId="ns=2;s=K36XX_CustomerSpecific_Output5" VariableName="oSGMV_K36XX_Kundenausg5" />
+							<Node Name="K36XX Kundenausgang 6" NodeId="ns=2;s=K36XX_CustomerSpecific_Output6" VariableName="oSGMV_K36XX_Kundenausg6" />
+							<Node Name="K36XX Kundenausgang 7" NodeId="ns=2;s=K36XX_CustomerSpecific_Output7" VariableName="oSGMV_K36XX_Kundenausg7" />
+							<Node Name="K36XX Kundenausgang 8" NodeId="ns=2;s=K36XX_CustomerSpecific_Output8" VariableName="oSGMV_K36XX_Kundenausg8" />
+							<Node Name="K36XX Kundenausgang 9" NodeId="ns=2;s=K36XX_CustomerSpecific_Output9" VariableName="oSGMV_K36XX_Kundenausg9" />
+							<Node Name="K36XX Kundenausgang 10" NodeId="ns=2;s=K36XX_CustomerSpecific_Output10" VariableName="oSGMV_K36XX_Kundenausg10" />
+							<Node Name="K36XX Kundenausgang 11" NodeId="ns=2;s=K36XX_CustomerSpecific_Output11" VariableName="oSGMV_K36XX_Kundenausg11" />	
+							<Node Name="K36XX Kundenausgang 12" NodeId="ns=2;s=K36XX_CustomerSpecific_Output12" VariableName="oSGMV_K36XX_Kundenausg12" />
+							<Node Name="K36XX Kundenausgang 13" NodeId="ns=2;s=K36XX_CustomerSpecific_Output13" VariableName="oSGMV_K36XX_Kundenausg13" />
+							<Node Name="K36XX Kundenausgang 14" NodeId="ns=2;s=K36XX_CustomerSpecific_Output14" VariableName="oSGMV_K36XX_Kundenausg14" />
+							<Node Name="K36XX Kundenausgang 15" NodeId="ns=2;s=K36XX_CustomerSpecific_Output15" VariableName="oSGMV_K36XX_Kundenausg15" />	
+							<Node Name="K36XX Kundenausgang 16" NodeId="ns=2;s=K36XX_CustomerSpecific_Output16" VariableName="oSGMV_K36XX_Kundenausg16" />			
+						</Node>
+					</Node>
+					
+					<Node Name="Signale von der SGM" NodeId="ns=2;s=SignalsFromIMM" Class="Folder">
+						<Node Name="EM67" NodeId="ns=2;s=SignalsFromIMM_EM67" Class="Folder">
+							<Node Name="Option VARAN Eingriff 9 an SGM aktiv" NodeId="ns=2;s=Optional_Procedure9_Actice_on_IMM" VariableName="oRC_Option_E9Aktiv" />
+							<Node Name="Option VARAN Eingriff 10 an SGM aktiv" NodeId="ns=2;s=Optional_Procedure10_Actice_on_IMM" VariableName="oRC_Option_E10Aktiv" />
+							<Node Name="Option VARAN Eingriff 11 an SGM aktiv" NodeId="ns=2;s=Optional_Procedure11_Actice_on_IMM" VariableName="oRC_Option_E11Aktiv" />
+							<Node Name="Option VARAN Eingriff 12 an SGM aktiv" NodeId="ns=2;s=Optional_Procedure12_Actice_on_IMM" VariableName="oRC_Option_E12Aktiv" />						
+						</Node>
+					</Node>					
+				</Node>
+			</Node>		
+				
+			<Node Name="Peripheriesignale" NodeId="ns=2;s=PeripheralIOs" Class="Folder">		
+				<Node Name="Eingänge" NodeId="ns=2;s=PeripheralIOs_In" Class="Folder">							
+					<Node Name="S5401" NodeId="ns=2;s=S5401" VariableName="iPRI_IN1"/>
+					<Node Name="S5402" NodeId="ns=2;s=S5402" VariableName="iPRI_IN2"/>
+					<Node Name="S5403" NodeId="ns=2;s=S5403" VariableName="iPRI_IN3"/>
+					<Node Name="S5404" NodeId="ns=2;s=S5404" VariableName="iPRI_IN4"/>
+					<Node Name="S5405" NodeId="ns=2;s=S5405" VariableName="iPRI_IN5"/>
+					<Node Name="S5406" NodeId="ns=2;s=S5406" VariableName="iPRI_IN6"/>
+					<Node Name="S5407" NodeId="ns=2;s=S5407" VariableName="iPRI_IN7"/>
+					<Node Name="S5408" NodeId="ns=2;s=S5408" VariableName="iPRI_IN8"/>
+					
+					<Node Name="S5409" NodeId="ns=2;s=S5409" VariableName="iPRI_IN9"/>
+					<Node Name="S5410" NodeId="ns=2;s=S5410" VariableName="iPRI_IN10"/>
+					<Node Name="S5411" NodeId="ns=2;s=S5411" VariableName="iPRI_IN11"/>
+					<Node Name="S5412" NodeId="ns=2;s=S5412" VariableName="iPRI_IN12"/>
+					<Node Name="S5413" NodeId="ns=2;s=S5413" VariableName="iPRI_IN13"/>
+					<Node Name="S5414" NodeId="ns=2;s=S5414" VariableName="iPRI_IN14"/>
+					<Node Name="S5415" NodeId="ns=2;s=S5415" VariableName="iPRI_IN15"/>
+					<Node Name="S5416" NodeId="ns=2;s=S5416" VariableName="iPRI_IN16"/>
+					
+					<Node Name="S5417" NodeId="ns=2;s=S5417" VariableName="iPRI_IN17"/>
+					<Node Name="S5418" NodeId="ns=2;s=S5418" VariableName="iPRI_IN18"/>
+					<Node Name="S5419" NodeId="ns=2;s=S5419" VariableName="iPRI_IN19"/>
+					<Node Name="S5420" NodeId="ns=2;s=S5420" VariableName="iPRI_IN20"/>
+					<Node Name="S5421" NodeId="ns=2;s=S5421" VariableName="iPRI_IN21"/>
+					<Node Name="S5422" NodeId="ns=2;s=S5422" VariableName="iPRI_IN22"/>
+					<Node Name="S5423" NodeId="ns=2;s=S5423" VariableName="iPRI_IN23"/>
+					<Node Name="S5424" NodeId="ns=2;s=S5424" VariableName="iPRI_IN24"/>
+					
+					<Node Name="S5425" NodeId="ns=2;s=S5425" VariableName="iPRI_IN25"/>
+					<Node Name="S5426" NodeId="ns=2;s=S5426" VariableName="iPRI_IN26"/>
+					<Node Name="S5427" NodeId="ns=2;s=S5427" VariableName="iPRI_IN27"/>
+					<Node Name="S5428" NodeId="ns=2;s=S5428" VariableName="iPRI_IN28"/>
+					<Node Name="S5429" NodeId="ns=2;s=S5429" VariableName="iPRI_IN29"/>
+					<Node Name="S5430" NodeId="ns=2;s=S5430" VariableName="iPRI_IN30"/>
+					<Node Name="S5431" NodeId="ns=2;s=S5431" VariableName="iPRI_IN31"/>
+					<Node Name="S5432" NodeId="ns=2;s=S5432" VariableName="iPRI_IN32"/>
+					
+					<Node Name="S5433" NodeId="ns=2;s=S5433" VariableName="iPRI_IN33"/>
+					<Node Name="S5434" NodeId="ns=2;s=S5434" VariableName="iPRI_IN34"/>
+					<Node Name="S5435" NodeId="ns=2;s=S5435" VariableName="iPRI_IN35"/>
+					<Node Name="S5436" NodeId="ns=2;s=S5436" VariableName="iPRI_IN36"/>
+					<Node Name="S5437" NodeId="ns=2;s=S5437" VariableName="iPRI_IN37"/>
+					<Node Name="S5438" NodeId="ns=2;s=S5438" VariableName="iPRI_IN38"/>
+					<Node Name="S5439" NodeId="ns=2;s=S5439" VariableName="iPRI_IN39"/>
+					<Node Name="S5440" NodeId="ns=2;s=S5440" VariableName="iPRI_IN40"/>
+					
+					<Node Name="S5441" NodeId="ns=2;s=S5441" VariableName="iPRI_IN41"/>
+					<Node Name="S5442" NodeId="ns=2;s=S5442" VariableName="iPRI_IN42"/>
+					<Node Name="S5443" NodeId="ns=2;s=S5443" VariableName="iPRI_IN43"/>
+					<Node Name="S5444" NodeId="ns=2;s=S5444" VariableName="iPRI_IN44"/>
+					<Node Name="S5445" NodeId="ns=2;s=S5445" VariableName="iPRI_IN45"/>
+					<Node Name="S5446" NodeId="ns=2;s=S5446" VariableName="iPRI_IN46"/>
+					<Node Name="S5447" NodeId="ns=2;s=S5447" VariableName="iPRI_IN47"/>
+					<Node Name="S5448" NodeId="ns=2;s=S5448" VariableName="iPRI_IN48"/>
+					
+					<Node Name="S5449" NodeId="ns=2;s=S5449" VariableName="iPRI_IN49"/>
+					<Node Name="S5450" NodeId="ns=2;s=S5450" VariableName="iPRI_IN50"/>
+					<Node Name="S5451" NodeId="ns=2;s=S5451" VariableName="iPRI_IN51"/>
+					<Node Name="S5452" NodeId="ns=2;s=S5452" VariableName="iPRI_IN52"/>
+					<Node Name="S5453" NodeId="ns=2;s=S5453" VariableName="iPRI_IN53"/>
+					<Node Name="S5454" NodeId="ns=2;s=S5454" VariableName="iPRI_IN54"/>
+					<Node Name="S5455" NodeId="ns=2;s=S5455" VariableName="iPRI_IN55"/>
+					<Node Name="S5456" NodeId="ns=2;s=S5456" VariableName="iPRI_IN56"/>	
+				</Node>
+				
+				<Node Name="Ausgänge" NodeId="ns=2;s=PeripheralIOs_Out" Class="Folder">					
+					<Node Name="Y5401" NodeId="ns=2;s=Y5401" VariableName="oPRI_OUT1"/>
+					<Node Name="Y5402" NodeId="ns=2;s=Y5402" VariableName="oPRI_OUT2"/>
+					<Node Name="Y5403" NodeId="ns=2;s=Y5403" VariableName="oPRI_OUT3"/>
+					<Node Name="Y5404" NodeId="ns=2;s=Y5404" VariableName="oPRI_OUT4"/>
+					<Node Name="Y5405" NodeId="ns=2;s=Y5405" VariableName="oPRI_OUT5"/>
+					<Node Name="Y5406" NodeId="ns=2;s=Y5406" VariableName="oPRI_OUT6"/>
+					<Node Name="Y5407" NodeId="ns=2;s=Y5407" VariableName="oPRI_OUT7"/>
+					<Node Name="Y5408" NodeId="ns=2;s=Y5408" VariableName="oPRI_OUT8"/>
+					
+					<Node Name="Y5409" NodeId="ns=2;s=Y5409" VariableName="oPRI_OUT9"/>
+					<Node Name="Y5410" NodeId="ns=2;s=Y5410" VariableName="oPRI_OUT10"/>
+					<Node Name="Y5411" NodeId="ns=2;s=Y5411" VariableName="oPRI_OUT11"/>
+					<Node Name="Y5412" NodeId="ns=2;s=Y5412" VariableName="oPRI_OUT12"/>
+					<Node Name="Y5413" NodeId="ns=2;s=Y5413" VariableName="oPRI_OUT13"/>
+					<Node Name="Y5414" NodeId="ns=2;s=Y5414" VariableName="oPRI_OUT14"/>
+					<Node Name="Y5415" NodeId="ns=2;s=Y5415" VariableName="oPRI_OUT15"/>
+					<Node Name="Y5416" NodeId="ns=2;s=Y5416" VariableName="oPRI_OUT16"/>
+					
+					<Node Name="Y5417" NodeId="ns=2;s=Y5417" VariableName="oPRI_OUT17"/>
+					<Node Name="Y5418" NodeId="ns=2;s=Y5418" VariableName="oPRI_OUT18"/>
+					<Node Name="Y5419" NodeId="ns=2;s=Y5419" VariableName="oPRI_OUT19"/>
+					<Node Name="Y5420" NodeId="ns=2;s=Y5420" VariableName="oPRI_OUT20"/>
+					<Node Name="Y5421" NodeId="ns=2;s=Y5421" VariableName="oPRI_OUT21"/>
+					<Node Name="Y5422" NodeId="ns=2;s=Y5422" VariableName="oPRI_OUT22"/>
+					<Node Name="Y5423" NodeId="ns=2;s=Y5423" VariableName="oPRI_OUT23"/>
+					<Node Name="Y5424" NodeId="ns=2;s=Y5424" VariableName="oPRI_OUT24"/>
+					
+					<Node Name="Y5425" NodeId="ns=2;s=Y5425" VariableName="oPRI_OUT25"/>
+					<Node Name="Y5426" NodeId="ns=2;s=Y5426" VariableName="oPRI_OUT26"/>
+					<Node Name="Y5427" NodeId="ns=2;s=Y5427" VariableName="oPRI_OUT27"/>
+					<Node Name="Y5428" NodeId="ns=2;s=Y5428" VariableName="oPRI_OUT28"/>
+					<Node Name="Y5429" NodeId="ns=2;s=Y5429" VariableName="oPRI_OUT29"/>
+					<Node Name="Y5430" NodeId="ns=2;s=Y5430" VariableName="oPRI_OUT30"/>
+					<Node Name="Y5431" NodeId="ns=2;s=Y5431" VariableName="oPRI_OUT31"/>
+					<Node Name="Y5432" NodeId="ns=2;s=Y5432" VariableName="oPRI_OUT32"/>
+					
+					<Node Name="Y5433" NodeId="ns=2;s=Y5433" VariableName="oPRI_OUT33"/>
+					<Node Name="Y5434" NodeId="ns=2;s=Y5434" VariableName="oPRI_OUT34"/>
+					<Node Name="Y5435" NodeId="ns=2;s=Y5435" VariableName="oPRI_OUT35"/>
+					<Node Name="Y5436" NodeId="ns=2;s=Y5436" VariableName="oPRI_OUT36"/>
+					<Node Name="Y5437" NodeId="ns=2;s=Y5437" VariableName="oPRI_OUT37"/>
+					<Node Name="Y5438" NodeId="ns=2;s=Y5438" VariableName="oPRI_OUT38"/>
+					<Node Name="Y5439" NodeId="ns=2;s=Y5439" VariableName="oPRI_OUT39"/>
+					<Node Name="Y5440" NodeId="ns=2;s=Y5440" VariableName="oPRI_OUT40"/>
+					
+					<Node Name="Y5441" NodeId="ns=2;s=Y5441" VariableName="oPRI_OUT41"/>
+					<Node Name="Y5442" NodeId="ns=2;s=Y5442" VariableName="oPRI_OUT42"/>
+					<Node Name="Y5443" NodeId="ns=2;s=Y5443" VariableName="oPRI_OUT43"/>
+					<Node Name="Y5444" NodeId="ns=2;s=Y5444" VariableName="oPRI_OUT44"/>
+					<Node Name="Y5445" NodeId="ns=2;s=Y5445" VariableName="oPRI_OUT45"/>
+					<Node Name="Y5446" NodeId="ns=2;s=Y5446" VariableName="oPRI_OUT46"/>
+					<Node Name="Y5447" NodeId="ns=2;s=Y5447" VariableName="oPRI_OUT47"/>
+					<Node Name="Y5448" NodeId="ns=2;s=Y5448" VariableName="oPRI_OUT48"/>
+					
+					<Node Name="Y5449" NodeId="ns=2;s=Y5449" VariableName="oPRI_OUT49"/>
+					<Node Name="Y5450" NodeId="ns=2;s=Y5450" VariableName="oPRI_OUT50"/>
+					<Node Name="Y5451" NodeId="ns=2;s=Y5451" VariableName="oPRI_OUT51"/>
+					<Node Name="Y5452" NodeId="ns=2;s=Y5452" VariableName="oPRI_OUT52"/>
+					<Node Name="Y5453" NodeId="ns=2;s=Y5453" VariableName="oPRI_OUT53"/>
+					<Node Name="Y5454" NodeId="ns=2;s=Y5454" VariableName="oPRI_OUT54"/>
+					<Node Name="Y5455" NodeId="ns=2;s=Y5455" VariableName="oPRI_OUT55"/>
+					<Node Name="Y5456" NodeId="ns=2;s=Y5456" VariableName="oPRI_OUT56"/>
+				</Node>
+			</Node>
+			
+			<Node Name="Greifersignale" NodeId="ns=2;s=GripperIOs" Class="Folder">	
+				<Node Name="Eingänge" NodeId="ns=2;s=GripperIOs_In" Class="Folder">	
+					<Node Name="Vakuum" NodeId="ns=2;s=GripperIOs_In_Vacuum" Class="Folder">	
+						<Node Name="Vakuum 1 Ok" NodeId="ns=2;s=Vacuum_1_Ok" VariableName="iGR_VakOK1" />
+						<Node Name="Vakuum 2 Ok" NodeId="ns=2;s=Vacuum_2_Ok" VariableName="iGR_VakOK2" />
+						<Node Name="Vakuum 3 Ok" NodeId="ns=2;s=Vacuum_3_Ok" VariableName="iGR_VakOK3" />
+						<Node Name="Vakuum 4 Ok" NodeId="ns=2;s=Vacuum_4_Ok" VariableName="iGR_VakOK4" />
+						<Node Name="Vakuum 5 Ok" NodeId="ns=2;s=Vacuum_5_Ok" VariableName="iGR_VakOK5" />
+						<Node Name="Vakuum 6 Ok" NodeId="ns=2;s=Vacuum_6_Ok" VariableName="iGR_VakOK6" />						
+					</Node>
+					
+					<Node Name="S5001" NodeId="ns=2;s=S5001" VariableName="iGR_IN1"/>
+					<Node Name="S5002" NodeId="ns=2;s=S5002" VariableName="iGR_IN2"/>
+					<Node Name="S5003" NodeId="ns=2;s=S5003" VariableName="iGR_IN3"/>
+					<Node Name="S5004" NodeId="ns=2;s=S5004" VariableName="iGR_IN4"/>
+					<Node Name="S5005" NodeId="ns=2;s=S5005" VariableName="iGR_IN5"/>
+					<Node Name="S5006" NodeId="ns=2;s=S5006" VariableName="iGR_IN6"/>
+					<Node Name="S5007" NodeId="ns=2;s=S5007" VariableName="iGR_IN7"/>
+					<Node Name="S5008" NodeId="ns=2;s=S5008" VariableName="iGR_IN8"/>
+					
+					<Node Name="S5009" NodeId="ns=2;s=S5009" VariableName="iGR_IN9"/>
+					<Node Name="S5010" NodeId="ns=2;s=S5010" VariableName="iGR_IN10"/>
+					<Node Name="S5011" NodeId="ns=2;s=S5011" VariableName="iGR_IN11"/>
+					<Node Name="S5012" NodeId="ns=2;s=S5012" VariableName="iGR_IN12"/>
+					<Node Name="S5013" NodeId="ns=2;s=S5013" VariableName="iGR_IN13"/>
+					<Node Name="S5014" NodeId="ns=2;s=S5014" VariableName="iGR_IN14"/>
+					<Node Name="S5015" NodeId="ns=2;s=S5015" VariableName="iGR_IN15"/>
+					<Node Name="S5016" NodeId="ns=2;s=S5016" VariableName="iGR_IN16"/>
+					
+					<Node Name="S5017" NodeId="ns=2;s=S5017" VariableName="iGR_IN17"/>
+					<Node Name="S5018" NodeId="ns=2;s=S5018" VariableName="iGR_IN18"/>
+					<Node Name="S5019" NodeId="ns=2;s=S5019" VariableName="iGR_IN19"/>
+					<Node Name="S5020" NodeId="ns=2;s=S5020" VariableName="iGR_IN20"/>
+					<Node Name="S5021" NodeId="ns=2;s=S5021" VariableName="iGR_IN21"/>
+					<Node Name="S5022" NodeId="ns=2;s=S5022" VariableName="iGR_IN22"/>
+					<Node Name="S5023" NodeId="ns=2;s=S5023" VariableName="iGR_IN23"/>
+					<Node Name="S5024" NodeId="ns=2;s=S5024" VariableName="iGR_IN24"/>
+					
+					<Node Name="S5025" NodeId="ns=2;s=S5025" VariableName="iGR_IN25"/>
+					<Node Name="S5026" NodeId="ns=2;s=S5026" VariableName="iGR_IN26"/>
+					<Node Name="S5027" NodeId="ns=2;s=S5027" VariableName="iGR_IN27"/>
+					<Node Name="S5028" NodeId="ns=2;s=S5028" VariableName="iGR_IN28"/>
+					<Node Name="S5029" NodeId="ns=2;s=S5029" VariableName="iGR_IN29"/>
+					<Node Name="S5030" NodeId="ns=2;s=S5030" VariableName="iGR_IN30"/>
+					<Node Name="S5031" NodeId="ns=2;s=S5031" VariableName="iGR_IN31"/>
+					<Node Name="S5032" NodeId="ns=2;s=S5032" VariableName="iGR_IN32"/>
+					
+					<Node Name="S5033" NodeId="ns=2;s=S5033" VariableName="iGR_IN33"/>
+					<Node Name="S5034" NodeId="ns=2;s=S5034" VariableName="iGR_IN34"/>
+					<Node Name="S5035" NodeId="ns=2;s=S5035" VariableName="iGR_IN35"/>
+					<Node Name="S5036" NodeId="ns=2;s=S5036" VariableName="iGR_IN36"/>
+					<Node Name="S5037" NodeId="ns=2;s=S5037" VariableName="iGR_IN37"/>
+					<Node Name="S5038" NodeId="ns=2;s=S5038" VariableName="iGR_IN38"/>
+					<Node Name="S5039" NodeId="ns=2;s=S5039" VariableName="iGR_IN39"/>
+					<Node Name="S5040" NodeId="ns=2;s=S5040" VariableName="iGR_IN40"/>
+					
+					<Node Name="S5041" NodeId="ns=2;s=S5041" VariableName="iGR_IN41"/>
+					<Node Name="S5042" NodeId="ns=2;s=S5042" VariableName="iGR_IN42"/>
+					<Node Name="S5043" NodeId="ns=2;s=S5043" VariableName="iGR_IN43"/>
+					<Node Name="S5044" NodeId="ns=2;s=S5044" VariableName="iGR_IN44"/>
+					<Node Name="S5045" NodeId="ns=2;s=S5045" VariableName="iGR_IN45"/>
+					<Node Name="S5046" NodeId="ns=2;s=S5046" VariableName="iGR_IN46"/>
+					<Node Name="S5047" NodeId="ns=2;s=S5047" VariableName="iGR_IN47"/>
+					<Node Name="S5048" NodeId="ns=2;s=S5048" VariableName="iGR_IN48"/>
+					
+					<Node Name="S5049" NodeId="ns=2;s=S5049" VariableName="iGR_IN49"/>
+					<Node Name="S5050" NodeId="ns=2;s=S5050" VariableName="iGR_IN50"/>
+					<Node Name="S5051" NodeId="ns=2;s=S5051" VariableName="iGR_IN51"/>
+					<Node Name="S5052" NodeId="ns=2;s=S5052" VariableName="iGR_IN52"/>
+					<Node Name="S5053" NodeId="ns=2;s=S5053" VariableName="iGR_IN53"/>
+					<Node Name="S5054" NodeId="ns=2;s=S5054" VariableName="iGR_IN54"/>
+					<Node Name="S5055" NodeId="ns=2;s=S5055" VariableName="iGR_IN55"/>
+					<Node Name="S5056" NodeId="ns=2;s=S5056" VariableName="iGR_IN56"/>
+					
+					<Node Name="S5057" NodeId="ns=2;s=S5057" VariableName="iGR_IN57"/>
+					<Node Name="S5058" NodeId="ns=2;s=S5058" VariableName="iGR_IN58"/>
+					<Node Name="S5059" NodeId="ns=2;s=S5059" VariableName="iGR_IN59"/>
+					<Node Name="S5060" NodeId="ns=2;s=S5060" VariableName="iGR_IN60"/>
+					<Node Name="S5061" NodeId="ns=2;s=S5061" VariableName="iGR_IN61"/>
+					<Node Name="S5062" NodeId="ns=2;s=S5062" VariableName="iGR_IN62"/>
+					<Node Name="S5063" NodeId="ns=2;s=S5063" VariableName="iGR_IN63"/>
+					<Node Name="S5064" NodeId="ns=2;s=S5064" VariableName="iGR_IN64"/>
+				</Node>			
+			
+				<Node Name="Ausgänge" NodeId="ns=2;s=GripperIOs_Out" Class="Folder">	
+					<Node Name="Vakuum" NodeId="ns=2;s=GripperIOs_Out_Vacuum" Class="Folder">	
+						<Node Name="Vakuum 1 saugen" NodeId="ns=2;s=Vacuum_1_Suck" VariableName="oGR_VakOn1" />
+						<Node Name="Vakuum 1 blasen" NodeId="ns=2;s=Vacuum_1_Blow" VariableName="oGR_VakBlow1" />
+						<Node Name="Vakuum 2 saugen" NodeId="ns=2;s=Vacuum_2_Suck" VariableName="oGR_VakOn2" />
+						<Node Name="Vakuum 2 blasen" NodeId="ns=2;s=Vacuum_2_Blow" VariableName="oGR_VakBlow2" />
+						<Node Name="Vakuum 3 saugen" NodeId="ns=2;s=Vacuum_3_Suck" VariableName="oGR_VakOn3" />
+						<Node Name="Vakuum 3 blasen" NodeId="ns=2;s=Vacuum_3_Blow" VariableName="oGR_VakBlow3" />
+						<Node Name="Vakuum 4 saugen" NodeId="ns=2;s=Vacuum_4_Suck" VariableName="oGR_VakOn4" />
+						<Node Name="Vakuum 4 blasen" NodeId="ns=2;s=Vacuum_4_Blow" VariableName="oGR_VakBlow4" />
+						<Node Name="Vakuum 5 saugen" NodeId="ns=2;s=Vacuum_5_Suck" VariableName="oGR_VakOn5" />
+						<Node Name="Vakuum 5 blasen" NodeId="ns=2;s=Vacuum_5_Blow" VariableName="oGR_VakBlow5" />
+						<Node Name="Vakuum 6 saugen" NodeId="ns=2;s=Vacuum_6_Suck" VariableName="oGR_VakOn6" />
+						<Node Name="Vakuum 6 blasen" NodeId="ns=2;s=Vacuum_6_Blow" VariableName="oGR_VakBlow6" />						
+					</Node>
+					
+					<Node Name="Y5001" NodeId="ns=2;s=Y5001" VariableName="oGR_OUT1"/>
+					<Node Name="Y5002" NodeId="ns=2;s=Y5002" VariableName="oGR_OUT2"/>
+					<Node Name="Y5003" NodeId="ns=2;s=Y5003" VariableName="oGR_OUT3"/>
+					<Node Name="Y5004" NodeId="ns=2;s=Y5004" VariableName="oGR_OUT4"/>
+					<Node Name="Y5005" NodeId="ns=2;s=Y5005" VariableName="oGR_OUT5"/>
+					<Node Name="Y5006" NodeId="ns=2;s=Y5006" VariableName="oGR_OUT6"/>
+					<Node Name="Y5007" NodeId="ns=2;s=Y5007" VariableName="oGR_OUT7"/>
+					<Node Name="Y5008" NodeId="ns=2;s=Y5008" VariableName="oGR_OUT8"/>
+					
+					<Node Name="Y5009" NodeId="ns=2;s=Y5009" VariableName="oGR_OUT9"/>
+					<Node Name="Y5010" NodeId="ns=2;s=Y5010" VariableName="oGR_OUT10"/>
+					<Node Name="Y5011" NodeId="ns=2;s=Y5011" VariableName="oGR_OUT11"/>
+					<Node Name="Y5012" NodeId="ns=2;s=Y5012" VariableName="oGR_OUT12"/>
+					<Node Name="Y5013" NodeId="ns=2;s=Y5013" VariableName="oGR_OUT13"/>
+					<Node Name="Y5014" NodeId="ns=2;s=Y5014" VariableName="oGR_OUT14"/>
+					<Node Name="Y5015" NodeId="ns=2;s=Y5015" VariableName="oGR_OUT15"/>
+					<Node Name="Y5016" NodeId="ns=2;s=Y5016" VariableName="oGR_OUT16"/>
+					
+					<Node Name="Y5017" NodeId="ns=2;s=Y5017" VariableName="oGR_OUT17"/>
+					<Node Name="Y5018" NodeId="ns=2;s=Y5018" VariableName="oGR_OUT18"/>
+					<Node Name="Y5019" NodeId="ns=2;s=Y5019" VariableName="oGR_OUT19"/>
+					<Node Name="Y5020" NodeId="ns=2;s=Y5020" VariableName="oGR_OUT20"/>
+					<Node Name="Y5021" NodeId="ns=2;s=Y5021" VariableName="oGR_OUT21"/>
+					<Node Name="Y5022" NodeId="ns=2;s=Y5022" VariableName="oGR_OUT22"/>
+					<Node Name="Y5023" NodeId="ns=2;s=Y5023" VariableName="oGR_OUT23"/>
+					<Node Name="Y5024" NodeId="ns=2;s=Y5024" VariableName="oGR_OUT24"/>
+					
+					<Node Name="Y5025" NodeId="ns=2;s=Y5025" VariableName="oGR_OUT25"/>
+					<Node Name="Y5026" NodeId="ns=2;s=Y5026" VariableName="oGR_OUT26"/>
+					<Node Name="Y5027" NodeId="ns=2;s=Y5027" VariableName="oGR_OUT27"/>
+					<Node Name="Y5028" NodeId="ns=2;s=Y5028" VariableName="oGR_OUT28"/>
+					<Node Name="Y5029" NodeId="ns=2;s=Y5029" VariableName="oGR_OUT29"/>
+					<Node Name="Y5030" NodeId="ns=2;s=Y5030" VariableName="oGR_OUT30"/>
+					<Node Name="Y5031" NodeId="ns=2;s=Y5031" VariableName="oGR_OUT31"/>
+					<Node Name="Y5032" NodeId="ns=2;s=Y5032" VariableName="oGR_OUT32"/>
+					
+					<Node Name="Y5033" NodeId="ns=2;s=Y5033" VariableName="oGR_OUT33"/>
+					<Node Name="Y5034" NodeId="ns=2;s=Y5034" VariableName="oGR_OUT34"/>
+					<Node Name="Y5035" NodeId="ns=2;s=Y5035" VariableName="oGR_OUT35"/>
+					<Node Name="Y5036" NodeId="ns=2;s=Y5036" VariableName="oGR_OUT36"/>
+					<Node Name="Y5037" NodeId="ns=2;s=Y5037" VariableName="oGR_OUT37"/>
+					<Node Name="Y5038" NodeId="ns=2;s=Y5038" VariableName="oGR_OUT38"/>
+					<Node Name="Y5039" NodeId="ns=2;s=Y5039" VariableName="oGR_OUT39"/>
+					<Node Name="Y5040" NodeId="ns=2;s=Y5040" VariableName="oGR_OUT40"/>
+					
+					<Node Name="Y5041" NodeId="ns=2;s=Y5041" VariableName="oGR_OUT41"/>
+					<Node Name="Y5042" NodeId="ns=2;s=Y5042" VariableName="oGR_OUT42"/>
+					<Node Name="Y5043" NodeId="ns=2;s=Y5043" VariableName="oGR_OUT43"/>
+					<Node Name="Y5044" NodeId="ns=2;s=Y5044" VariableName="oGR_OUT44"/>
+					<Node Name="Y5045" NodeId="ns=2;s=Y5045" VariableName="oGR_OUT45"/>
+					<Node Name="Y5046" NodeId="ns=2;s=Y5046" VariableName="oGR_OUT46"/>
+					<Node Name="Y5047" NodeId="ns=2;s=Y5047" VariableName="oGR_OUT47"/>
+					<Node Name="Y5048" NodeId="ns=2;s=Y5048" VariableName="oGR_OUT48"/>
+					
+					<Node Name="Y5049" NodeId="ns=2;s=Y5049" VariableName="oGR_OUT49"/>
+					<Node Name="Y5050" NodeId="ns=2;s=Y5050" VariableName="oGR_OUT50"/>
+					<Node Name="Y5051" NodeId="ns=2;s=Y5051" VariableName="oGR_OUT51"/>
+					<Node Name="Y5052" NodeId="ns=2;s=Y5052" VariableName="oGR_OUT52"/>
+					<Node Name="Y5053" NodeId="ns=2;s=Y5053" VariableName="oGR_OUT53"/>
+					<Node Name="Y5054" NodeId="ns=2;s=Y5054" VariableName="oGR_OUT54"/>
+					<Node Name="Y5055" NodeId="ns=2;s=Y5055" VariableName="oGR_OUT55"/>
+					<Node Name="Y5056" NodeId="ns=2;s=Y5056" VariableName="oGR_OUT56"/>
+					
+					<Node Name="Y5057" NodeId="ns=2;s=Y5057" VariableName="oGR_OUT57"/>
+					<Node Name="Y5058" NodeId="ns=2;s=Y5058" VariableName="oGR_OUT58"/>
+					<Node Name="Y5059" NodeId="ns=2;s=Y5059" VariableName="oGR_OUT59"/>
+					<Node Name="Y5060" NodeId="ns=2;s=Y5060" VariableName="oGR_OUT60"/>
+					<Node Name="Y5061" NodeId="ns=2;s=Y5061" VariableName="oGR_OUT61"/>
+					<Node Name="Y5062" NodeId="ns=2;s=Y5062" VariableName="oGR_OUT62"/>
+					<Node Name="Y5063" NodeId="ns=2;s=Y5063" VariableName="oGR_OUT63"/>
+					<Node Name="Y5064" NodeId="ns=2;s=Y5064" VariableName="oGR_OUT64"/>
+				</Node>			
+			</Node>		
+			
+			<Node Name="Virtuelle Signale (UA)" NodeId="ns=2;s=VirtualIOs" Class="Folder">	
+				<Node Name="Eingänge" NodeId="ns=2;s=VirtualIOs_In" Class="Folder">	
+					<Node Name="Eingang 0.0" NodeId="ns=2;s=Virtual_Input_1" VariableName="iVIO_IN1"/>
+					<Node Name="Eingang 0.1" NodeId="ns=2;s=Virtual_Input_2" VariableName="iVIO_IN2"/>
+					<Node Name="Eingang 0.2" NodeId="ns=2;s=Virtual_Input_3" VariableName="iVIO_IN3"/>
+					<Node Name="Eingang 0.3" NodeId="ns=2;s=Virtual_Input_4" VariableName="iVIO_IN4"/>
+					<Node Name="Eingang 0.4" NodeId="ns=2;s=Virtual_Input_5" VariableName="iVIO_IN5"/>
+					<Node Name="Eingang 0.5" NodeId="ns=2;s=Virtual_Input_6" VariableName="iVIO_IN6"/>
+					<Node Name="Eingang 0.6" NodeId="ns=2;s=Virtual_Input_7" VariableName="iVIO_IN7"/>
+					<Node Name="Eingang 0.7" NodeId="ns=2;s=Virtual_Input_8" VariableName="iVIO_IN8"/>
+					<Node Name="Eingang 1.0" NodeId="ns=2;s=Virtual_Input_9" VariableName="iVIO_IN9"/>
+					<Node Name="Eingang 1.1" NodeId="ns=2;s=Virtual_Input_10" VariableName="iVIO_IN10"/>
+					<Node Name="Eingang 1.2" NodeId="ns=2;s=Virtual_Input_11" VariableName="iVIO_IN11"/>
+					<Node Name="Eingang 1.3" NodeId="ns=2;s=Virtual_Input_12" VariableName="iVIO_IN12"/>
+					<Node Name="Eingang 1.4" NodeId="ns=2;s=Virtual_Input_13" VariableName="iVIO_IN13"/>
+					<Node Name="Eingang 1.5" NodeId="ns=2;s=Virtual_Input_14" VariableName="iVIO_IN14"/>
+					<Node Name="Eingang 1.6" NodeId="ns=2;s=Virtual_Input_15" VariableName="iVIO_IN15"/>
+					<Node Name="Eingang 1.7" NodeId="ns=2;s=Virtual_Input_16" VariableName="iVIO_IN16"/>
+					<Node Name="Eingang 2.0" NodeId="ns=2;s=Virtual_Input_17" VariableName="iVIO_IN17"/>
+					<Node Name="Eingang 2.1" NodeId="ns=2;s=Virtual_Input_18" VariableName="iVIO_IN18"/>
+					<Node Name="Eingang 2.2" NodeId="ns=2;s=Virtual_Input_19" VariableName="iVIO_IN19"/>
+					<Node Name="Eingang 2.3" NodeId="ns=2;s=Virtual_Input_20" VariableName="iVIO_IN20"/>
+					<Node Name="Eingang 2.4" NodeId="ns=2;s=Virtual_Input_21" VariableName="iVIO_IN21"/>
+					<Node Name="Eingang 2.5" NodeId="ns=2;s=Virtual_Input_22" VariableName="iVIO_IN22"/>
+					<Node Name="Eingang 2.6" NodeId="ns=2;s=Virtual_Input_23" VariableName="iVIO_IN23"/>
+					<Node Name="Eingang 2.7" NodeId="ns=2;s=Virtual_Input_24" VariableName="iVIO_IN24"/>
+					<Node Name="Eingang 3.0" NodeId="ns=2;s=Virtual_Input_25" VariableName="iVIO_IN25"/>
+					<Node Name="Eingang 3.1" NodeId="ns=2;s=Virtual_Input_26" VariableName="iVIO_IN26"/>
+					<Node Name="Eingang 3.2" NodeId="ns=2;s=Virtual_Input_27" VariableName="iVIO_IN27"/>
+					<Node Name="Eingang 3.3" NodeId="ns=2;s=Virtual_Input_28" VariableName="iVIO_IN28"/>
+					<Node Name="Eingang 3.4" NodeId="ns=2;s=Virtual_Input_29" VariableName="iVIO_IN29"/>
+					<Node Name="Eingang 3.5" NodeId="ns=2;s=Virtual_Input_30" VariableName="iVIO_IN30"/>
+					<Node Name="Eingang 3.6" NodeId="ns=2;s=Virtual_Input_31" VariableName="iVIO_IN31"/>
+					<Node Name="Eingang 3.7" NodeId="ns=2;s=Virtual_Input_32" VariableName="iVIO_IN32"/>
+				</Node>	
+				<Node Name="Ausgänge" NodeId="ns=2;s=VirtualIOs_Out" Class="Folder">		
+					<Node Name="Ausgang 0.0" NodeId="ns=2;s=Virtual_Output_1" VariableName="oVIO_OUT1"/>
+					<Node Name="Ausgang 0.1" NodeId="ns=2;s=Virtual_Output_2" VariableName="oVIO_OUT2"/>
+					<Node Name="Ausgang 0.2" NodeId="ns=2;s=Virtual_Output_3" VariableName="oVIO_OUT3"/>
+					<Node Name="Ausgang 0.3" NodeId="ns=2;s=Virtual_Output_4" VariableName="oVIO_OUT4"/>
+					<Node Name="Ausgang 0.4" NodeId="ns=2;s=Virtual_Output_5" VariableName="oVIO_OUT5"/>
+					<Node Name="Ausgang 0.5" NodeId="ns=2;s=Virtual_Output_6" VariableName="oVIO_OUT6"/>
+					<Node Name="Ausgang 0.6" NodeId="ns=2;s=Virtual_Output_7" VariableName="oVIO_OUT7"/>
+					<Node Name="Ausgang 0.7" NodeId="ns=2;s=Virtual_Output_8" VariableName="oVIO_OUT8"/>
+					<Node Name="Ausgang 1.0" NodeId="ns=2;s=Virtual_Output_9" VariableName="oVIO_OUT9"/>
+					<Node Name="Ausgang 1.1" NodeId="ns=2;s=Virtual_Output_10" VariableName="oVIO_OUT10"/>
+					<Node Name="Ausgang 1.2" NodeId="ns=2;s=Virtual_Output_11" VariableName="oVIO_OUT11"/>
+					<Node Name="Ausgang 1.3" NodeId="ns=2;s=Virtual_Output_12" VariableName="oVIO_OUT12"/>
+					<Node Name="Ausgang 1.4" NodeId="ns=2;s=Virtual_Output_13" VariableName="oVIO_OUT13"/>
+					<Node Name="Ausgang 1.5" NodeId="ns=2;s=Virtual_Output_14" VariableName="oVIO_OUT14"/>
+					<Node Name="Ausgang 1.6" NodeId="ns=2;s=Virtual_Output_15" VariableName="oVIO_OUT15"/>
+					<Node Name="Ausgang 1.7" NodeId="ns=2;s=Virtual_Output_16" VariableName="oVIO_OUT16"/>
+					<Node Name="Ausgang 2.0" NodeId="ns=2;s=Virtual_Output_17" VariableName="oVIO_OUT17"/>
+					<Node Name="Ausgang 2.1" NodeId="ns=2;s=Virtual_Output_18" VariableName="oVIO_OUT18"/>
+					<Node Name="Ausgang 2.2" NodeId="ns=2;s=Virtual_Output_19" VariableName="oVIO_OUT19"/>
+					<Node Name="Ausgang 2.3" NodeId="ns=2;s=Virtual_Output_20" VariableName="oVIO_OUT20"/>
+					<Node Name="Ausgang 2.4" NodeId="ns=2;s=Virtual_Output_21" VariableName="oVIO_OUT21"/>
+					<Node Name="Ausgang 2.5" NodeId="ns=2;s=Virtual_Output_22" VariableName="oVIO_OUT22"/>
+					<Node Name="Ausgang 2.6" NodeId="ns=2;s=Virtual_Output_23" VariableName="oVIO_OUT23"/>
+					<Node Name="Ausgang 2.7" NodeId="ns=2;s=Virtual_Output_24" VariableName="oVIO_OUT24"/>
+					<Node Name="Ausgang 3.0" NodeId="ns=2;s=Virtual_Output_25" VariableName="oVIO_OUT25"/>
+					<Node Name="Ausgang 3.1" NodeId="ns=2;s=Virtual_Output_26" VariableName="oVIO_OUT26"/>
+					<Node Name="Ausgang 3.2" NodeId="ns=2;s=Virtual_Output_27" VariableName="oVIO_OUT27"/>
+					<Node Name="Ausgang 3.3" NodeId="ns=2;s=Virtual_Output_28" VariableName="oVIO_OUT28"/>
+					<Node Name="Ausgang 3.4" NodeId="ns=2;s=Virtual_Output_29" VariableName="oVIO_OUT29"/>
+					<Node Name="Ausgang 3.5" NodeId="ns=2;s=Virtual_Output_30" VariableName="oVIO_OUT30"/>
+					<Node Name="Ausgang 3.6" NodeId="ns=2;s=Virtual_Output_31" VariableName="oVIO_OUT31"/>
+					<Node Name="Ausgang 3.7" NodeId="ns=2;s=Virtual_Output_32" VariableName="oVIO_OUT32"/>
+				</Node>		
+			</Node>		
+		</Node>
+	</Structure>	
+	
+	<Users>
+		<User UserName="FlexOP" Password="FPT_OpcUa" DefaultRights="Execute,read,write,add,browse">
+			<Group Name="FlexOP"/>
+		</User>
+		<User UserName="ArburgALS" Password="AlsOpcUa" DefaultRights="">
+			<Group Name="ALS"/>
+		</User>
+		
+		<User UserName="ATCM" Password="ATCMOpcUa" DefaultRights="">
+			<Group Name="ATCM"/>
+		</User>
+	</Users>
+	
+	<UserGroups>
+		<UserGroup Name="FlexOP"/>
+		<UserGroup Name="ALS">		
+			<AccessRights NodeId="ns=2;s=Nodes" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=StaticMethods" Rights="Read,Browse"/>
+			
+			<AccessRights NodeId="ns=2;s=VersionOpcUa" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=VersionSelogica" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=RobotType" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=VersionControl" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SerialRobot" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SerialControl" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SerialSmartPad" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SerialMachine" Rights="Read,Browse"/>
+			<!--<AccessRights NodeId="ns=2;s=State" Rights="Read,Browse"/> vorerst nicht benutzt-->
+			<AccessRights NodeId="ns=2;s=Mode" Rights="Read,Browse"/>
+			<!--<AccessRights NodeId="ns=2;s=ErrorNo" Rights="Read,Browse"/> vorerst nicht benutzt-->
+			<AccessRights NodeId="ns=2;s=AlarmNo" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=AlarmKat" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=AlarmText" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ProgramName" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ArticleName" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ArticleDesc" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=LastCycleTime" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=PartsIO" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=PartsNIO" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=OrderName" Rights="Read,Browse"/>	
+			<AccessRights NodeId="ns=2;s=TargetQuantity" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ReadProgram" Rights="Execute,Browse"/>
+			<AccessRights NodeId="ns=2;s=WriteProgram" Rights="Execute,Browse"/>	
+			<AccessRights NodeId="ns=2;s=WriteOrder" Rights="Execute,Browse"/>			
+			<AccessRights NodeId="ns=2;s=WriteStandstills" Rights="Execute,Browse"/>			
+		</UserGroup>
+		
+		<UserGroup Name="ATCM">	
+		
+		
+			<AccessRights NodeId="ns=2;s=R1" Rights="Read,Browse"/>
+			
+			<AccessRights NodeId="ns=2;i=15014" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;i=15018" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;i=15026" Rights="Read,Browse"/>		
+			<AccessRights NodeId="ns=2;i=15054" Rights="Read,Browse"/>	
+			<AccessRights NodeId="ns=2;i=15057" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;i=15070" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;i=15072" Rights="Read,Browse"/>	
+			<AccessRights NodeId="ns=2;i=15073" Rights="Read,Browse"/>		
+			<AccessRights NodeId="ns=2;s=Messages" Rights="Read,Browse"/>
+			
+			<AccessRights NodeId="ns=2;s=OperationMode" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=PreviousCycleTime" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counters" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=CounterIO" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=CounterNIO" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter1" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter2" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter3" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter4" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter5" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter6" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter7" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter8" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter9" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Counter10" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=KeyFigures" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=BasicOutputs" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=oRZ_S681C" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=oRZ_RobotStandStill" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=oRZ_SignalLampGreen" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=oRZ_SignalLampYellow" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=oRZ_SignalLampRed" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=oRZ_SignalLampBlue" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=BasicInputs_Compact" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=iRZ_DI473_LightCurtainS681_Free" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=iRZ_DI474_LightCurtainS681_Warning" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=iRZ_DI475_Conveyor1_Button" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=iRZ_DI476_Conveyor2_Button" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=iRZ_DI477_AirPressureControl" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=iRZ_DI478_ShutoffValveIO" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=iRZ_DI479_Conveyor1_BeltEndFree" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=iRZ_DI480_Conveyor2_BeltEndFree_StopRobotExtern" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=BasicInputs_Standard" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI65_Error_EmergencyStop_MasterRelay" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI66_EmergencyStop1_OK" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI67_EmergencyStop2_OK" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI68_SafetyDoor1_Open" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI69_SafetyDoor2_Open" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI70_LightCurtainS681_Free" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI71_LightCurtainS681_Warning" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI72_AirPressureControl" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI73_Conveyor1_EmptyingButton" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI74_Conveyor2_EmptyingButton" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI75_Conveyor1_BeltEndFree" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI76_Conveyor2_BeltEndFree" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI77_Alert" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI78_Safety_SGM_OK" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI79_ShutoffValveIO" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=DI80_Stop_Robot_Extern" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Conveyors" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Conveyor1" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Conveyor2" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Conveyor1_EmptyingButton" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Conveyor2_EmptyingButton" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS1" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2511" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2512" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2513" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2514" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2511" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2512" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2513" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2514" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS1_HS" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS1_Robot_in_MonitoredZone" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS1_Trigger_ContainerChange" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS1_MonitoredZone_Clear" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS1_ResetCounter" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS2" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2521" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2522" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2523" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2524" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2521" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2522" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2523" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2524" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS2_HS" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS2_Robot_in_MonitoredZone" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS2_Trigger_ContainerChange" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS2_MonitoredZone_Clear" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS2_ResetCounter" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS3" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2531" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2532" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2533" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2534" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2531" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2532" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2533" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2534" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS3_HS" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS3_Robot_in_MonitoredZone" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS3_Trigger_ContainerChange" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS3_MonitoredZone_Clear" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS3_ResetCounter" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS4" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2541" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2542" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2543" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2544" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2541" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2542" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2543" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2544" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS4_HS" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS4_Robot_in_MonitoredZone" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS4_Trigger_ContainerChange" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS4_MonitoredZone_Clear" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS4_ResetCounter" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS5" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2551" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2552" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2553" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2554" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2551" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2552" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2553" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2554" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS5_HS" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS5_Robot_in_MonitoredZone" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS5_Trigger_ContainerChange" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS5_MonitoredZone_Clear" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS5_ResetCounter" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS6" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2561" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2562" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2563" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S2564" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2561" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2562" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2563" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K2564" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS6_HS" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS6_Robot_in_MonitoredZone" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS6_Trigger_ContainerChange" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS6_MonitoredZone_Clear" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GSS6_ResetCounter" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=InputMonitoring" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1421_InputMonitoring1_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1422_InputMonitoring1_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1373_InputMonitoring2_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1374_InputMonitoring2_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1375_InputMonitoring3_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1376_InputMonitoring3_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1377_InputMonitoring4_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1378_InputMonitoring4_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1379_InputMonitoring5_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1380_InputMonitoring5_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1381_InputMonitoring6_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1382_InputMonitoring6_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1383_InputMonitoring7_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1384_InputMonitoring7_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1385_InputMonitoring8_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1386_InputMonitoring8_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=InterfaceToKRC" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SignalsToKRC" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_809_Program_Request_ProgramNumber" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_810_Program_Start_Or_Resume" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_811_Program_Execution_Possible" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_812_Quit_ErrorMessages" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_813_Drives_Off" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_814_Drives_On" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_1033_Program_Restart" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_1034_Program_Stop_At_EndOfCycle" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_1036_Program_SimulationMode_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_1037_Program_Stepwise_Execution_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_1038_Program_Execute_NextStep" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=ORC_1408_Program_Enable_CycleStart" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SignalsFromKRC" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_801_Controller_Ready" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_802_EmergencyStop_Circuit_Closed" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_803_OperatorSafety_Circuit_Closed" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_804_Drives_On" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_805_Robot_Adjusted" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_806_Interface_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_807_Robot_Stopped" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_809_EmergencyStop_Smartpad_Triggered" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_810_Program_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_811_Program_Request_New_ProgramNumber" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_812_Program_Executing" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_813_Program_MovementActive" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_814_Program_Robot_In_HomePosition" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_820_Program_Robot_On_ProgrammedPath" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_821_Program_Robot_Near_ProgrammedPath" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_822_Robot_Not_Moving" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_823_KeySwitch_T1" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_824_KeySwitch_T2" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_825_KeySwitch_AUT" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_826_KeySwitch_EXT" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_827_Battery_Warning" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_828_MainSwitch_Off" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1408_CycleChange" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1423_Conveyor1_On" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1424_Conveyor2_On" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=IRC_1425_Program_StepwiseExecution_WaitingForStart" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=InterfaceToIMM" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SignalsToIMM" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SignalsToIMM_EM67" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Enable_Complete_MouldOpening" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K685_Enable_MouldClosing" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K680_Operation_Without_Robot" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K687_Enable_Ejector_Retraction" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K686_Enable_Ejector_Extension" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K681_Mould_Area_Clear" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K688_Enable_CorePull1_Retraction" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K689_Enable_CorePull1_Extension" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K692_Enable_CorePull2_Retraction" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K693_Enable_CorePull2_Extension" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SignalsToIMM_Standard" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3601_Robot_in_Procedure1" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3602_Robot_in_Procedure2" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3603_Robot_in_Procedure3" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3604_Robot_in_Procedure4" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3605_Robot_in_Procedure5" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3606_Robot_in_Procedure6" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3607_Robot_in_Procedure7" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3608_Robot_in_Procedure8" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3610_Number_of_Procedures_Bit0" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3611_Number_of_Procedures_Bit1" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3612_Number_of_Procedures_Bit2" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3613_Number_of_Procedures_Bit3" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3626_Program_Accepted" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3608_Program_Ready" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3614_Robot_CycleChange" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3615_Robot_Ready" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3616_Robot_Alert" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3617_Robot_Reset_Requested" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3618_KeySwitch_in_Position" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3619_Robot_WaitingForStart" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3628_K3629_Robot_not_Moving" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3641_InsertPart_Inserted" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3642_FinishedPart_Removed" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3643_PreparationCycle_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3644_PostProcessingCycle_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3645_InsertPart_removed" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3646_Preform_removed" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3647_Preform_inserted" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3648_Robot_in_StartupCycles" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3649_Robot_Advanced_Reset_Active" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3666_Robot_External_Stop" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3667_Robot_External_Start" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3668_Robot_External_Start Advanced_Reset" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K3669_Robot_External_Standby" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Optional_Procedure9_Actice" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Optional_Procedure10_Actice" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Optional_Procedure11_Actice" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Optional_Procedure12_Actice" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SignalsToSGM_CustomerSpecific" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output1" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output2" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output3" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output4" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output5" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output6" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output7" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output8" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output9" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output10" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output11" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output12" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output13" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output14" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output15" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=K36XX_CustomerSpecific_Output16" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SignalsFromIMM" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=SignalsFromIMM_EM67" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Optional_Procedure9_Actice_on_IMM" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Optional_Procedure10_Actice_on_IMM" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Optional_Procedure11_Actice_on_IMM" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Optional_Procedure12_Actice_on_IMM" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=PeripheralIOs" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=PeripheralIOs_In" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5401" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5402" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5403" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5404" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5405" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5406" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5407" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5408" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5411" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5412" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5413" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5414" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5415" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5416" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5417" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5418" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5421" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5422" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5423" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5424" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5425" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5426" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5427" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5428" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5431" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5432" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5433" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5434" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5435" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5436" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5437" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5438" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5441" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5442" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5443" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5444" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5445" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5446" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5447" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5448" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5451" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5452" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5453" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5454" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5455" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5456" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5457" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5458" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5461" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5462" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5463" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5464" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5465" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5466" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5467" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5468" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=PeripheralIOs_Out" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5401" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5402" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5403" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5404" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5405" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5406" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5407" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5408" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5411" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5412" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5413" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5414" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5415" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5416" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5417" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5418" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5421" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5422" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5423" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5424" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5425" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5426" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5427" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5428" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5431" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5432" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5433" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5434" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5435" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5436" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5437" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5438" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5441" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5442" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5443" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5444" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5445" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5446" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5447" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5448" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5451" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5452" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5453" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5454" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5455" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5456" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5457" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5458" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5461" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5462" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5463" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5464" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5465" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5466" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5467" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5468" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GripperIOs" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GripperIOs_In" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GripperIOs_In_Vacuum" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_1_Ok" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_2_Ok" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_3_Ok" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_4_Ok" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_5_Ok" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_6_Ok" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5001" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5002" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5003" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5004" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5005" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5006" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5007" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5008" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5011" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5012" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5013" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5014" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5015" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5016" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5017" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5018" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5021" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5022" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5023" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5024" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5025" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5026" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5027" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5028" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5031" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5032" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5033" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5034" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5035" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5036" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5037" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5038" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5041" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5042" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5043" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5044" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5045" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5046" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5047" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5048" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5051" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5052" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5053" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5054" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5055" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5056" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5057" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5058" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5061" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5062" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5063" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5064" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5065" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5066" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5067" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5068" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5071" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5072" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5073" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5074" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5075" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5076" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5077" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=S5078" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GripperIOs_Out" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=GripperIOs_Out_Vacuum" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_1_Suck" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_1_Blow" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_2_Suck" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_2_Blow" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_3_Suck" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_3_Blow" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_4_Suck" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_4_Blow" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_5_Suck" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_5_Blow" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_6_Suck" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Vacuum_6_Blow" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5001" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5002" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5003" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5004" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5005" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5006" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5007" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5008" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5011" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5012" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5013" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5014" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5015" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5016" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5017" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5018" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5021" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5022" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5023" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5024" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5025" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5026" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5027" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5028" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5031" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5032" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5033" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5034" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5035" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5036" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5037" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5038" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5041" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5042" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5043" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5044" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5045" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5046" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5047" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5048" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5051" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5052" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5053" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5054" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5055" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5056" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5057" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5058" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5061" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5062" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5063" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5064" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5065" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5066" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5067" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5068" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5071" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5072" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5073" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5074" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5075" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5076" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5077" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Y5078" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=VirtualIOs" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=VirtualIOs_In" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_1" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_2" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_3" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_4" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_5" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_6" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_7" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_8" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_9" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_10" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_11" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_12" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_13" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_14" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_15" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_16" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_17" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_18" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_19" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_20" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_21" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_22" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_23" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_24" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_25" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_26" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_27" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_28" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_29" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_30" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_31" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Input_32" Rights="Read,Write,Browse"/>
+			<AccessRights NodeId="ns=2;s=VirtualIOs_Out" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_1" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_2" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_3" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_4" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_5" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_6" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_7" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_8" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_9" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_10" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_11" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_12" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_13" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_14" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_15" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_16" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_17" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_18" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_19" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_20" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_21" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_22" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_23" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_24" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_25" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_26" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_27" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_28" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_29" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_30" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_31" Rights="Read,Browse"/>
+			<AccessRights NodeId="ns=2;s=Virtual_Output_32" Rights="Read,Browse"/>
+
+		</UserGroup>			
+	</UserGroups>
+</AddressSpaceConfiguration>
