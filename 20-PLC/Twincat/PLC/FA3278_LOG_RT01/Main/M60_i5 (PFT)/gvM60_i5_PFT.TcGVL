@@ -1,0 +1,410 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <GVL Name="gvM60_i5_PFT" Id="{7047ab64-0d2e-409d-9517-bc0965452d01}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+
+VAR_GLOBAL
+	 g_str_TypeNo                                   : STRING := '123';
+	 g_t_Taktzeit                                   : TIME := T#1S;
+	 
+	 g_b_DummyBool									:BOOL;
+	
+	(*---------- TransferPar ------------*)
+	//Bereich Ausgabe M60
+	g_stc_TpPalettenspender_Eckumsetzer1			: stc_FxTransferPar2; //Palettenspender -> Eckumsetzer 1
+	g_stc_TpEckumsetzer1_Palettenspender			: stc_FxTransferPar2; //Eckumsetzer 1 -> Palettenspender
+	g_stc_TpEckumsetzer1_Weiche						: stc_FxTransferPar2; //Eckumsetzer 1 -> Weiche
+	g_stc_TpWeiche_Eckumsetzer1						: stc_FxTransferPar2; //Weiche -> Eckumsetzer1
+	g_stc_TpWeiche_Palettierplatz1					: stc_FxTransferPar2; //Weiche -> Palettierplatz 1
+	g_stc_TpPalettierplatz1_Weiche					: stc_FxTransferPar2; //Palettierplatz 1 -> Weiche
+	g_stc_TpWeiche_Kettenband						: stc_FxTransferPar2; //Weiche -> Pufferplatz
+	g_stc_TpKettenband_Weiche						: stc_FxTransferPar2; //Pufferplatz -> Weiche
+	g_stc_TpPalettierplatz1_Abnahmeplatz1			: stc_FxTransferPar2; //Palettierplatz 1 -> Abnahmeplatz 1
+	g_stc_TpAbnahmeplatz1_Palettierplatz1			: stc_FxTransferPar2; //Abnahmeplatz 1 -> Palettierplatz 1
+	g_stc_TpKettenband_Eckumsetzer2					: stc_FxTransferPar2; //Pufferplatz -> Eckumsetzer 2
+	g_stc_TpEckumsetzer2_Kettenband					: stc_FxTransferPar2; //Eckumsetzer 2 -> Pufferplatz
+	g_stc_TpEckumsetzer2_Palettierplatz2			: stc_FxTransferPar2; //Eckumsetzer 2 -> Palettierplatz2
+	g_stc_TpPalettierplatz2_Eckumsetzer2			: stc_FxTransferPar2; //Palettierplatz 2 -> Eckumsetzer 2
+	g_stc_TpPalettierplatz2_Abnahmeplatz2			: stc_FxTransferPar2; //Palettierplatz 2 -> Abnahmeplatz 2
+	g_stc_TpAbnahmeplatz2_Palettierplatz2			: stc_FxTransferPar2; //Abnahmeplatz 2 -> Palettierplatz 2
+	
+	g_b_LeerfahrenRuesten                           : BOOL;	
+	g_i_PalettentypSafe                             : INT;   
+	g_b_Pp1FalschePalette                           : BOOL;	
+	g_b_Pp2FalschePalette                           : BOOL;	
+	g_b_Abnahmeplatz1Quit                           : BOOL;	
+	g_b_Abnahmeplatz2Quit                           : BOOL;
+	
+	i_i_DewId_M60									AT %I* : INT;		  //Verknüpfung EtherCatMaster
+END_VAR
+
+VAR_GLOBAL PERSISTENT
+	//---------------------------------------------
+	//	Palettendaten
+	//---------------------------------------------
+	gp_stc_PalDatSpender							: stc_PalData;	//Palettendaten Palettenspender
+	gp_stc_PalDatEckumsetzer1						: stc_PalData;	//Palettendaten Eckumsetzer 1
+	gp_stc_PalDatWeiche								: stc_PalData;	//Palettendaten Weiche 1
+	gp_stc_PalDatPal1								: stc_PalData;	//Palettendaten Palettierplatz 1
+	gp_stc_PalDatAbnahme1							: stc_PalData;	//Palettendaten Abnahmeplatz 1
+	gp_stc_PalDatKettenband							: stc_PalData;	//Palettendaten Pufferplatz / Kettenband
+	gp_stc_PalDatEckumsetzer2						: stc_PalData;	//Palettendaten Eckumsetzer 2
+	gp_stc_PalDatPal2								: stc_PalData;	//Palettendaten Palettierplatz 2
+	gp_stc_PalDatAbnahme2							: stc_PalData;	//Palettendaten Abnahmeplatz 2
+	
+	gp_stc_mDummy_PalDat							: stc_PalData;
+	gp_stc_ClrPalDat								: stc_PalData;	//Leere Struktur um Daten zu löschen
+	
+	//--------------------------------------------
+	//	Parameter Allgemein
+	//--------------------------------------------
+	gp_i_VelKettenfoerderer                        :INT := 50;
+	gp_i_VelRollbahn                               :INT := 50;
+	gp_i_VelSlowKettenfoerderer                    :INT := 25;
+	gp_i_VelSlowRollbahn                           :INT := 25;
+	gp_i_AccKettenfoerderer                        :INT := 50;
+	gp_i_AccRollbahn                               :INT := 50;
+	gp_i_AccSlowKettenfoerderer                    :INT := 25;
+	gp_i_AccSlowRollbahn                           :INT := 25;
+	
+	gp_t_MaxTransportTime                          :TIME := T#20S;
+	gp_t_MinTransportTime                          :TIME := T#500MS;
+	gp_t_DelConveyorEmpty                          :TIME := T#500MS;
+	gp_t_DelConveyorOccupied                       :TIME := T#300MS;
+	gp_t_DelWeicheConveyorOccupied                 :TIME := T#600MS;
+	gp_t_DelAlignTime                              :TIME := T#750MS;		//Wird zurzeit nicht verwendet
+	gp_t_DelBack		                           :TIME := T#100MS;		//Wird zurzeit nicht verwendet
+END_VAR
+
+VAR_GLOBAL
+	//Merker für SEW Mapping an Bausteinen 
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Palettenspender
+	//SEW Motor Array Drive 1
+	 g_b_M60_210_B1DI_1_AbfPaletteBereitZumAufstapeln				: BOOL;	//#BMK=+60.210-B1	#DESC=ABF Palette bereit zum Aufstapeln#
+	 g_b_M60_210_B2DI_2_AbfRollbahnPalSpenderBelegt					: BOOL;	//#BMK=+60.210-B2	#DESC=ABF Rollbahn Palettenspender belegt#
+	 g_b_M60_210_B3DI_3_AbfPalSpenderSpaltkontrolle					: BOOL;	//#BMK=+60.210-B3	#DESC=ABF Palettenspender Spaltkontrolle#
+	 g_b_M60_210_B4DI_4_AbfPalSpenderRichtigEingefahren				: BOOL;	//#BMK=+60.210-B4	#DESC=ABF Palettenspender richtig eingefahren#
+	 g_b_M60_210_M1DO_1_Reserve										: BOOL;	//#BMK=+60.210-M1	#DESC=Reserve#
+	 g_b_M60_210_M1DO_2_Reserve										: BOOL;	//#BMK=+60.210-M1	#DESC=Reserve#
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Eckumsetzer 1
+	//SEW Motor Array Drive 1
+	 g_b_M60_212_B1DI_1_AbfEck1InPosition							: BOOL;	//#BMK=+60.212-B1	#DESC=ABF Eckumsetzer 1 in Position#
+	 g_b_M60_212_M1DI_2_Reserve										: BOOL;	//#BMK=+60.212-M1	#DESC=Reserve#
+	 g_b_M60_212_B2DI_3_AbfEck1Spaltkontrolle						: BOOL;	//#BMK=+60.212-B2	#DESC=ABF Eckumsetzer 1 Spaltkontrolle#
+	 g_b_M60_212_M1DI_4_Reserve										: BOOL;	//#BMK=+60.212-M1	#DESC=Reserve#
+	 g_b_M60_212_M1DO_1_Reserve										: BOOL;	//#BMK=+60.212-M1	#DESC=Reserve#
+	 g_b_M60_212_M1DO_2_Reserve										: BOOL;	//#BMK=+60.212-M1	#DESC=Reserve#
+	//SEW Motor Array Drive 2
+	 g_b_M60_213_B1DI_1_AbfEck1HubOben								: BOOL;	//#BMK=+60.213-B1	#DESC=ABF Eckumsetzer 1 Hub oben#
+	 g_b_M60_212_M2DI_2_Reserve										: BOOL;	//#BMK=+60.212-M2	#DESC=Reserve#
+	 g_b_M60_213_B2DI_3_AbfEck1HubUnten								: BOOL;	//#BMK=+60.213-B2	#DESC=ABF Eckumsetzer 1 Hub unten#
+	 g_b_M60_212_M2DI_4_Reserve										: BOOL;	//#BMK=+60.212-M2	#DESC=Reserve#
+	 g_b_M60_213_Y1DO_1_ZylEck1HubNachOben							: BOOL;	//#BMK=+60.213-Y1	#DESC=ZYL Eckumsetzer 1 Hub nach oben#
+	 g_b_M60_213_Y2DO_2_ZylEck1HubNachUnten							: BOOL;	//#BMK=+60.213-Y2	#DESC=ZYL Eckumsetzer 1 Hub nach unten#
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Weiche
+	//SEW Motor Array Drive 1
+	 g_b_M60_214_B1DI_1_AbfWeichePaletteInPosition					: BOOL;	//#BMK=+60.214-B1	#DESC=ABF Weiche, Palette in Position#
+	 g_b_M60_214_M1DI_2_Reserve										: BOOL;	//#BMK=+60.214-M1	#DESC=Reserve#
+	 g_b_M60_214_B2DI_3_AbfWeichePaletteBW							: BOOL;	//#BMK=+60.214-B2	#DESC=ABF Weiche, Palette Rückwärts#
+	 g_b_M60_214_B3DI_4_AbfWeicheSpaltkontrolle						: BOOL;	//#BMK=+60.214-B3	#DESC=ABF Weiche Spaltkontrolle#
+	 g_b_M60_214_M1DO_1_Reserve										: BOOL;	//#BMK=+60.214-M1	#DESC=Reserve#
+	 g_b_M60_214_M1DO_2_Reserve										: BOOL;	//#BMK=+60.214-M1	#DESC=Reserve#
+	//SEW Motor Array Drive 2
+	 g_b_M60_215_B1DI_1_AbfWeicheHubOben							: BOOL;	//#BMK=+60.215-B1	#DESC=ABF Weiche Hub oben#
+	 g_b_M60_214_M2DI_2_Reserve										: BOOL;	//#BMK=+60.214-M2	#DESC=Reserve#
+	 g_b_M60_215_B2DI_3_AbfWeicheHubUnten							: BOOL;	//#BMK=+60.215-B2	#DESC=ABF Weiche Hub unten#
+	 g_b_M60_214_M2DI_4_Reserve										: BOOL;	//#BMK=+60.214-M2	#DESC=Reserve#
+	 g_b_M60_215_Y1DO_1_ZylEckumsetzer1HubNachOben					: BOOL;	//#BMK=+60.215-Y1	#DESC=ZYL Eckumsetzer 1 Hub nach oben#
+	 g_b_M60_215_Y2DO_2_ZylEckumsetzer1HubNachUnten					: BOOL;	//#BMK=+60.215-Y2	#DESC=ZYL Eckumsetzer 1 Hub nach unten#
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Palettierplatz 1
+	//SEW Motor Array Drive 1
+	 g_b_M60_216_B1DI_1_AbfPalettenfoerdererInPosition				: BOOL;	//#BMK=+60.216-B1	#DESC=ABF Palettenförderer in Position#
+	 g_b_M60_217_B3DI_2_AbfPalPlatz1ZentrierungBlumPalette			: BOOL;	//#BMK=+60.217-B3	#DESC=ABF Palettierplatz 1 Zentrierung Blum Palette#
+	 g_b_M60_217_B1DI_3_AbfPalPlatz1ZentrierungZugestellt			: BOOL;	//#BMK=+60.217-B1	#DESC=ABF Palettierplatz 1 Zentrierung zugestellt#
+	 g_b_M60_217_B2DI_4_AbfPalPlatz1ZentrierungFrei					: BOOL;	//#BMK=+60.217-B2	#DESC=ABF Palettierplatz 1 Zentrierung frei#
+	 g_b_M60_217_Y1DO_1_ZylPalPlatz1ZentrierungZustellen			: BOOL;	//#BMK=+60.217-Y1	#DESC=ZYL Palettierplatz 1 Zentrierung zustellen#
+	 g_b_M60_217_Y2DO_2_ZylPalPlatz1ZentrierungFreifahren			: BOOL;	//#BMK=+60.217-Y2	#DESC=ZYL Palettierplatz 1 Zentrierung freifahren#
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Anschlagwand 1
+	//Mapping E/A´s
+	i_b_60_260_1K1DI_1_AbfAnschlagwand1Zugestellt					AT %I*: BOOL;	//#BMK=+60.260-1K1DI-1	#DESC=ABF Anschlagwand 1 zugestellt#
+	i_b_60_260_1K1DI_2_AbfAnschlagwand1freigestellt					AT %I*: BOOL;	//#BMK=+60.260-1K1DI-2	#DESC=ABF Anschlagwand 1 freigestellt#
+	i_b_60_260_1K1DI_3_Reserve										AT %I*: BOOL;	//#BMK=+60.260-1K1DI-3	#DESC=Reserve#
+	i_b_60_260_1K1DI_4_Reserve										AT %I*: BOOL;	//#BMK=+60.260-1K1DI-4	#DESC=Reserve#
+	//Mapping E/A´s
+	o_b_60_260_1K1DO_1_ZylAnschlagwand1Zustellen					AT %Q*: BOOL;	//#BMK=+60.260-1K1DO-1	#DESC=ZYL Anschlagwand 1 zustellen#
+	o_b_60_260_1K1DO_2_ZylAnschlagwand1Freistellen					AT %Q*: BOOL;	//#BMK=+60.260-1K1DO-2	#DESC=ZYL Anschlagwand 1 freistellen#
+	o_b_60_260_1K1DO_3_Reserve										AT %Q*: BOOL;	//#BMK=+60.260-1K1DO-3	#DESC=Reserve#
+	o_b_60_260_1K1DO_4_Reserve										AT %Q*: BOOL;	//#BMK=+60.260-1K1DO-4	#DESC=Reserve#
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Abnahmeplatz 1
+	//SEW Motor Array Drive 1
+	 g_b_M60_219_B1DI_1_AbfPalettenfoerdererInPosition				: BOOL;	//#BMK=+60.219-B1	#DESC=ABF Palettenförderer in Position#
+	 g_b_M60_219_M1DI_2_Reserve										: BOOL;	//#BMK=+60.219-M1	#DESC=Reserve#
+	 g_b_M60_218_B1DI_3_AbfPalPlatz1StopperOben						: BOOL;	//#BMK=+60.218-B1	#DESC=ABF Palettierplatz 1 Stopper oben#
+	 g_b_M60_218_B2DI_4_AbfPalPlatz1StopperUnten					: BOOL;	//#BMK=+60.218-B2	#DESC=ABF Palettierplatz 1 Stopper unten#
+	 g_b_M60_218_Y1DO_1_ZylPalPlatz1StopperNachOben					: BOOL;	//#BMK=+60.218-Y1	#DESC=ZYL Palettierplatz 1 Stopper nach oben#
+	 g_b_M60_218_Y2DO_2_ZylPalPlatz1StopperNachUnten				: BOOL;	//#BMK=+60.218-Y2	#DESC=ZYL Palettierplatz 1 Stopper nach unten#
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Kettenband / Puffer
+	//SEW Motor Array Drive 1
+	 g_b_M60_220_B1DI_1_AbfPalettenfoerdererInPosition				: BOOL;	//#BMK=+60.220-B1	#DESC=ABF Palettenförderer Position#
+	 g_b_M60_220_M1DI_2_Reserve										: BOOL;	//#BMK=+60.220-M1	#DESC=Reserve#
+	 g_b_M60_220_B2DI_3_AbfPalettenfoerdererRueckwaerts				: BOOL;	//#BMK=+60.220-B2	#DESC=ABF Palettenförderer Rückwärts#
+	 g_b_M60_220_M1DI_4_AbfNioPlatz									: BOOL;	//#BMK=+60.220-M1	#DESC=ABF NIO Platz#
+	 g_b_M60_220_M1DO_1_Reserve										: BOOL;	//#BMK=+60.220-M1	#DESC=Reserve#
+	 g_b_M60_220_M1DO_2_Reserve										: BOOL;	//#BMK=+60.220-M1	#DESC=Reserve#
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Eckumsetzer 2
+	//SEW Motor Array Drive 1
+	 g_b_M60_221_B1DI_1_AbfEck2InPosition							: BOOL;	//#BMK=+60.221-B1	#DESC=ABF Eckumsetzer 2 in Position#
+	 g_b_M60_221_M1DI_2_Reserve										: BOOL;	//#BMK=+60.221-M1	#DESC=Reserve#
+	 g_b_M60_221_B3DI_3_AbfEck2Spaltkontrolle						: BOOL;	//#BMK=+60.221-B3	#DESC=ABF Eckumsetzer 2 Spaltkontrolle#
+	 g_b_M60_221_M1DI_4_Reserve										: BOOL;	//#BMK=+60.221-M1	#DESC=Reserve#
+	 g_b_M60_221_M1DO_1_Reserve										: BOOL;	//#BMK=+60.221-M1	#DESC=Reserve#
+	 g_b_M60_221_M1DO_2_Reserve										: BOOL;	//#BMK=+60.221-M1	#DESC=Reserve#
+	//SEW Motor Array Drive 2
+	 g_b_M60_222_B1DI_1_AbfEck2HubOben								: BOOL;	//#BMK=+60.222-B1	#DESC=ABF Eckumsetzer 2 Hub oben#
+	 g_b_M60_221_M2DI_2_Reserve										: BOOL;	//#BMK=+60.221-M2	#DESC=Reserve#
+	 g_b_M60_222_B2DI_3_AbfEck2HubUnten								: BOOL;	//#BMK=+60.222-B2	#DESC=ABF Eckumsetzer 2 Hub unten#
+	 g_b_M60_221_M2DI_4_Reserve										: BOOL;	//#BMK=+60.221-M2	#DESC=Reserve#
+	 g_b_M60_222_Y1DO_1_ZylEck2HubNachOben							: BOOL;	//#BMK=+60.222-Y1	#DESC=ZYL Eckumsetzer 2 Hub nach oben#
+	 g_b_M60_222_Y2DO_2_ZylEck2HubNachUnten							: BOOL;	//#BMK=+60.222-Y2	#DESC=ZYL Kettenquertransport nach unten#
+	//-----------------------------------------------------------	
+	//Palettenförderer M60 Palettierplatz 2
+	//SEW Motor Array Drive 1
+	 g_b_M60_223_B1DI_1_AbfPalettenfoerdererInPosition				: BOOL;	//#BMK=+60.223-B1	#DESC=ABF Palettenförderer in Position#
+	 g_b_M60_223_M1DI_2_AbfPalPlatz2ZentrierungBlumPalette			: BOOL;	//#BMK=+60.223-M1	#DESC=ABF Palettierplatz 2 Zentrierung Blum Palette#
+	 g_b_M60_224_B1DI_3_AbfPalPlatz2ZentrierungZugestellt			: BOOL;	//#BMK=+60.224-B1	#DESC=ABF Palettierplatz 2 Zentrierung zugestellt#
+	 g_b_M60_224_B2DI_4_AbfPalPlatz2ZentrierungFrei					: BOOL;	//#BMK=+60.224-B2	#DESC=ABF Palettierplatz 2 Zentrierung frei#
+	 g_b_M60_224_Y1DO_1_ZylPalPlatz2ZentrierungZustellen			: BOOL;	//#BMK=+60.224-Y1	#DESC=ZYL Palettierplatz 2 Zentrierung zustellen#
+	 g_b_M60_224_Y2DO_2_ZylPalPlatz2ZentrierungFreifahren			: BOOL;	//#BMK=+60.224-Y2	#DESC=ZYL Palettierplatz 2 Zentrierung freifahren#
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Anschlagwand 2
+	//Mapping E/A´s
+	i_b_60_261_1K1DI_1_AbfAnschlagwand2Zugestellt					AT %I*: BOOL;	//#BMK=+60.261-1K1DI-1	#DESC=ABF Anschlagwand 2 zugestellt#
+	i_b_60_261_1K1DI_2_AbfAnschlagwand2Freigestellt					AT %I*: BOOL;	//#BMK=+60.261-1K1DI-2	#DESC=ABF Anschlagwand 2 freigestellt#
+	i_b_60_261_1K1DI_3_Reserve										AT %I*: BOOL;	//#BMK=+60.261-1K1DI-3	#DESC=Reserve#
+	i_b_60_261_1K1DI_4_Reserve										AT %I*: BOOL;	//#BMK=+60.261-1K1DI-4	#DESC=Reserve#
+	//Mapping E/A´s
+	o_b_60_261_1K1DO_1_ZylAnschlagwand2Zustellen					AT %Q*: BOOL;	//#BMK=+60.261-1K1DO-1	#DESC=ZYL Anschlagwand 2 zustellen#
+	o_b_60_261_1K1DO_2_ZylAnschlagwand2Freistellen					AT %Q*: BOOL;	//#BMK=+60.261-1K1DO-2	#DESC=ZYL Anschlagwand 2 freistellen#
+	o_b_60_261_1K1DO_3_Reserve										AT %Q*: BOOL;	//#BMK=+60.261-1K1DO-3	#DESC=Reserve#
+	o_b_60_261_1K1DO_4_Reserve										AT %Q*: BOOL;	//#BMK=+60.261-1K1DO-4	#DESC=Reserve#
+	//-----------------------------------------------------------
+	//Palettenförderer M60 Abnahmeplatz 2
+	//SEW Motor Array Drive 1
+	 g_b_M60_226_B1DI_1_AbfPalettenfoerdererInPosition				: BOOL;	//#BMK=+60.226-B1	#DESC=ABF Palettenförderer in Position#
+	 g_b_M60_222_B2DI_2_AbfDruckluftkontrolle						: BOOL;	//#BMK=+60.222-B2	#DESC=ABF Druckluftkontrolle OM Modul 60 Anlage#
+	 g_b_M60_225_B1DI_3_AbfPalPlatz2StopperOben						: BOOL;	//#BMK=+60.225-B1	#DESC=ABF Palettierplatz 2 Stopper oben#
+	 g_b_M60_225_B2DI_4_AbfPalPlatz2StopperUnten					: BOOL;	//#BMK=+60.225-B2	#DESC=ABF Palettierplatz 2 Stopper unten#
+	 g_b_M60_225_Y1DO_1_ZylPalPlatz2StopperNachOben					: BOOL;	//#BMK=+60.225-Y1	#DESC=ZYL Palettierplatz 2 Stopper nach oben#
+	 g_b_M60_225_Y2DO_2_ZylPalPlatz2StopperNachUnten				: BOOL;	//#BMK=+60.225-Y2	#DESC=ZYL Palettierplatz 2 Stopper nach unten#
+	
+END_VAR
+
+(*
+VAR_GLOBAL
+	 g_str_TypeNo                                              :STRING := '123';
+	 g_t_Taktzeit                                              :TIME := T#1S;
+	
+	(*---------- TransferPar ------------*)
+	 g_stc_TpPalettenspenderWeiche                             :stc_FxTransferPar2; //Palettenspender -> Weiche
+	 g_stc_TpWeichePalettenspender                             :stc_FxTransferPar2; //Weiche -> Palettenspender
+	 g_stc_TpWeichePalettierplatz1                             :stc_FxTransferPar2; //Weiche -> Palettierplatz 1
+	 g_stc_TpPalettierplatz1Weiche                             :stc_FxTransferPar2; //Palettierplatz 1 -> Weiche
+	 g_stc_TpWeichePalettierplatz2                             :stc_FxTransferPar2; //Weiche -> Palettierplatz 2
+	 g_stc_TpPalettierplatz2Weiche                             :stc_FxTransferPar2; //Palettierplatz 2 -> Weiche
+	 g_stc_TpPalettierplatz1Pufferplatz11                      :stc_FxTransferPar2; //Palettierplatz 1 -> Pufferplatz 1.1
+	 g_stc_TpPufferplatz11Palettierplatz1                      :stc_FxTransferPar2; //Pufferplatz 1.1 -> Palettierplatz 1
+	 g_stc_TpPufferplatz11Pufferplatz12                        :stc_FxTransferPar2; //Pufferplatz 1.1 -> Pufferplatz 1.2
+	 g_stc_TpPufferplatz12Pufferplatz11                        :stc_FxTransferPar2; //Pufferplatz 1.2 -> Pufferplatz 1.1
+	 g_stc_TpPufferplatz12Abnahmeplatz1                        :stc_FxTransferPar2; //Pufferplatz 1.2 -> Abnahmeplatz 1
+	 g_stc_TpAbnahmeplatz1Pufferplatz12                        :stc_FxTransferPar2; //Abnahmeplatz 1 -> Pufferplatz 1.2
+	 g_stc_TpPalettierplatz2Eckumsetzer2                       :stc_FxTransferPar2; //Palettierplatz 2 -> Eckumsetzer 2
+	 g_stc_TpEckumsetzer2Palettierplatz2                       :stc_FxTransferPar2; //Eckumsetzer 2 -> Palettierplatz 2
+	 g_stc_TpEckumsetzer2Pufferplatz21                         :stc_FxTransferPar2; //Eckumsetzer 2 -> Pufferplatz 2.1
+	 g_stc_TpPufferplatz21Eckumsetzer2                         :stc_FxTransferPar2; //Pufferplatz 2.1 -> Eckumsetzer 2
+	 g_stc_TpPufferplatz21Abnahmeplatz2                        :stc_FxTransferPar2; //Pufferplatz 2.1 -> Abnahmeplatz 2
+	 g_stc_TpAbnahmeplatz2Pufferplatz21                        :stc_FxTransferPar2; //Abnahmeplatz 2 -> Pufferplatz 2.1
+
+	 g_b_LeerfahrenRuesten                                     :BOOL;	
+	 g_i_PalettentypSafe                                       :INT;   
+	 g_b_Pp1FalschePalette                                     :BOOL;	
+	 g_b_Pp2FalschePalette                                     :BOOL;	
+	 g_b_Abnahmeplatz1Quit                                     :BOOL;	
+	 g_b_Abnahmeplatz2Quit                                     :BOOL;	
+END_VAR
+
+VAR_GLOBAL PERSISTENT
+	 gp_b_Urloeschen                                           :BOOL;
+		
+	//Palettendaten
+	 gp_stc_PalDatSpender                                      :stc_PalData;	//Palettendaten Palettenspender
+	 gp_stc_PalDatWeiche                                       :stc_PalData;	//Palettendaten Weiche
+	 gp_stc_PalDatPal1                                         :stc_PalData;	//Palettendaten Palettierplatz 1
+	 gp_stc_PalDatPuffer11                                     :stc_PalData;	//Palettendaten Pufferplatz 1.1
+	 gp_stc_PalDatPuffer12                                     :stc_PalData;	//Palettendaten Pufferplatz 1.2
+	 gp_stc_PalDatAbnahme1                                     :stc_PalData;	//Palettendaten Abnahmeplatz 1
+	 gp_stc_PalDatPal2                                         :stc_PalData;	//Palettendaten Palettierplatz 2
+	 gp_stc_PalDatEckumsetzer2                                 :stc_PalData;	//Palettendaten Eckumsetzer 2
+	 gp_stc_PalDatPuffer21                                     :stc_PalData;	//Palettendaten Pufferplatz 2.1
+	 gp_stc_PalDatAbnahme2                                     :stc_PalData;	//Palettendaten Abnahmeplatz 2
+	
+	 gp_stc_DummyPalDat                                        :stc_PalData;
+	 gp_stc_ClrPalDat                                          :stc_PalData;	//Leere Struktur um Daten zu löschen
+	
+	//Parameter Allgemein 
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_i_AccKettenfoerderer                                   :INT := 50;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_i_AccRollbahn                                          :INT := 50;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_i_VelKettenfoerderer                                   :INT := 50;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_i_VelRollbahn                                          :INT := 50;
+	
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_i_VelSlowKettenfoerderer                               :INT := 25;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_i_VelSlowRollbahn                                      :INT := 25;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_t_MaxTransportTime                                     :TIME := T#20S;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_t_MinTransportTime                                     :TIME := T#500MS;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_t_DelConveyorEmpty                                     :TIME := T#500MS;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_t_DelConveyorOccupied                                  :TIME := T#300MS;
+	{attribute 'OPC.UA.DA' := '1'}
+	 gp_t_DelWeicheConveyorOccupied                            :TIME := T#600MS;
+	
+	 gp_t_DelAlignTime                                         :TIME := T#750MS;
+	 gp_t_DelBack		                                         :TIME := T#100MS;
+END_VAR
+
+VAR_GLOBAL
+	
+	//Merker für SEW Mapping an Bausteinen 
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Palettenspender
+	//SEW Motor Array Drive 1
+	 g_b_71_210_B1_AbfAufstapelnBereit                 		:BOOL;	//#BMK=+71.210-B1	#DESC=ABF Palette bereit zum Aufstapeln
+	 g_b_71_210_B2_AbfRollbahnBelegt                        :BOOL;	//#BMK=+71.210-B2	#DESC=ABF Rollbahn Palettenspender belegt
+	 g_b_71_210_B3_AbfSpaltkontrolle                    	:BOOL;	//#BMK=+71.210-B3	#DESC=ABF Palettenspender Spaltkontrolle
+	 g_b_71_210_B4_AbfRichtigEingefahren               		:BOOL;	//#BMK=+71.210-B4	#DESC=ABF Palettenspender richtig eingefahren
+	 g_b_71_210_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_210_M1_DO2_Reserve                              :BOOL;	//Res.
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Weiche
+	//SEW Motor Array Drive 1
+	 g_b_71_216_B1_AbfWeicheBelegt1                    		:BOOL;	//#BMK=+71.216-B1	#DESC=ABF Palette auf Weiche, Sensor 1
+	 g_b_71_216_B2_AbfWeicheBelegt2                    		:BOOL;	//#BMK=+71.216-B2	#DESC=ABF Palette auf Weiche, Sensor 2
+	 g_b_71_216_B3_AbfWeicheSpalt1                     		:BOOL;	//#BMK=+71.216-B3	#DESC=ABF Palette auf Weiche, Spaltkontrolle 1
+	 g_b_71_216_B4_AbfWeicheSpalt2                     		:BOOL;	//#BMK=+71.216-B4	#DESC=ABF Palette auf Weiche, Spaltkontrolle 2
+	 g_b_71_216_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_216_M1_DO2_Reserve                              :BOOL;	//Res.
+	//SEW Motor Array Drive 2
+	 g_b_71_217_B1_AbfWeicheOben                       		:BOOL;	//#BMK=+71.217-B1	#DESC=ABF Kettenquertransport ist oben
+	 g_b_71_216_M2_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_217_B2_AbfWeicheUnten                      		:BOOL;	//#BMK=+71.217-B2	#DESC=ABF Kettenquertransport ist unten
+	 g_b_71_216_M2_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_217_Y1_ZylWeicheAuf                       		:BOOL;	//#BMK=+71.217-Y1	#DESC=ZYL Kettenquertransport nach oben
+	 g_b_71_217_Y2_ZylWeicheAb                     			:BOOL;	//#BMK=+71.217-Y2	#DESC=ZYL Kettenquertransport nach unten
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Eckumsetzer Palettierplatz 1
+	//SEW Motor Array Drive 1
+	 g_b_71_218_B1_AbfEckPal1Belegt                   		:BOOL;	//#BMK=+71.218-B1	#DESC=ABF Palette auf Eckumsetzer, Pal-pos
+	 g_b_71_218_M1_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_218_B2_AbfEuroPalEckumsetzer                    :BOOL;	//#BMK=+71.218-B2	#DESC=ABF Euro-Palette auf Eckumsetzer, Paltyp Erkennung
+	 g_b_71_218_M1_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_218_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_218_M1_DO2_Reserve                              :BOOL;	//Res.
+	//SEW Motor Array Drive 2
+	 g_b_71_219_B1_AbfEckPal1Oben                     		:BOOL;	//#BMK=+71.219-B1	#DESC=#DESC=ABF Kettenquertransport ist oben
+	 g_b_71_218_M2_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_219_B2_AbfEckPal1Unten                    		:BOOL;	//#BMK=+71.219-B2	#DESC=ABF Kettenquertransport ist unten
+	 g_b_71_218_M2_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_219_Y1_ZylEckPal1Auf                     		:BOOL;	//#BMK=+71.219-Y1	#DESC=ZYL Kettenquertransport nach oben
+	 g_b_71_219_Y2_ZylEckPal1Ab                   			:BOOL;	//#BMK=+71.219-Y2	#DESC=ZYL Kettenquertransport nach unten
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Pufferplatz 1.1
+	//SEW Motor Array Drive 1
+	 g_b_71_220_B1_AbfPuffer1_1Belegt                   	:BOOL;	//#BMK=+71.220-B1	#DESC=ABF Palette auf Pufferplatz 1.1
+	 g_b_71_220_M1_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_220_M1_DI3_Reserve                              :BOOL;	//Res.
+	 g_b_71_220_M1_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_220_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_220_M1_DO2_Reserve                              :BOOL;	//Res.
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Pufferplatz 1.2
+	//SEW Motor Array Drive 1
+	 g_b_71_221_B1_AbfPuffer1_2Belegt                   	:BOOL;	//#BMK=+71.221-B1	#DESC=ABF Palette auf Pufferplatz 1.2
+	 g_b_71_221_M1_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_221_M1_DI3_Reserve                              :BOOL;	//Res.
+	 g_b_71_221_M1_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_221_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_221_M1_DO2_Reserve                              :BOOL;	//Res.
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Abnahmeplatz 1
+	//SEW Motor Array Drive 1
+	 g_b_71_222_B1_AbfAbnahme1Belegt                   		:BOOL;	//#BMK=+71.222-B1	#DESC=ABF Palette auf Abnahmeplatz 1
+	 g_b_71_222_M1_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_222_M1_DI3_Reserve                              :BOOL;	//Res.
+	 g_b_71_222_M1_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_222_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_222_M1_DO2_Reserve                              :BOOL;	//Res.
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Palettierplatz 2
+	//SEW Motor Array Drive 1
+	 g_b_71_230_B1_AbfPal2Belegt                       		:BOOL;	//#BMK=+71.230-B1	#DESC=ABF Palette auf Palettierplatz 2
+	 g_b_71_232_B1_AbfPal2StopperOben                 		:BOOL;	//#BMK=+71.232-B1	#DESC=ABF Palettierplatz 2 Stopper oben
+	 g_b_71_232_B2_AbfPal2StopperUnten                		:BOOL;	//#BMK=+71.232-B2	#DESC=ABF Palettierplatz 2 Stopper unten
+	 g_b_71_230_M1_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_230_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_230_M1_DO2_Reserve                              :BOOL;	//Res.
+
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Eckumsetzer 2
+	//SEW Motor Array Drive 1
+	 g_b_71_233_B1_AbfEck2Belegt                       		:BOOL;	//#BMK=+71.233-B1	#DESC=ABF Palette auf Eckumsetzer 2
+	 g_b_71_233_M1_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_234_B20_AbfUeberwAbsperrv                   	:BOOL;	//#BMK=+71.234-B20	#DESC=ABF Überwachung Absperrventil OM Anlage
+	 g_b_71_233_M1_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_233_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_233_M1_DO2_Reserve                              :BOOL;	//Res.
+	//SEW Motor Array Drive 2
+	 g_b_71_234_B1_AbfEck2Oben                         		:BOOL;	//#BMK=+71.234-B1	#DESC=ABF Kettenquertransport ist oben
+	 g_b_71_233_M2_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_234_B2_AbfEck2Unten                        		:BOOL;	//#BMK=+71.234-B2	#DESC=ABF Kettenquertransport ist unten
+	 g_b_71_233_M2_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_234_Y1_ZylEck2Auf                         		:BOOL;	//#BMK=+71.234-Y1	#DESC=ZYL Kettenquertransport nach oben
+	 g_b_71_234_Y2_ZylEck2Ab                       			:BOOL;	//#BMK=+71.234-Y2	#DESC=ZYL Kettenquertransport nach unten
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Pufferplatz 2.1
+	//SEW Motor Array Drive 1
+	 g_b_71_235_B1_AbfPuffer2_1Belegt                   	:BOOL;	//#BMK=+71.235-B1	#DESC=ABF Palette auf Pufferplatz 2.1
+	 g_b_71_235_M1_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_235_M1_DI3_Reserve                              :BOOL;	//Res.
+	 g_b_71_235_M1_DI4_Reserve                              :BOOL;	//Res.
+	 g_b_71_235_M1_DO1_Reserve                              :BOOL;	//Res.
+	 g_b_71_235_M1_DO2_Reserve                              :BOOL;	//Res.
+	//-----------------------------------------------------------
+	//Palettenförderer M71 Abnahmeplatz 2
+	//SEW Motor Array Drive 1
+	 g_b_71_236_B1_AbfAbnahme2Belegt                   		:BOOL;	//#BMK=+71.236-B1	#DESC=ABF Palette auf Abnahmeplatz 2
+	 g_b_71_236_M1_DI2_Reserve                              :BOOL;	//Res.
+	 g_b_71_236_M1_DI3_Reserve                              :BOOL;	//Res.
+	 g_b_71_236_M1_DI4_Reserve                             	:BOOL;	//Res.
+	 g_b_71_236_M1_DO1_Reserve                             	:BOOL;	//Res.
+	 g_b_71_236_M1_DO2_Reserve                              :BOOL;	//Res.
+	
+END_VAR
+*)]]></Declaration>
+  </GVL>
+</TcPlcObject>
