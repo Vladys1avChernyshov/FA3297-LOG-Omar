@@ -239,6 +239,9 @@ VAR
 	l_stc_ItemInfLiftCyl	: stc_FxCompItemInfo;	// Item Info Hub Zylinder, pneumatisch
 	{attribute 'OPC.UA.DA' := '1'}
 	l_stc_ItemInfLiftMot	: stc_FxCompItemInfo;	// Item Info Hub motorisch
+	
+	l_b_LiftMotFw			:BOOL;					//Lokale Variable HubMotor Fw
+	l_b_LiftMotBw			:BOOL;					//Lokale Variable HubMotor Bw
 END_VAR
 
 VAR CONSTANT
@@ -637,8 +640,8 @@ l_fb_LiftMot(
 	i_b_AutoActive			:= l_b_AutoActive, 
 	i_b_AutoFW				:= l_b_AutoLiftOut, 
 	i_b_AutoBW				:= NOT l_b_AutoLiftOut, 
-	i_ref_b_Fw				:= , 
-	i_ref_b_Bw				:= ,
+	i_ref_b_Fw				:= l_b_LiftMotFw, 
+	i_ref_b_Bw				:= l_b_LiftMotBw,
 	i_b_DisableFW			:= l_fb_TonLiftOut.Q, 
 	i_b_DisableBW			:= l_fb_TonLiftIn.Q,
 	i_ref_b_DriveOK			:= i_b_McConveyorDriveLiftReady, 
@@ -654,7 +657,7 @@ l_fb_LiftMot(
 //Ansteuerung Interroll Multicontrol
 //gleiche Drehrichtung für auf und ab => schneller und genauer positionieren
 
-IF (l_fb_LiftMot.i_ref_b_Fw AND NOT l_fb_TonLiftOut.Q) OR (l_fb_LiftMot.i_ref_b_Bw AND NOT l_fb_TonLiftIn.Q) THEN
+IF (l_b_LiftMotFw AND NOT l_fb_TonLiftOut.Q) OR (l_b_LiftMotBw AND NOT l_fb_TonLiftIn.Q) THEN
 	o_si_LiftDriveSpeed := INT_TO_SINT (ip_i_VelLift);
 ELSE
 	o_si_LiftDriveSpeed := 0;
