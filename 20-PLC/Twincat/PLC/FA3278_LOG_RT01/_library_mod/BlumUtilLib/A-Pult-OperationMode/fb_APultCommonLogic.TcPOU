@@ -43,6 +43,7 @@ VAR_OUTPUT
 																	 //leuchtet durchgehend -> Anlage ist ausgeschaltet und kann eingeschaltet werden
 																	 //aus						-> Anlage ist eingeschaltet.
 
+	 o_b_PushButton_MachineOn            :BOOL;//Ausgang vom A-Pult Analge-EIN
 END_VAR                                 
 VAR                                     
 	 l_b_APultModeHand                   :BOOL; //Signal A-Pult auf Hand 
@@ -54,6 +55,7 @@ VAR
 	//Fehlermeldungen FB Instanzen
 	 l_fb_WrnProtectiveDoorIsClosed        			:FxIWithBmkAndObservation;
 	 l_fb_ErrMushroomPushButton_EmergencyStop       :FxIWithBmkAndObservation;
+	 l_fb_ErrProtectiveDoorIsLocked     			:FxIWithBmkAndObservation;
 	 l_fb_WrnOperatorIsInsideProtectionArea      	:FxIWithBmkAndObservation;
 	 l_fb_WrnProtectiveDoorIsLocked     			:FxIWithBmkAndObservation;
 	 l_fb_WrnOperationModeSwitch_AutomaticSelection :FxIWithBmkAndObservation;
@@ -77,12 +79,23 @@ VAR
                                          getRefIndex_ProtectionAreaOk,
 										 getRefIndex_LockProtectiveDoor):=0;
 																						
-	l_udi_OnlineChangeCntLast            :UDINT :=4294967295;	
-END_VAR
+	l_udi_OnlineChangeCntLast            :UDINT :=4294967295;
 
-                    ]]></Declaration>
+	l_b_LockProtectiveDoor				:BOOL;						//Schutztür verriegeln 
+	
+	l_fb_OperationModeSwitch_ManualSelection		:FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
+    l_fb_PushButton_MachineOn                       :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
+    l_fb_PushButton_StartModule1                    :FxIWithBmk;    //Zustandsüberwachung mit Meldungsausgabe
+    l_fb_PushButton_StartModule2                    :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
+    l_fb_PushButton_StartModule3                    :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
+    l_fb_ProtectionAreaOk                           :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
+    l_fb_LockProtectiveDoor                         :FxOWithBmk;	//Ausgang
+                                                    
+END_VAR               ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[//Aktionen
+      <ST><![CDATA[M_InDefinition();
+
+//Aktionen
 SUPER^.M_Execute(); //Aufruf Basisklasse
 o_stc_StatusPar.b_InitialPosition := TRUE;
 
@@ -99,6 +112,9 @@ A_Items();
 A_MsgErr();
 A_MsgWrn();
 A_MsgInf();
+
+// Ausgangsreferenzen setzen
+M_OutDefinition();
 ]]></ST>
     </Implementation>
     <Action Name="A_General" Id="{e1aed24d-13d8-4332-bebe-5d50548037a2}">
@@ -108,9 +124,9 @@ A_MsgInf();
 (* -----------------------------------------------------*)					
 (* Signalaufbereitung A-Pult *)
 (* -----------------------------------------------------*)
-	l_b_APultModeAuto := i_ref_b_OperationModeSwitch_AutomaticSelection AND NOT i_ref_b_OperationModeSwitch_ManualSelection;
-	l_b_APultModeHand:= NOT i_ref_b_OperationModeSwitch_AutomaticSelection AND i_ref_b_OperationModeSwitch_ManualSelection;
-	l_b_APultModeInit := NOT i_ref_b_OperationModeSwitch_AutomaticSelection AND NOT i_ref_b_OperationModeSwitch_ManualSelection;
+	l_b_APultModeAuto := l_fb_WrnOperationModeSwitch_AutomaticSelection.o_b_Signal AND NOT l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
+	l_b_APultModeHand:= NOT l_fb_WrnOperationModeSwitch_AutomaticSelection.o_b_Signal AND l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
+	l_b_APultModeInit := NOT l_fb_WrnOperationModeSwitch_AutomaticSelection.o_b_Signal AND NOT l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
 						
 
 ]]></ST>
@@ -124,9 +140,9 @@ A_MsgInf();
 o_b_LEDYellow_ProtectiveDoor :=	FALSE;
 IF i_b_LampTest THEN
 	o_b_LEDYellow_ProtectiveDoor :=	TRUE;
-ELSIF i_ref_b_ProtectiveDoorIsLocked AND NOT i_ref_b_ProtectionAreaOk THEN
+ELSIF l_fb_WrnProtectiveDoorIsLocked.o_b_Signal AND NOT l_fb_ProtectionAreaOk.o_b_Signal THEN
 	o_b_LEDYellow_ProtectiveDoor :=	i_b_Pulse2Hz;
-ELSIF NOT i_ref_b_ProtectiveDoorIsLocked AND NOT i_ref_b_ProtectionAreaOk THEN
+ELSIF NOT l_fb_WrnProtectiveDoorIsLocked.o_b_Signal AND NOT l_fb_ProtectionAreaOk.o_b_Signal THEN
 	o_b_LEDYellow_ProtectiveDoor :=	TRUE;
 END_IF
 	
@@ -136,15 +152,22 @@ END_IF
 (* -----------------------------------------------------*)
 o_b_LedWhite_MachineOn := i_b_MachineIsReadyToSwitchOn OR i_b_LampTest;
 
+(* -----------------------------------------------------*)				
+//Ausgang "Anlage-Ein" 	
+(* -----------------------------------------------------*)
+o_b_PushButton_MachineOn := l_fb_PushButton_MachineOn.o_b_Signal;
+
 (* -----------------------------------------------------*)
 //Bedienerschutz entriegeln/verriegeln 
 (* -----------------------------------------------------*)
-l_fb_RTrigUnlockProtectiveDoor(CLK:= NOT i_ref_b_ProtectiveDoorIsClosed OR l_b_APultModeHand);
+l_fb_RTrigUnlockProtectiveDoor(CLK:= NOT l_fb_WrnProtectiveDoorIsClosed.o_b_Signal OR l_b_APultModeHand);
 
 IF l_fb_RTrigUnlockProtectiveDoor.Q THEN
-	i_ref_b_LockProtectiveDoor := FALSE;
-ELSIF NOT i_ref_b_OperatorIsInsideProtectionArea AND i_ref_b_ProtectiveDoorIsClosed AND (i_ref_b_PushButton_StartModule1 OR i_ref_b_PushButton_StartModule2 OR i_ref_b_PushButton_StartModule3) THEN
-	i_ref_b_LockProtectiveDoor := TRUE;
+	l_b_LockProtectiveDoor := FALSE;
+ELSIF l_fb_WrnOperatorIsInsideProtectionArea.o_b_Signal 
+		AND l_fb_WrnProtectiveDoorIsClosed.o_b_Signal 
+		AND (l_fb_PushButton_StartModule1.o_b_Signal OR l_fb_PushButton_StartModule2.o_b_Signal OR l_fb_PushButton_StartModule3.o_b_Signal) THEN
+		l_b_LockProtectiveDoor := TRUE;
 END_IF
 
 				
@@ -155,32 +178,7 @@ END_IF
     </Action>
     <Action Name="A_MsgErr" Id="{61be5c82-1659-4257-9c4a-212934dd5941}">
       <Implementation>
-        <ST><![CDATA[//----------Vorlage Meldungen----------//
-(*
-//Fehler XXX
-fbErrXXX(
-	//Eingänge
-	i_b_Activate:= , 
-	i_b_Disable:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	i_i_msgNo:= , 
-	i_quitMode:= , 
-	i_str_wildcard1:= , 
-	i_str_wildcard2:= , 
-	i_str_wildcard3:= , 
-	i_str_wildcard4:= , 
-	i_str_Wildcard5:= , 
-	//Ausgänge
-	o_b_Active=> , 
-	ResetReq=> , 
-	TrgOn=> );
-*)
-//IF NOT __ISVALIDREF(_fb_displayErrRepA.l_ref_BlumComponent)THEN 
-//   RETURN;
-//END_IF
+        <ST><![CDATA[
 //----------Error Meldungen Aufrufe ----------//
 //Not-Halt betätigt						 
 l_fb_ErrMushroomPushButton_EmergencyStop(
@@ -196,21 +194,21 @@ l_fb_ErrMushroomPushButton_EmergencyStop(
 	//i_t_TimeOut			:= T#2S,
 	);
 
-//Bedienerschutz konnte nicht geschlossen werden
-l_fb_ErrMushroomPushButton_EmergencyStop(
-	i_di_MessageNr			:= 5056,
-	i_ref_b_Signal			:= i_ref_b_LockProtectiveDoor,
+l_fb_ErrProtectiveDoorIsLocked(
+	i_di_MessageNr			:= 5054,
+	i_ref_b_Signal			:= i_ref_b_ProtectiveDoorIsLocked,
 	io_stc_MsgControl		:= o_stc_MessageControl,
-	i_b_ShowErrorMessages   := NOT i_ref_b_ProtectiveDoorIsClosed OR NOT i_ref_b_ProtectiveDoorIsLocked,
+	i_t_TimeOut				:= T#500MS,
+	i_b_ShowErrorMessages	:= l_fb_WrnProtectiveDoorIsClosed.o_b_Signal AND ( SUPER^.l_fb_ControlParToVar.o_b_ModeAuto OR SUPER^.l_fb_ControlParToVar.o_b_AutoReset),
 	i_str_WildCard			:= F_BuildWcString(
-												i_str_Wildcard1	:= l_fb_ErrMushroomPushButton_EmergencyStop.o_str_BMK,
-												i_str_Wildcard2	:= 'AND',
-												i_str_Wildcard3	:= '(NOT',
-												i_str_Wildcard4	:= l_fb_WrnProtectiveDoorIsClosed.o_str_BMK,
-												i_str_Wildcard5	:= 'OR',
-												i_str_Wildcard6	:= l_fb_WrnProtectiveDoorIsLocked.o_str_BMK,
-												i_str_Wildcard7	:= ')',
-												i_str_Wildcard8	:= ''), 
+												i_str_Wildcard1	:= 'AND',
+												i_str_Wildcard2	:= l_fb_WrnProtectiveDoorIsClosed.o_str_BMK ,
+												i_str_Wildcard3	:= 'AND NOT',
+												i_str_Wildcard4	:= l_fb_ErrProtectiveDoorIsLocked.o_str_BMK,
+												i_str_Wildcard5	:= '',
+												i_str_Wildcard6	:= '',
+												i_str_Wildcard7	:= '',
+												i_str_Wildcard8	:= ''),
 	//Optionale Parameter
 	//i_e_MessageType		:= e_MessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
@@ -218,9 +216,6 @@ l_fb_ErrMushroomPushButton_EmergencyStop(
 	//i_di_MessageNr		:= lc_di_MessageNr,
 	//i_t_TimeOut			:= T#2S,
 	);
-
-
-
 
 
 
@@ -296,8 +291,7 @@ fbWrnXXX(
 *)
 
 //----------Warn Meldungen Aufrufe ----------//
-//Schutztüre nicht geschlossen
-					
+//Schutztüre nicht geschlossen		
 l_fb_WrnProtectiveDoorIsClosed(
 	i_di_MessageNr			:= 5052,
 	i_ref_b_Signal			:= i_ref_b_ProtectiveDoorIsClosed,
@@ -354,7 +348,7 @@ l_fb_WrnProtectiveDoorIsLocked(
 	i_ref_b_Signal			:= i_ref_b_ProtectiveDoorIsLocked,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_e_MessageType			:= e_MessageType.e_Warning,
-	i_b_ShowErrorMessages	:= i_ref_b_ProtectiveDoorIsClosed,
+	i_b_ShowErrorMessages	:= l_fb_WrnProtectiveDoorIsClosed.o_b_Signal,
 	i_str_WildCard			:= F_BuildWcString(
 												i_str_Wildcard1	:= 'AND',
 												i_str_Wildcard2	:= l_fb_WrnProtectiveDoorIsClosed.o_str_BMK ,
@@ -397,6 +391,45 @@ l_fb_WrnOperationModeSwitch_AutomaticSelection(
 	);]]></ST>
       </Implementation>
     </Action>
+    <Method Name="M_InDefinition" Id="{c4d27021-f452-4d4f-ae46-8b35e6baf606}">
+      <Declaration><![CDATA[// Diese Methode wird zu Beginn des Bausteins ausgeführt und dient zur Prüfung und logischen Verschaltung von Eingangssignalen
+METHOD PROTECTED M_InDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Wahlschalter vom A-Pult ist auf Hand gestellt
+l_fb_OperationModeSwitch_ManualSelection(
+	i_ref_b_Signal			:= i_ref_b_OperationModeSwitch_ManualSelection,
+	i_ref_stc_MsgControl	:= o_stc_MessageControl,
+);
+// Leuchtdrucktaster Analge-EIN
+l_fb_PushButton_MachineOn(
+	i_ref_b_Signal			:= i_ref_b_PushButton_MachineOn,
+	i_ref_stc_MsgControl	:= o_stc_MessageControl,
+);
+// Modulstarttaster
+l_fb_PushButton_StartModule1(
+	i_ref_b_Signal			:= i_ref_b_PushButton_StartModule1,
+	i_ref_stc_MsgControl	:= o_stc_MessageControl,
+);
+// Modulstarttaster
+l_fb_PushButton_StartModule2(
+	i_ref_b_Signal			:= i_ref_b_PushButton_StartModule2,
+	i_ref_stc_MsgControl	:= o_stc_MessageControl,
+);
+// Modulstarttaster
+l_fb_PushButton_StartModule3(
+	i_ref_b_Signal			:= i_ref_b_PushButton_StartModule3,
+	i_ref_stc_MsgControl	:= o_stc_MessageControl,
+);
+// Rückmeldung Sicherheitsrelais
+l_fb_ProtectionAreaOk(
+	i_ref_b_Signal			:= i_ref_b_ProtectionAreaOk,
+	i_ref_stc_MsgControl	:= o_stc_MessageControl,
+);
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="M_Init" Id="{ba544316-5244-4e8e-952c-869f0e137418}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 ]]></Declaration>
@@ -406,5 +439,56 @@ l_fb_WrnOperationModeSwitch_AutomaticSelection(
 ]]></ST>
       </Implementation>
     </Method>
+    <Method Name="M_OutDefinition" Id="{3f10aac3-876d-4f8b-84be-92d6477f043f}">
+      <Declaration><![CDATA[// Methode um Bedingungen für Ausgangssignale zu erstellen und diese zu prüfen
+METHOD PROTECTED M_OutDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Referenzen physikalische Ausgänge überprüfen
+
+// Schutztür verriegeln
+l_fb_LockProtectiveDoor(
+	i_b_Signal 				:= l_b_LockProtectiveDoor,
+	i_ref_b_Signal 			:= i_ref_b_LockProtectiveDoor, 
+	i_str_ReplacementBMK 	:= i_str_ReplacementBMK);]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="fb_APultCommonLogic">
+      <LineId Id="3" Count="21" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultCommonLogic.A_General">
+      <LineId Id="2" Count="9" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultCommonLogic.A_Items">
+      <LineId Id="2" Count="38" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultCommonLogic.A_MsgErr">
+      <LineId Id="2" Count="52" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultCommonLogic.A_MsgInf">
+      <LineId Id="2" Count="24" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultCommonLogic.A_MsgWrn">
+      <LineId Id="2" Count="121" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultCommonLogic.M_InDefinition">
+      <LineId Id="3" Count="29" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultCommonLogic.M_Init">
+      <LineId Id="3" Count="1" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultCommonLogic.M_OutDefinition">
+      <LineId Id="3" Count="5" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
   </POU>
 </TcPlcObject>

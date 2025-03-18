@@ -57,7 +57,9 @@ VAR
 	
 	(* FPT GroupState Signale aufbereiten *)
 	l_fb_RTrigModeAutoResetActive                               :R_TRIG;
+	l_fb_FTrigModeAutoResetActive                               :F_TRIG;
 	l_fb_RTrigModeAutoActive                                    :R_TRIG;
+	l_fb_FTrigModeAutoActive                                    :F_TRIG;
 	l_fb_TonStartReset                                          :TON:=(PT:=T#2S);
 	l_fb_TofStartReset                                          :TOF:=(PT:=T#1S);
 	l_fb_FTrigStartReset                                        :F_TRIG;
@@ -92,6 +94,9 @@ l_fb_FTrigInitSelection(clk:=o_b_InitSelection);
 l_fb_RTrigManualSelection(clk:=i_b_ManualSelection);
 l_fb_FTrigManualSelection(clk:=i_b_ManualSelection);
 l_fb_RTrigModeAutoActive(clk:=i_stc_GroupState.State.bit_ModeAutoActive);
+l_fb_FTrigModeAutoActive(clk:=i_stc_GroupState.State.bit_ModeAutoActive);
+l_fb_RTrigModeAutoResetActive(CLK:= i_stc_GroupState.State.bit_ModeAutoResetActive AND i_b_AutomaticSelection);
+l_fb_FTrigModeAutoResetActive(CLK:= i_stc_GroupState.State.bit_ModeAutoResetActive);	
 l_fb_TonStartAutoRequest(in:= l_b_StartAutoRequest);
 
 //Generierung speicherndes Signal für blinken bei wiederholtem Tipp Start
@@ -123,8 +128,6 @@ a_generateModulInternalSignals();]]></ST>
 
 //ModeAutoResetActive - Wird TRUE wenn am FlexOP der Button "Reset" (ControlPar.Reset) gedrückt wird.
 //Bleibt gesetzt, solange der Resetablauf aktiv ist. Erst wenn alle Komponenten der Gruppe "InitialPosition=TRUE" zurück melden, wird der Betriebszustand beendet.
-l_fb_RTrigModeAutoResetActive(CLK:= i_stc_GroupState.State.bit_ModeAutoResetActive AND i_b_AutomaticSelection);
-	
 IF l_fb_RTrigModeAutoResetActive.Q THEN
 	l_i_DbgSc:=1;
 	f_scDebugger_updateDescription('TRUE-l_fb_RTrigModeAutoResetActive.Q', ADR(l_fb_scDebugger_sc));
@@ -167,8 +170,8 @@ ELSIF l_fb_RTrigManualSelection.Q THEN
 	l_i_DbgSc:=8;
 	f_scDebugger_updateDescription('FALSE-OperationModeSwitch switchted to manual', ADR(l_fb_scDebugger_sc));
 	(* Tippbetrieb wurde aktiviert *)
-	o_b_Automatic := FALSE;
-ELSIF NOT l_fb_TofStartReset.Q AND NOT i_stc_GroupState.State.bit_ModeAutoResetActive AND  NOT i_stc_GroupState.State.bit_ModeAutoActive THEN
+	o_b_Automatic := FALSE;	
+ELSIF NOT l_fb_TofStartReset.Q AND l_fb_FTrigModeAutoResetActive.Q THEN
 	l_i_DbgSc:=9;
 	f_scDebugger_updateDescription('FALSE-left ModeAutoResetActive or ModeAutoActive', ADR(l_fb_scDebugger_sc));
 	(* Auto Reset nicht aktiv und auch keine Aktivierung im Gange bzw. auch kein Automatik Betrieb aktiv *)
@@ -178,6 +181,12 @@ ELSIF i_b_StopAutomatic THEN
 	f_scDebugger_updateDescription('FALSE-external request to stop automatic', ADR(l_fb_scDebugger_sc));
 	(* Automtatikbetrieb stoppen - Wird hauptsächlich im Tippbetrieb bei GRST-Fahrt benötigt, weil das Signal "i_stc_GroupState.State.bit_ModeAutoResetActive" da gesetzt bleibt *)
 	o_b_Automatic := FALSE;
+ELSIF l_fb_FTrigModeAutoActive.Q THEN
+	l_i_DbgSc:=11;
+	f_scDebugger_updateDescription('FALSE-l_fb_FTrigModeAutoActive.Q', ADR(l_fb_scDebugger_sc));
+	(* Automtatikbetrieb stoppen - Wird hauptsächlich im Tippbetrieb bei GRST-Fahrt benötigt, weil das Signal "i_stc_GroupState.State.bit_ModeAutoResetActive" da gesetzt bleibt *)
+	o_b_Automatic := FALSE;
+	
 END_IF
 
 (* Tippimpuls fürs Tippen im GML generieren *)
@@ -208,9 +217,13 @@ ELSE
 	IF i_stc_GroupState.State.bit_GroupError AND i_b_ProtectiveDoorsLocked THEN
 		(* Modul hat eine Störung und Schutzbereich ist geschlossen *)
 		o_b_ModuleLamp := TRUE;
-	ELSIF o_b_InitSelection AND l_fb_TonStartReset.IN AND NOT l_fb_TonStartReset.Q THEN
+	ELSIF o_b_InitSelection AND l_fb_TonStartReset.IN THEN		
 		(* Taster wird gedrückt und A-Pult ist in Mittelstellung - Grundstellung (Reset) auslösen *)
-		o_b_ModuleLamp := TRUE;
+		IF  l_fb_TonStartReset.Q THEN
+			o_b_ModuleLamp := FALSE;
+		ELSE
+			o_b_ModuleLamp := TRUE;
+		END_IF		
 	ELSIF i_stc_GroupState.State.bit_ModeAuto AND NOT i_stc_GroupState.State.bit_ModeAutoActive AND NOT i_stc_GroupState.State.bit_ModeAutoResetActive  THEN
 		(* Automatikbetrieb wurde verlassen, Modultaster soll blinken
 			Wird auch ausgelöst, wenn der Schutz geöffnet wird. (m_ModeAutoActive_Modul1 wird dann FALSE) *)
@@ -223,5 +236,17 @@ ELSE
 END_IF]]></ST>
       </Implementation>
     </Action>
+    <LineIds Name="fb_APultModuleLogic">
+      <LineId Id="3" Count="42" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultModuleLogic.a_generateModulInternalSignals">
+      <LineId Id="2" Count="79" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_APultModuleLogic.a_moduleLamp">
+      <LineId Id="2" Count="24" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
   </POU>
 </TcPlcObject>

@@ -24,8 +24,11 @@ VAR_INPUT
 															                          //Steigende Flanke -> Automatikbetrieb wird bei diesem Modul auch gestartet, wenn intern alle Bedingungen erfüllt sind
 	 i_b_CentralAutomaticStopRequest                            :BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um diesen Bereich mit zu stoppen.
 															                          //Steigende Flanke -> Automatikbetrieb wird bei diesem Modul gestoppt.
+	 i_b_CentralResetRequest		                           	:BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um diesen Bereich auch zu resetten.
+															                          //Steigende Flanke -> Meldungen werden quittiert.
 	 i_b_CentralMessageConfirmRequest                           :BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um in diesem Bereich Meldungen zu quittieren.
 															                          //Steigende Flanke -> Meldungen werden quittiert.
+
 																												
 	(* Modulstarttaster *)										
 	 i_b_StartButton_1                                          :BOOL;
@@ -70,7 +73,8 @@ VAR_OUTPUT
 	 o_b_ModuleLamp_VB                                          :BOOL;	(* Modullampe *)
 	                                                            
 	 o_b_CentralAutomaticStartRequest                           :BOOL;	//Anforderung von diesem Modul an andere Bereiche in den Automatikbetrieb zu wechseln (Impuls 200ms)													
-	 o_b_CentralAutomaticStopRequest                            :BOOL;	//Anforderung von diesem Modul an andere Bereiche den Automatikbetrieb zu stoppen (Impuls 200ms)												
+	 o_b_CentralAutomaticStopRequest                            :BOOL;	//Anforderung von diesem Modul an andere Bereiche den Automatikbetrieb zu stoppen (Impuls 200ms)														
+	 o_b_CentralResetRequest                 		           	:BOOL;	//Anforderung von diesem Modul an andere Bereiche für einen Reset (Impuls 200ms)												
 	 o_b_CentralMessageConfirmRequest                           :BOOL;	//Anforderung von diesem Modul an andere Bereiche den Fehler zu quttieren (Impuls 200ms)		
 	                                                            
 END_VAR                                                         
@@ -87,6 +91,8 @@ VAR
 	 l_b_StartReset                                             :BOOL;				(* Reset auslösen (GRST starten) *)
 	 l_b_StartAuto                                              :BOOL;				(* Startanforderung für die Baupruppe *)
 	 l_b_RequestStartAuto                                       :BOOL;				(* Bleibt solange gesetzt, bis die Baugruppe in den AutomatikModus gewechelt hat *)
+	 l_b_requestStartAutoAfterSuccessfullReset					:BOOL;				(* Wird gesetzt um nach dem Reset direkt in den AutomatikModus zu wechseln *)
+	 l_b_CentralAutoStartReq									:BOOL;				(* Zentrale Anforderung Automatikbetrieb *)
 	 l_b_StopAuto                                               :BOOL;				(* Stopanforderung für die Baugruppe *)
 	 l_b_MessageConfirm                                         :BOOL;				(* Meldungen quittieren *)
 	                                                            
@@ -99,11 +105,15 @@ VAR
 	 l_fb_RTrigModeAutoResetActive                              :R_TRIG;			(* Positive Flanke, bei Aktivierung von ModeAutoReset *)
 	 l_fb_RTrigCentralAutomaticStartReq                         :R_TRIG;			(* Positive Flanke von "i_b_CentralAutomaticStartRequest" *)
 	 l_fb_RTrigCentralAutomaticStopReq                          :R_TRIG;			(* Positive Flanke von "i_b_CentralAutomaticStopRequest" *)
+	 l_fb_RTrigCentralResetReq                          		:R_TRIG;			(* Positive Flanke von "i_b_CentralResetRequest" *)
 	 l_fb_RTrigCentralMessageConfirmReq                         :R_TRIG;			(* Positive Flanke von "i_b_CentralMessageConfirmRequest" *)
 	 l_fb_RTrigGroupResetReq                          			:R_TRIG;			(* Positive Flanke vom Group Management, wenn eine Resetanforderung ansteht *)
+	 l_fb_RTrig_requestStartAutoAfterSuccessfullReset			:R_TRIG;			(* Positive Flange für das Setzen der Anforderung zum Starten vom Automatikbetrieb nach Reset *)
 	 l_fb_TpCentralStartReq                                     :TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralAutomaticStartRequest" *)
 	 l_fb_TpCentralStopReq                                      :TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralAutomaticStopRequest" *)
+	 l_fb_TpCentralResetReq                                     :TP:=(pt:=T#200MS); (* Impuls für "i_b_CentralResetRequest" *)
 	 l_fb_TpCentralMessageConfirmReq                            :TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralMessageConfirmRequest" *)
+	 l_fb_TonResetCentralStartReq								:TON:=(pt:=T#3S);	(* Externe Anforderung Automatikbetrieb aktivieren. für 3s speichern um evtl. Schutz quittieren zu können *)
 END_VAR                                                         
 VAR CONSTANT                                                    
 	 lc_i_ConfigErrorMsgNr                                      :INT:=31099;
@@ -248,20 +258,41 @@ FOR l_i_x := 0 TO 6 DO
 	l_b_automatic			:= l_b_automatic OR l_a_fb_APult_moduleLogic[l_i_x].o_b_automatic;
 END_FOR
 
+//-------------------------------------------------------------------------------------------------------------
+//Bei keinem A-Pult ist der Handbetrieb aktiv. Info löschen.
 IF NOT l_b_ManualSelection THEN
 	l_i_IdxManualSelection := -1;
 END_IF
-
-//Reset darf nur ausgelöst werden, wenn kein anderes A-Pult auf Handbetrieb steht
-l_b_startReset := NOT l_b_manualSelection AND l_b_startReset;
-
-//Automatik darf nur gestartet werden, wenn alle A-Pulte auf Automatikbetrieb gestellt sind.
-l_b_startAuto	:= l_b_automaticSelection AND l_b_startAuto;
-
-//Bei allen A-Pulten wurde der Automatikbetrieb gestoppt, Anforderung kann gelöscht werden.
+//-------------------------------------------------------------------------------------------------------------
+//Bei allen A-Pulten wurde der Automatikbetrieb gestoppt. Info löschen.
 IF l_i_IdxStoppedAutomatic = -1 THEN
 	l_i_IdxModeAutoResetStepping := -1;
-END_IF]]></ST>
+END_IF
+//-------------------------------------------------------------------------------------------------------------
+//Nach einem GML Reset soll die Anlage automatisch in den Automatikmodus wechseln, wenn alle A-Pulte auf Automatik stehen.
+IF NOT l_b_automaticSelection THEN
+	(* Ein Wahlschalter steht nicht auf "Automatik" *)
+	l_b_requestStartAutoAfterSuccessfullReset := FALSE;
+ELSIF l_stc_GroupState.State.bit_ModeAutoResetActive THEN
+	(* Anforderung zum Starten des Automatikbetriebs nach erfolgreichem Reset setzen *)
+	l_b_requestStartAutoAfterSuccessfullReset := TRUE;
+ELSIF l_stc_GroupState.State.bit_ModeAutoActive THEN
+	(* Automatikbetrieb ist aktiv *)
+	l_b_requestStartAutoAfterSuccessfullReset := FALSE;
+END_IF
+
+IF _i_currModuleNumbTaskA = 0 THEN 
+	//Grundstellung ist angefahren und auch die FPT Baugruppe selbst hat den Reset abgeschlossen.
+	l_fb_RTrig_requestStartAutoAfterSuccessfullReset(clk:=l_b_requestStartAutoAfterSuccessfullReset
+														AND _ModulInternal[_i_currModuleNumbTaskA].InitialHandlingReady 
+														AND NOT i_ref_fb_GroupManagment.o_b_GroupResetReq);
+END_IF
+//-------------------------------------------------------------------------------------------------------------
+//Reset darf nur ausgelöst werden, wenn kein anderes A-Pult auf Handbetrieb steht
+l_b_startReset := NOT l_b_manualSelection AND l_b_startReset;
+//-------------------------------------------------------------------------------------------------------------
+//Automatik darf nur gestartet werden, wenn alle A-Pulte auf Automatikbetrieb gestellt sind.
+l_b_startAuto	:= l_b_automaticSelection AND (l_b_startAuto OR l_fb_RTrig_requestStartAutoAfterSuccessfullReset.Q);]]></ST>
       </Implementation>
     </Action>
     <Action Name="a_groupMangament" Id="{6f364cb6-2924-4733-a0f6-f400991fb228}">
@@ -269,10 +300,20 @@ END_IF]]></ST>
         <ST><![CDATA[
 //Signalbildung für Zentrale Anforderungen an anderer Bedienbereiche
 l_fb_RTrigCentralAutomaticStartReq(clk:=i_b_CentralAutomaticStartRequest);
+l_fb_TonResetCentralStartReq(IN:=l_b_CentralAutoStartReq);
 l_fb_RTrigCentralAutomaticStopReq(clk:=i_b_CentralAutomaticStopRequest);
+l_fb_RTrigCentralResetReq(clk:=i_b_CentralResetRequest);
 l_fb_RTrigCentralMessageConfirmReq(clk:=i_b_CentralMessageConfirmRequest);
 
 //----------------------------------------------------------------------
+IF l_fb_RTrigCentralAutomaticStartReq.Q THEN
+	l_b_CentralAutoStartReq :=TRUE;
+END_IF
+IF l_fb_TonResetCentralStartReq.Q THEN
+	l_b_CentralAutoStartReq :=FALSE;	
+END_IF
+
+
 (* Automatikbetrieb starten -> FPT Baugruppe - ModeAutoActive starten *)
 IF l_stc_GroupState.StatusByte = 0 THEN
 	(* bei undefiniertem Zustand der Gruppe, auf Automatik wechseln (Urlöschen) *)
@@ -285,9 +326,18 @@ IF l_b_StepForward AND NOT l_stc_GroupState.State.bit_ModeAutoActive THEN
 END_IF
 
 (* Automatikbetrieb für Baugruppe inkl anderer Baugruppen (l_fb_TpcentralStartReq) aktivieren *)
-IF l_b_StartAuto THEN
-	l_fb_TpCentralStartReq.IN:=TRUE;	
-	i_ref_fb_GroupManagment.M_AutoStart();
+IF i_ref_fb_GroupManagment.o_stc_GroupControlPar.b_PeriEnable AND NOT l_stc_GroupState.State.bit_GroupError  THEN
+	(* i_ref_fb_GroupManagment.o_stc_GroupControlPar.b_PeriEnable -> Wurde der Schutz geöffnet, ist dieses Signal FALSE. 
+		Mit drücken des START Tasters wird dann über den fb_APultCommonLogic die Schutzttürverriegelung aktiviert.
+		Über den Rückkanal der Schutztürschleife wird danach das Signal "PeriEnable" TRUE. Erst jetzt kann der Automatikbetrieb aktiviert werden. *)
+	IF l_b_StartAuto THEN
+		l_fb_TpCentralStartReq.IN:=TRUE;
+		i_ref_fb_GroupManagment.M_AutoStart();
+	ELSIF l_b_CentralAutoStartReq THEN
+		(* externe Anforderung von anderen Baugruppen an diese Baugruppe *)	
+		l_b_CentralAutoStartReq := FALSE;
+		i_ref_fb_GroupManagment.M_AutoStart();
+	END_IF
 END_IF
 
 (* Eigene Baugruppe ist im Automatikbetrieb, es sollen aber auch die anderen Baugruppen in den Automatikbetrieb wechseln *)
@@ -295,10 +345,6 @@ IF (l_stc_GroupState.State.bit_ModeAutoActive AND l_b_automaticSelection AND l_b
 	l_fb_TpCentralStartReq.IN:=TRUE;
 END_IF
 
-(* externe Anforderung von anderen Baugruppen an diese Baugruppe *)
-IF l_fb_RTrigCentralAutomaticStartReq.q THEN
-	i_ref_fb_GroupManagment.M_AutoStart();	
-END_IF
 //----------------------------------------------------------------------
 (* Automatikbetrieb stoppen -> FPT Baugruppe - ModeAutoActive stoppen *)
 IF l_b_StopAuto  THEN
@@ -312,6 +358,11 @@ END_IF
 //----------------------------------------------------------------------
 (* GRST anfahren -> FPT Baugruppe - ModeAutoResetActive anfordern *)
 IF l_b_StartReset THEN
+	i_ref_fb_GroupManagment.m_AutoReset();
+	l_fb_TpCentralResetReq.IN:= TRUE;
+END_IF
+(* externe Anforderung von anderen Baugruppen an diese Baugruppe *)
+IF l_fb_RTrigCentralResetReq.q THEN
 	i_ref_fb_GroupManagment.m_AutoReset();
 END_IF
 //----------------------------------------------------------------------
@@ -331,6 +382,9 @@ l_fb_TpCentralStartReq.IN:= FALSE;
 
 l_fb_TpCentralStopReq(Q=>o_b_CentralAutomaticStopRequest);
 l_fb_TpCentralStopReq.IN:= FALSE;
+
+l_fb_TpCentralResetReq(Q=>o_b_CentralResetRequest);
+l_fb_TpCentralResetReq.IN := FALSE; 
 
 l_fb_TpCentralMessageConfirmReq(Q=>o_b_CentralMessageConfirmRequest);
 l_fb_TpCentralMessageConfirmReq.IN:= FALSE;
@@ -365,7 +419,7 @@ _modulInternal[_i_currModuleNumbTaskA].Automatic		:= l_b_Automatic;//l_b_automat
 _ModulInternal[_i_currModuleNumbTaskA].ProgramStop 		:= l_stc_GroupState.State.bit_GroupError;
 _ModulInternal[_i_currModuleNumbTaskA].NoEmergencyStop 	:= p_APP_Zelle.l_fb_CellManagement.i_b_NothaltOK;
 _ModulInternal[_i_currModuleNumbTaskA].b_manualDialled 	:= l_b_ManualSelection;
-_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := gvSYS.g_b_SysPeriEnablePal;
+//_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := gvSYS.g_b_SysPeriEnable;		ToDo VCv: anpassen
 _modulInternal[_i_currModuleNumbTaskA].Start_direct 	:= l_b_StartDirect;
 ]]></ST>
       </Implementation>
@@ -427,11 +481,11 @@ END_CASE]]></ST>
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_APult_moduleLogic">
-      <LineId Id="2" Count="117" />
+      <LineId Id="2" Count="138" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_groupMangament">
-      <LineId Id="2" Count="67" />
+      <LineId Id="2" Count="90" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_init">
