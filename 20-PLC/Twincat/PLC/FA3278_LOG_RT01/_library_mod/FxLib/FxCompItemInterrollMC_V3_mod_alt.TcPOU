@@ -1,0 +1,1341 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompItemInterrollMC_V3_mod_alt" Id="{4855b26f-8604-4bfa-aecc-dfc84d287cc3}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+INTERROLL-Antriebsbaustein mit Multicontroller
+==========================================================
+FB bedient bis zu 4 Antriebsrollen der Firma Interroll.
+Es wird der Rolle ein Ausgangswert (o_Motor_Speed_Position) zwischen 5 und 100 bzw. -5 und -100 vorgegeben.
+Rolle läuft wenn dieser Ausgangswert >5 ist.
+Es kommt der selbe Ausgangswert als Feedback (i_Motor_Speed_Position) zurück wenn die Rolle läuft -> o_b_Motor_run.
+
+Überwachungen:
+	-> Motorstrom je Rolle
+	-> Fehlerzustand je Rolle
+	-> MultiControl im OP Mode
+	-> Motorspannung der MultiControl
+	-> Logikspannung der MultiControl
+
+Meldungen je MultiControl (ItemInfo)
+	- err1: Minimale Motorspannung unterschritten
+	- err2: Minimale Logikspannung unterschritten
+	- err3: Maximale Temperatur überschritten
+	- err4: Ungültige Echtzeitkommunikation
+	
+Meldungen je Motor (ItemInfoMotor1-4)
+	- err1: Motorfehler
+	- err2: Maximaler Motorstrom überschritten
+
+==========================================================
+
+:V3_AW_250124:
+	- Eingänge und Ausgänge für die Steuerungsschnittstelle wurden zu Reference To geändert
+	- Eingänge und Ausgänge für die Steuerungsschnittstelle werden auf gültige Referenz geprüft
+	- BMK wird aus dem Kommentar der Referenzen extrahiert
+	- Neues Meldungssystem implementiert, BMKs werden als Wildcards übergeben
+	
+:240124_MRl_V2_dev_mod
+	- Handverfahren gelöscht, wird im Fördererbaustein angesteuert
+	- ItemInfo für jeden Antrieb hinzugefügt
+	- vorwärts fahren -> positive Geschwindigkeit 5-100 vorgeben durch Förderer-FB
+	- rückwärts fahren -> negative Geschwindigkeit -5- -100 vorgeben durch Förderer-FB
+	- strDiag eingefügt
+	
+:230524_TB_V2:
+	- Komplettumbau mit Eliminierung Förderlogik
+	* Umbau aller FUB-Seiten in ST
+
+:V1_DH_180924:
+	- Uebernahme aus Multiprog FxDevicesLib_V3 InterrollMC_V3, Anpassung auf Twincat-Struktur 
+	- Anpassung der Variablenbezeichnungen auf Coding Convention
+	
+*(c) 2018 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompItemInterrollMC_V3_mod_alt EXTENDS FxCompItem_V2_mod
+
+VAR_INPUT	
+
+	i_by_Config	: BYTE	:= 2#0000_0000;	// Konfiguration FB
+										// BIT 0 - Do not Display Error "ProtectiveDoors open"
+										// BIT 1 - Do not Display Error "Motor manual Stop"
+										// BIT 2 - Deactivate MotorVoltage Error on OpenDoors
+										// BIT 3 - Reserve *)
+										// BIT 4 - 1 = Motor 1 exist / 0 = not exist
+										// BIT 5 - 1 = Motor 2 exist / 0 = not exist
+										// BIT 6 - 1 = Motor 3 exist / 0 = not exist
+										// BIT 7 - 1 = Motor 4 exist / 0 = not exist
+										
+	i_a_i_MaxCurrentMotor	: ARRAY[1..lc_by_MaxCountMotor] OF INT(0..6000) := [5000, 5000, 5000, 5000]; // Maximaler Strom Motor [1..4]
+
+	//Ansteuerung der Rollen
+	i_b_SafetyDoorsClosed	: BOOL	:= TRUE;		// Schutztürkreis geschlossen
+	i_b_EnergyOk         	: BOOL	:= FALSE;	// Energie eingeschaltet
+	i_b_FuseMotorOk      	: BOOL	:= TRUE;		// Sicherung Motor ein
+	i_b_FuseLogicOk      	: BOOL	:= TRUE;		// Sicherung Logik ein
+	
+	i_stc_McControlParMotor1	: stc_MCControlPar;	// ControlPar Motor 1
+	i_stc_McControlParMotor2	: stc_MCControlPar;	// ControlPar Motor 2
+	i_stc_McControlParMotor3	: stc_MCControlPar;	// ControlPar Motor 3
+	i_stc_McControlParMotor4	: stc_MCControlPar;	// ControlPar Motor 4
+	
+	//Interroll
+	i_ref_a_b_MotorError				: REFERENCE TO ARRAY[1..lc_by_MaxCountMotor] OF BOOL;	// Reference zu physik. Eingang "Fehler Motor" [1..4]
+	i_ref_a_i_MotorActualCurrent		: REFERENCE TO ARRAY[1..lc_by_MaxCountMotor] OF INT;	// Reference zu physik. Eingang "Aktueller Strom Motor" [1..4]
+	i_ref_a_si_MotorActualSpeedPosition	: REFERENCE TO ARRAY[1..lc_by_MaxCountMotor] OF SINT;	// Reference zu physik. Eingang "Aktuelle Geschwindigkeit Motor" [1..4]
+
+	//MultiControler Interroll
+	i_ref_b_MultiCtrlWcState				: REFERENCE TO BOOL;	// Reference zu physik. Eingang "WcState Multicontroller" [0 = Data Valid / 1 = Data Invalid]
+	
+	i_ref_i_MultiCtrlMotorVoltage			: REFERENCE TO INT;	// Reference zu physik. Eingang "Motor Spannung" in mV
+	i_ref_i_MultiCtrlLogicVoltage			: REFERENCE TO INT;	// Reference zu physik. Eingang "Logikspannung Multicontroller" in mV
+	i_ref_i_MultiCtrlTemperature 			: REFERENCE TO INT;	// Reference zu physik. Eingang "Temperature Multicontroller" in 1/10°C
+	
+	i_i_MultiCtrlMinVoltage	: INT(20..23)	:= 22;	// Minimale Spannung Multicontroller [V]
+	i_i_MultiCtrlMaxTemp   	: INT(30..55)	:= 50;	// Maximale  Temperature Multicontroller [°C]
+	
+	i_t_DelErrorConditions     	: TIME	:= T#3S;	// Verzögerungszeit für Fehlerüberwachungen
+	i_t_DelErrorMaxCurrentMotor	: TIME	:= T#5S;	// Verzögerungszeit für Fehler bei Maximalstromüberschreitung
+	i_t_DelErrorDirection      	: TIME	:= T#1S;	// Verzögerungszeit bei Fehler Richtungsangabe 
+END_VAR	
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}	
+	o_stc_ItemInfoMotor1              :stc_FxCompItemInfo;	//Status Motor 1 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	o_stc_ItemInfoMotor2              :stc_FxCompItemInfo;	//Status Motor 2 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	o_stc_ItemInfoMotor3              :stc_FxCompItemInfo;	//Status Motor 3 für Anzeige im FlexOP
+	{attribute 'OPC.UA.DA' := '1'}
+	o_stc_ItemInfoMotor4              :stc_FxCompItemInfo;	//Status Motor 4 für Anzeige im FlexOP
+	
+	o_a_si_ArrMotorVelocity           :ARRAY[1..lc_by_MaxCountMotor] OF SINT;	//Geschwindigkeitsvorgabe an Motor
+	{attribute 'OPC.UA.DA' := '1'}
+	o_b_MotorOn1                      :BOOL;				//Motor 1 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	o_b_MotorOn2                      :BOOL;				//Motor 2 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	o_b_MotorOn3                      :BOOL;				//Motor 3 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      				
+	o_b_MotorOn4                      :BOOL;				//Motor 4 eingeschaltet
+	{attribute 'OPC.UA.DA' := '1'}      
+	o_stc_McStatusPar                 :stc_MCStatusPar;		//Statusstruktur MultiControl
+//	{attribute 'OPC.UA.DA'  := '1'}
+//	o_di_InfoCode                     :DINT;				//alle Infomeldungen, wird zur Anzeige im FlexOP verwendet
+//	{attribute 'OPC.UA.DA'  := '1'}
+//	o_di_WarnCode                     :DINT;				//alle Warnmeldungen, wird zur Anzeige im FlexOP verwendet
+//	{attribute 'OPC.UA.DA'  := '1'}
+//	o_di_ErrorCode                    :DINT;				//alle Fehlermeldungen, wird zur Anzeige im FlexOP verwendet
+
+END_VAR
+VAR
+//	//lokale Variablen und Bausteine
+//	l_fb_FxMultiBoolToDintInfo   	: FxMultiBoolToDInt_V3;	// erstellen Infocode
+//	l_fb_FxMultiBoolToDintWarnung	: FxMultiBoolToDInt_V3;	// erstellen Warncode
+//	l_fb_FxMultiBoolToDintError  	: FxMultiBoolToDInt_V3;	// erstellen Erroorcode
+	
+	l_fb_TonEnergyOk  	: TON;		// Einschaltverzögerung Steuerspannung ein
+	l_fb_TonCheckError	: TON;		// Einschaltverzögerung Fehler überprüfen
+	l_fb_RTrigReset		: R_TRIG;	//Flanke Reset
+	
+	l_a_fb_TonDelForwardOn 	: ARRAY[1..lc_by_MaxCountMotor] OF TON;	// Verzögerungszeit für Richtungswechsel vorwärts
+	l_a_fb_TonDelBackwardOn	: ARRAY[1..lc_by_MaxCountMotor] OF TON;	// Verzögerungszeit für Richtungswechsel rückwärts
+	
+	l_fb_RTrigErrorLog	: R_TRIG;	// Fehlerdetails schreiben
+	
+	//Fehlermeldungen
+//	l_fb_ErrMinMotorVoltage 	: SetErr;	// Eingangsspannung Motor unterhalb Minimal Grenze
+//	l_fb_ErrMinLogicVoltage 	: SetErr;	// Eingangsspannung Logik unterhalb Minimal Grenze
+//	l_fb_ErrTemperature     	: SetErr;	// Temperaturfehler am MultiControl
+//	l_fb_ErrWcState         	: SetErr;	// Ungültige Echtzeitkommunikation
+//	l_fb_ErrMotor1          	: SetErr;	// Motorfehler Motor 1
+//	l_fb_ErrMotor2          	: SetErr;	// Motorfehler Motor 2
+//	l_fb_ErrMotor3          	: SetErr;	// Motorfehler Motor 3
+//	l_fb_ErrMotor4          	: SetErr;	// Motorfehler Motor 4
+//	l_fb_ErrMaxCurrentMotor1	: SetErr;	// Motorstrom Überschreitung Motor 1
+//	l_fb_ErrMaxCurrentMotor2	: SetErr;	// Motorstrom Überschreitung Motor 2
+//	l_fb_ErrMaxCurrentMotor3	: SetErr;	// Motorstrom Überschreitung Motor 3
+//	l_fb_ErrMaxCurrentMotor4	: SetErr;	// Motorstrom Überschreitung Motor 4
+//	l_fb_ErrMotor1NotActive 	: SetErr;	// Motor wird angesteuert jedoch kommt keine Rückmeldung vom Antrieb
+//	l_fb_ErrMotor2NotActive 	: SetErr;	// Motor wird angesteuert jedoch kommt keine Rückmeldung vom Antrieb
+//	l_fb_ErrMotor3NotActive 	: SetErr;	// Motor wird angesteuert jedoch kommt keine Rückmeldung vom Antrieb
+//	l_fb_ErrMotor4NotActive 	: SetErr;	// Motor wird angesteuert jedoch kommt keine Rückmeldung vom Antrieb
+	
+	l_a_b_HandOnMoveFw	: ARRAY[1..lc_by_MaxCountMotor] OF BOOL;	// Handfunktion Move forward
+	l_a_b_HandOnMoveBw	: ARRAY[1..lc_by_MaxCountMotor] OF BOOL;	// Handfunktion Move backward
+	l_a_b_HandOff     	: ARRAY[1..lc_by_MaxCountMotor] OF BOOL;	// Handfunktion Stop
+	
+	l_a_b_MotorExist	: ARRAY[1..lc_by_MaxCountMotor] OF BOOL;	// Motoren 1,2,3,4 sind konfiguriert 
+	l_i_ActualMotor 	: INT;										// aktuell angewählter Motor
+	
+	l_b_ErrMotorVoltageDeactive	: BOOL;	// Deaktivieren der Spannungsüberwachung
+	l_b_Error                  	: BOOL;	// Allgemeinerfehler
+	
+	l_b_Motor1DirectionLastFw	: BOOL;	// letzte Drehrichtung des Antriebs 0=Bw, 1=Fw
+	l_b_Motor2DirectionLastFw	: BOOL;	// letzte Drehrichtung des Antriebs 0=Bw, 1=Fw
+	l_b_Motor3DirectionLastFw	: BOOL;	// letzte Drehrichtung des Antriebs 0=Bw, 1=Fw
+	l_b_Motor4DirectionLastFw	: BOOL;	// letzte Drehrichtung des Antriebs 0=Bw, 1=Fw
+	
+	l_i_MultiCtrlMotorVoltage		: INT;	// Lokale Variable für Eingang "Motor Spannung" in mV
+	l_i_MultiCtrlLogicVoltage		: INT;	// Lokale Variable für Eingang "Logikspannung Multicontroller" in mV
+	l_i_MultiCtrlTemperature 		: INT;	// Lokale Variable für Eingang "Temperature Multicontroller" in 1/10°C
+	l_b_MultiCtrlWcState			: BOOL;	// Lokale Variable für Eingang "WcState"
+	l_a_b_MotorError				: ARRAY[1..lc_by_MaxCountMotor] OF BOOL;	// Lokale Variable für Eingang "Fehler Motor" [1..4]
+	l_a_i_MotorActualCurrent		: ARRAY[1..lc_by_MaxCountMotor] OF INT;	// Lokale Variable für Eingang "Aktueller Strom Motor" [1..4]
+	l_a_si_MotorActualSpeedPosition	: ARRAY[1..lc_by_MaxCountMotor] OF SINT;	// Lokale Variable für Eingang "Aktuelle Geschwindigkeit Motor" [1..4]
+	l_i_I										: INT;	// Loop Counter
+
+	l_fb_ExtractBMKInfo		: FxGetRefInfo_V1;// Baustein zur Erfassung der Variableninfos der physischen Ein- und Ausgänge
+	l_str_BMKMotorVoltage	: STRING;			// BMK Motor Spannung
+	l_str_BMKCtrlVoltage	: STRING;			// BMK Controller Spannung
+	l_str_BMKCtrlTemp		: STRING;			// BMK Controller Temperatur
+	l_str_BMKWCState		: STRING;			// BMK WcState
+	l_str_BMKMotor			: STRING;			// BMK Motor
+	l_str_BMKMotorCurrent	: STRING;			// BMK Motor Strom
+	l_str_BMKPosSpeed		: STRING;			// BMK Motor Position/Geschwindigkeit
+	l_str_BMKErr			: STRING;			// BMK Extrahieren/ReadSymInfo Fehlertext
+	l_b_VarInfoDone			: BOOL;				// Variablen Info wurde ausgelesen
+	l_i_StepCount			: INT;				// Schrittzähler
+	l_i_CurrentVar			: INT;				// Aktuell auszulesende Variable
+  	l_b_ReadBMKErr			: BOOL;				// Fehler beim ermitteln der BMK, Info setzen
+	   
+	// Messages
+	// --- Info ---
+	l_fb_MessageConfigErr		: FxMessage_V1;	// Info: Konfigurationserror/BMK Error
+	// --- Errors ---
+	l_fb_MessageMotVoltage		: FxMessage_V1;	// Error: Motorspannung zu niedrig
+	l_fb_MessageCtrlVoltage		: FxMessage_V1;	// Error: Controller Spannung zu niedrig
+	l_fb_MessageCtrlTemp		: FxMessage_V1;	// Error: Controller Übertemperatur
+	l_fb_MessageWCStateErr		: FxMessage_V1;	// Error: WC-State data invalid
+	l_a_fb_MessageMotorErr		: ARRAY[1..lc_by_MaxCountMotor] OF FxMessage_V1;	// Error: Störung Motor x
+	l_a_fb_MessageMaxCur		: ARRAY[1..lc_by_MaxCountMotor] OF FxMessage_V1;	// Error: Maximaler Strom Motor x überschritten
+	l_a_fb_MessageDriveErr		: ARRAY[1..lc_by_MaxCountMotor] OF FxMessage_V1;	// Error: Fehlerhafte Ansteuerung Motor x
+	
+END_VAR
+
+VAR CONSTANT
+	lc_by_MaxCountMotor	: BYTE	:= 4;	// Maximale Anzahl der Motoren an einem Multicontroller
+	lc_i_NoOfBMKToRead	: INT	:= 7;	// Anzahl der BMKs, die zu lesen sind
+END_VAR	
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Eingangsreferenzen lesen
+M_InDefinition();
+
+//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_General();
+A_Msg();
+A_Out();
+
+//Verzögerungszeit für Energie OK
+l_fb_TonEnergyOk(IN:= i_b_EnergyOk, PT:= i_t_DelErrorConditions);
+IF NOT l_fb_TonEnergyOk.Q THEN
+	A_Reset();
+END_IF
+
+//Reset
+l_fb_RTrigReset(CLK := l_stc_ControlPar.stc_CmdAuto.b_Reset);
+IF l_fb_RTrigReset.Q THEN
+	A_Reset();
+END_IF
+
+// BMKs auslesen
+M_GetBMK();
+
+// Wenn BMKs gelesen wurden, Message Methoden aufrufen
+IF l_b_VarInfoDone
+THEN
+	M_MsgInfo();
+	M_MsgErr();
+END_IF
+]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{a5fb8252-92b3-4abb-a6b3-c09c71e55f31}" />
+    <Action Name="A_General" Id="{c1f6308a-c404-4f26-a470-319fde81b4c9}">
+      <Implementation>
+        <ST><![CDATA[//Konfiguration
+//Deactivate MotorVoltage Error on OpenDoors
+l_b_ErrMotorVoltageDeactive:= i_by_Config.2;
+
+//Motorrolle 1..4 konfiguriert?
+l_a_b_MotorExist[1]:= i_by_Config.4;
+l_a_b_MotorExist[2]:= i_by_Config.5;
+l_a_b_MotorExist[3]:= i_by_Config.6;
+l_a_b_MotorExist[4]:= i_by_Config.7;
+
+//Status zur Anzeige auf FlexOP
+//Motor 1
+IF NOT l_b_Error AND l_a_si_MotorActualSpeedPosition[1] <> 0 THEN
+	IF l_a_si_MotorActualSpeedPosition[1] < 0 THEN		
+		//Rückwärts
+		o_stc_ItemInfoMotor1.by_State2:=BYTE#1;
+	ELSE
+		//Vorwärts	
+		o_stc_ItemInfoMotor1.by_State1:=BYTE#1;
+	END_IF
+ELSE
+	//Stop
+	o_stc_ItemInfoMotor1.by_State1:=BYTE#0;
+	o_stc_ItemInfoMotor1.by_State2:=BYTE#0;
+	//Error
+	IF l_a_fb_MessageMotorErr[1].P_IsActive THEN
+		o_stc_ItemInfoMotor1.by_State1:=BYTE#2;
+		o_stc_ItemInfoMotor1.by_State2:=BYTE#2;
+	END_IF;
+END_IF;
+
+//Motor 2
+IF NOT l_b_Error AND l_a_si_MotorActualSpeedPosition[2] <> 0 THEN
+	IF l_a_si_MotorActualSpeedPosition[2] < 0 THEN		
+		//Rückwärts
+		o_stc_ItemInfoMotor2.by_State2:=BYTE#1;
+	ELSE
+		//Vorwärts	
+		o_stc_ItemInfoMotor2.by_State1:=BYTE#1;
+	END_IF
+ELSE
+	//Stop
+	o_stc_ItemInfoMotor2.by_State1:=BYTE#0;
+	o_stc_ItemInfoMotor2.by_State2:=BYTE#0;
+	//Error
+	IF l_a_fb_MessageMotorErr[2].P_IsActive THEN
+		o_stc_ItemInfoMotor2.by_State1:=BYTE#2;
+		o_stc_ItemInfoMotor2.by_State2:=BYTE#2;
+	END_IF;
+END_IF
+
+//Motor 3
+IF NOT l_b_Error AND l_a_si_MotorActualSpeedPosition[3] <> 0 THEN
+	IF l_a_si_MotorActualSpeedPosition[3] < 0 THEN		
+		//Rückwärts
+		o_stc_ItemInfoMotor3.by_State2:=BYTE#1;
+	ELSE
+		//Vorwärts	
+		o_stc_ItemInfoMotor3.by_State1:=BYTE#1;
+	END_IF
+ELSE
+	//stop
+	o_stc_ItemInfoMotor3.by_State1:=BYTE#0;
+	o_stc_ItemInfoMotor3.by_State2:=BYTE#0;
+	//Error
+	IF l_a_fb_MessageMotorErr[3].P_IsActive THEN
+		o_stc_ItemInfoMotor3.by_State1:=BYTE#2;
+		o_stc_ItemInfoMotor3.by_State2:=BYTE#2;
+	END_IF;
+END_IF
+
+//Motor 4
+IF NOT l_b_Error AND l_a_si_MotorActualSpeedPosition[4] <> 0 THEN
+	IF l_a_si_MotorActualSpeedPosition[4] < 0 THEN		
+		//Rückwärts
+		o_stc_ItemInfoMotor4.by_State2:=BYTE#1;
+	ELSE
+		//Vorwärts	
+		o_stc_ItemInfoMotor4.by_State1:=BYTE#1;
+	END_IF
+ELSE
+	//stop
+	o_stc_ItemInfoMotor4.by_State1:=BYTE#0;
+	o_stc_ItemInfoMotor4.by_State2:=BYTE#0;
+	//Error
+	IF l_a_fb_MessageMotorErr[4].P_IsActive THEN
+		o_stc_ItemInfoMotor4.by_State1:=BYTE#2;
+		o_stc_ItemInfoMotor4.by_State2:=BYTE#2;
+	END_IF;
+END_IF
+
+//Verzögerungszeit für Richtungsvorgabe für vorwärts
+l_a_fb_TonDelForwardOn[1]	(IN:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[1] AND (l_b_Motor1DirectionLastFw OR i_stc_MCControlParMotor1.b_Fw OR l_a_b_HandOnMoveFW[1]), PT:= i_t_DelErrorDirection);
+l_a_fb_TonDelForwardOn[2]	(IN:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[2] AND (l_b_Motor2DirectionLastFw OR i_stc_MCControlParMotor2.b_Fw OR l_a_b_HandOnMoveFW[2]), PT:= i_t_DelErrorDirection);
+l_a_fb_TonDelForwardOn[3]	(IN:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[3] AND (l_b_Motor3DirectionLastFw OR i_stc_MCControlParMotor3.b_Fw OR l_a_b_HandOnMoveFW[3]), PT:= i_t_DelErrorDirection);
+l_a_fb_TonDelForwardOn[4]	(IN:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[4] AND (l_b_Motor4DirectionLastFw OR i_stc_MCControlParMotor4.b_Fw OR l_a_b_HandOnMoveFW[4]), PT:= i_t_DelErrorDirection);
+
+//Verzögerungszeit für Richtungsvorgabe für rückwärts
+l_a_fb_TonDelBackwardOn[1](IN:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[1] AND (NOT l_b_Motor1DirectionLastFw OR i_stc_MCControlParMotor1.b_Bw OR l_a_b_HandOnMoveBW[1]), PT:= i_t_DelErrorDirection);
+l_a_fb_TonDelBackwardOn[2](IN:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[2] AND (NOT l_b_Motor2DirectionLastFw OR i_stc_MCControlParMotor2.b_Bw OR l_a_b_HandOnMoveBW[2]), PT:= i_t_DelErrorDirection);
+l_a_fb_TonDelBackwardOn[3](IN:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[3] AND (NOT l_b_Motor3DirectionLastFw OR i_stc_MCControlParMotor3.b_Bw OR l_a_b_HandOnMoveBW[3]), PT:= i_t_DelErrorDirection);
+l_a_fb_TonDelBackwardOn[4](IN:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[4] AND (NOT l_b_Motor4DirectionLastFw OR i_stc_MCControlParMotor4.b_Bw OR l_a_b_HandOnMoveBW[4]), PT:= i_t_DelErrorDirection);
+
+//Motorrollen eingeschaltet
+o_b_MotorOn1:= (l_a_si_MotorActualSpeedPosition[1] <> 0 );
+o_b_MotorOn2:= (l_a_si_MotorActualSpeedPosition[2] <> 0 );
+o_b_MotorOn3:= (l_a_si_MotorActualSpeedPosition[3] <> 0 );
+o_b_MotorOn4:= (l_a_si_MotorActualSpeedPosition[4] <> 0 );
+
+//MCStausPar befüllen
+o_stc_MCStatusPar.by_Config:= i_by_Config;
+o_stc_MCStatusPar.i_MultiCtrlMotorVoltage:= l_i_MultiCtrlMotorVoltage;
+o_stc_MCStatusPar.i_MultiCtrlLogicVoltage:= l_i_MultiCtrlLogicVoltage;
+o_stc_MCStatusPar.i_MultiCtrlTemperature:= l_i_MultiCtrlTemperature;
+//Antriebe bereit
+o_stc_MCStatusPar.b_Motor1Ready:= NOT l_a_b_MotorError[1];
+o_stc_MCStatusPar.b_Motor2Ready:= NOT l_a_b_MotorError[2];
+o_stc_MCStatusPar.b_Motor3Ready:= NOT l_a_b_MotorError[3];
+o_stc_MCStatusPar.b_Motor4Ready:= NOT l_a_b_MotorError[4];
+//Antrieb eingeschaltet
+o_stc_MCStatusPar.b_Motor1On:= o_b_MotorOn1;
+o_stc_MCStatusPar.b_Motor2On:= o_b_MotorOn2;
+o_stc_MCStatusPar.b_Motor3On:= o_b_MotorOn3;
+o_stc_MCStatusPar.b_Motor4On:= o_b_MotorOn4;
+//Aktueller Motorstrom
+o_stc_MCStatusPar.i_Motor1ActualCurrent:= l_a_i_MotorActualCurrent[1];
+o_stc_MCStatusPar.i_Motor2ActualCurrent:= l_a_i_MotorActualCurrent[2];
+o_stc_MCStatusPar.i_Motor3ActualCurrent:= l_a_i_MotorActualCurrent[3];
+o_stc_MCStatusPar.i_Motor4ActualCurrent:= l_a_i_MotorActualCurrent[4];
+//Aktuelle Geschwindigkeit
+o_stc_MCStatusPar.si_Motor1ActualSpeedPosition:= l_a_si_MotorActualSpeedPosition[1];
+o_stc_MCStatusPar.si_Motor2ActualSpeedPosition:= l_a_si_MotorActualSpeedPosition[2];
+o_stc_MCStatusPar.si_Motor3ActualSpeedPosition:= l_a_si_MotorActualSpeedPosition[3];
+o_stc_MCStatusPar.si_Motor4ActualSpeedPosition:= l_a_si_MotorActualSpeedPosition[4];
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg" Id="{6486fc58-940c-482d-902d-6fa9c5a399a1}">
+      <Implementation>
+        <ST><![CDATA[//Allgemeine Verzögerungszeit für die Fehlerprüfung
+l_fb_TonCheckError(PT:= i_t_DelErrorConditions);
+
+//Weitere Vorgabewerte in Abhängigkeit der Konfiguration Schutztürkeis
+IF l_b_ErrMotorVoltageDeactive THEN
+	l_fb_TonCheckError				(IN:= i_b_SafetyDoorsClosed);
+//	l_fb_ErrMotor1					(i_t_DelOn:= T#1S);
+//	l_fb_ErrMotor2					(i_t_DelOn:= T#1S);
+//	l_fb_ErrMotor3					(i_t_DelOn:= T#1S);
+//	l_fb_ErrMotor4					(i_t_DelOn:= T#1S);
+//	l_fb_ErrMinMotorVoltage			(i_t_DelOn:= T#1S);
+ELSE
+	l_fb_TonCheckError				(IN:= TRUE);
+//	l_fb_ErrMotor1					(i_t_DelOn:= T#0MS);
+//	l_fb_ErrMotor2					(i_t_DelOn:= T#0MS);
+//	l_fb_ErrMotor3					(i_t_DelOn:= T#0MS);
+//	l_fb_ErrMotor4					(i_t_DelOn:= T#0MS);
+//	l_fb_ErrMinMotorVoltage			(i_t_DelOn:= T#0MS);
+END_IF
+
+//Fehlerausgabe
+
+////Fehler Multicontroller
+//l_fb_ErrMinMotorVoltage			(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_fb_TonCheckError.Q AND (l_i_MultiCtrlMotorVoltage <= (i_i_MultiCtrlMinVoltage * 1000)), i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMinLogicVoltage			(i_b_Activate:= l_fb_TonEnergyOk.Q AND (l_i_MultiCtrlLogicVoltage <= (i_i_MultiCtrlMinVoltage * 1000)), i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrTemperature				(i_b_Activate:= l_fb_TonEnergyOk.Q AND (l_i_MultiCtrlTemperature > (i_i_MultiCtrlMaxTemp * 10)), i_stc_ControlPar:= l_stc_ControlPar);
+
+//Ungültige Echtzeitkommunikation
+//l_fb_ErrWcState					(i_b_Activate:= l_b_MultiCtrlWcState, i_stc_ControlPar:= l_stc_ControlPar);
+
+////Fehler Motorrollen
+//l_fb_ErrMotor1						(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[1] AND l_fb_TonCheckError.Q AND l_a_b_MotorError[1], i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMotor2						(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[2] AND l_fb_TonCheckError.Q AND l_a_b_MotorError[2], i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMotor3						(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[3] AND l_fb_TonCheckError.Q AND l_a_b_MotorError[3], i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMotor4						(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[4] AND l_fb_TonCheckError.Q AND l_a_b_MotorError[4], i_stc_ControlPar:= l_stc_ControlPar);
+
+////Fehler Maximalstrom Motorrolle überschritten
+//l_fb_ErrMaxCurrentMotor1			(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[1] AND (l_a_i_MotorActualCurrent[1] > i_a_i_MaxCurrentMotor[1]), i_t_DelOn:= i_t_DelErrorMaxCurrentMotor, i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMaxCurrentMotor2			(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[2] AND (l_a_i_MotorActualCurrent[2] > i_a_i_MaxCurrentMotor[2]), i_t_DelOn:= i_t_DelErrorMaxCurrentMotor, i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMaxCurrentMotor3			(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[3] AND (l_a_i_MotorActualCurrent[3] > i_a_i_MaxCurrentMotor[3]), i_t_DelOn:= i_t_DelErrorMaxCurrentMotor, i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMaxCurrentMotor4			(i_b_Activate:= l_fb_TonEnergyOk.Q AND l_a_b_MotorExist[4] AND (l_a_i_MotorActualCurrent[4] > i_a_i_MaxCurrentMotor[4]), i_t_DelOn:= i_t_DelErrorMaxCurrentMotor, i_stc_ControlPar:= l_stc_ControlPar);
+
+//Fehler Motoransteuerung 
+//l_fb_ErrMotor1NotActive			(i_b_Activate:= (o_a_si_ArrMotorVelocity[1]<> 0) AND (i_stc_MCControlParMotor1.si_Vel <> 0) AND (l_a_si_MotorActualSpeedPosition[1] = 0),i_t_DelOn:= T#500MS, i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMotor2NotActive			(i_b_Activate:= (o_a_si_ArrMotorVelocity[2]<> 0) AND (i_stc_MCControlParMotor2.si_Vel <> 0) AND (l_a_si_MotorActualSpeedPosition[2] = 0),i_t_DelOn:= T#500MS, i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMotor3NotActive			(i_b_Activate:= (o_a_si_ArrMotorVelocity[3]<> 0) AND (i_stc_MCControlParMotor3.si_Vel <> 0) AND (l_a_si_MotorActualSpeedPosition[3] = 0),i_t_DelOn:= T#500MS, i_stc_ControlPar:= l_stc_ControlPar);
+//l_fb_ErrMotor4NotActive			(i_b_Activate:= (o_a_si_ArrMotorVelocity[4]<> 0) AND (i_stc_MCControlParMotor4.si_Vel <> 0) AND (l_a_si_MotorActualSpeedPosition[4] = 0),i_t_DelOn:= T#500MS, i_stc_ControlPar:= l_stc_ControlPar);
+
+//Allgemeine Fehler
+//o_stc_ItemInfo.b_Err1:=l_fb_ErrMinMotorVoltage.o_b_Active;
+//o_stc_ItemInfo.b_Err2:=l_fb_ErrMinLogicVoltage.o_b_Active;
+//o_stc_ItemInfo.b_Err3:=l_fb_ErrTemperature.o_b_Active;
+//o_stc_ItemInfo.b_Err4:=l_fb_ErrWcState.o_b_Active;
+
+//Antriebsspezifische Fehler
+//o_stc_ItemInfoMotor1.b_Err1:=l_fb_ErrMotor1.o_b_Active;
+//o_stc_ItemInfoMotor1.b_Err2:=l_fb_ErrMaxCurrentMotor1.o_b_Active;
+//o_stc_ItemInfoMotor1.b_Err3:=l_fb_ErrMotor1NotActive.o_b_Active;
+//o_stc_ItemInfoMotor2.b_Err1:=l_fb_ErrMotor2.o_b_Active;
+//o_stc_ItemInfoMotor2.b_Err2:=l_fb_ErrMaxCurrentMotor2.o_b_Active;
+//o_stc_ItemInfoMotor2.b_Err3:=l_fb_ErrMotor2NotActive.o_b_Active;
+//o_stc_ItemInfoMotor3.b_Err1:=l_fb_ErrMotor3.o_b_Active;
+//o_stc_ItemInfoMotor3.b_Err2:=l_fb_ErrMaxCurrentMotor3.o_b_Active;
+//o_stc_ItemInfoMotor3.b_Err3:=l_fb_ErrMotor3NotActive.o_b_Active;
+//o_stc_ItemInfoMotor4.b_Err1:=l_fb_ErrMotor4.o_b_Active;
+//o_stc_ItemInfoMotor4.b_Err2:=l_fb_ErrMaxCurrentMotor4.o_b_Active;
+//o_stc_ItemInfoMotor4.b_Err3:=l_fb_ErrMotor4NotActive.o_b_Active;
+
+
+l_b_Error := o_stc_ItemInfo.b_Err;
+
+////erstellen Errorcode
+//l_fb_FxMultiBoolToDintError(
+//	i_b_Bit0:= l_fb_ErrMinMotorVoltage.o_b_Active, 
+//	i_b_Bit1:= l_fb_ErrMinLogicVoltage.o_b_Active, 
+//	i_b_Bit2:= l_fb_ErrTemperature.o_b_Active, 
+//	i_b_Bit3:= l_fb_ErrWcState.o_b_Active, 
+//	i_b_Bit4:= l_fb_ErrMotor1.o_b_Active, 
+//	i_b_Bit5:= l_fb_ErrMotor2.o_b_Active, 
+//	i_b_Bit6:= l_fb_ErrMotor3.o_b_Active, 
+//	i_b_Bit7:= l_fb_ErrMotor4.o_b_Active,
+//	i_b_Bit8:= l_fb_ErrMaxCurrentMotor1.o_b_Active,
+//	i_b_Bit9:= l_fb_ErrMaxCurrentMotor2.o_b_Active, 
+//	i_b_Bit10:= l_fb_ErrMaxCurrentMotor3.o_b_Active, 
+//	i_b_Bit11:= l_fb_ErrMaxCurrentMotor4.o_b_Active, 
+//	i_b_Bit12:= l_fb_ErrMotor1NotActive.o_b_Active, 
+//	i_b_Bit13:= l_fb_ErrMotor2NotActive.o_b_Active, 
+//	i_b_Bit14:= l_fb_ErrMotor3NotActive.o_b_Active, 
+//	i_b_Bit15:= l_fb_ErrMotor4NotActive.o_b_Active, 
+//	i_b_Bit16:= , 
+//	i_b_Bit17:= , 
+//	i_b_Bit18:= , 
+//	i_b_Bit19:= , 
+//	i_b_Bit20:= , 
+//	i_b_Bit21:= , 
+//	i_b_Bit22:= , 
+//	i_b_Bit23:= , 
+//	i_b_Bit24:= , 
+//	i_b_Bit25:= , 
+//	i_b_Bit26:= , 
+//	i_b_Bit27:= , 
+//	i_b_Bit28:= , 
+//	i_b_Bit29:= , 
+//	i_b_Bit30:= , 
+//	i_b_Bit31:= , 
+//	o_di_Dint=> o_di_ErrorCode);
+	
+////erstellen Warncode
+//l_fb_FxMultiBoolToDintWarnung(
+//	i_b_Bit0:= ,
+//	i_b_Bit1:= ,
+//	o_di_Dint=> o_di_WarnCode);
+////erstellen Infocode
+//l_fb_FxMultiBoolToDintInfo(
+//	i_b_Bit0:= ,
+//	o_di_Dint=> o_di_InfoCode);
+
+//Fehlerlogging
+o_str_Diag:='';
+l_fb_RTrigErrorLog(CLK:= l_b_Error);
+IF l_fb_RTrigErrorLog.Q THEN
+	IF l_fb_MessageMotVoltage.P_IsActive THEN
+		o_str_Diag := CONCAT(o_str_Diag, ':');
+		o_str_Diag := CONCAT(o_str_Diag, 'MotorVoltage');
+		o_str_Diag := CONCAT(o_str_Diag, ':');
+		o_str_Diag := CONCAT(o_str_Diag, INT_TO_STRING(l_i_MultiCtrlMotorVoltage));	
+	END_IF;
+	IF l_fb_MessageCtrlVoltage.P_IsActive THEN
+		o_str_Diag := CONCAT(o_str_Diag, ':');
+		o_str_Diag := CONCAT(o_str_Diag, 'LogicVoltage');
+		o_str_Diag := CONCAT(o_str_Diag, ':');
+		o_str_Diag := CONCAT(o_str_Diag, INT_TO_STRING(l_i_MultiCtrlLogicVoltage));	
+	END_IF;
+	IF l_fb_MessageCtrlTemp.P_IsActive THEN
+		o_str_Diag := CONCAT(o_str_Diag, ':');
+		o_str_Diag := CONCAT(o_str_Diag, 'Temperatur');
+		o_str_Diag := CONCAT(o_str_Diag, ':');
+		o_str_Diag := CONCAT(o_str_Diag, INT_TO_STRING(l_i_MultiCtrlTemperature));	
+	END_IF;
+	IF l_fb_MessageWCStateErr.P_IsActive THEN
+		o_str_Diag := CONCAT(o_str_Diag, ':');
+		o_str_Diag := CONCAT(o_str_Diag, 'Ungültige Echtzeitkommunikation');
+		o_str_Diag := CONCAT(o_str_Diag, ':');
+		o_str_Diag := CONCAT(o_str_Diag, ':');	
+	END_IF;
+	// Motor 1-4 Störung
+	FOR l_i_I := 1 TO lc_by_MaxCountMotor
+	DO
+		IF l_a_fb_MessageMotorErr[l_i_I].P_IsActive
+		THEN
+			o_str_Diag := CONCAT(o_str_Diag, ':');
+			o_str_Diag := CONCAT(o_str_Diag, 'Motorfehler Motor ');
+			o_str_Diag := CONCAT(o_str_Diag, TO_STRING(l_i_I));
+			o_str_Diag := CONCAT(o_str_Diag, ':');
+			o_str_Diag := CONCAT(o_str_Diag, ':');	
+		END_IF
+		IF l_a_fb_MessageMaxCur[l_i_I].P_IsActive
+		THEN
+			o_str_Diag := CONCAT(o_str_Diag, ':');
+			o_str_Diag := CONCAT(o_str_Diag, 'Motorstrom Motor  ');
+			o_str_Diag := CONCAT(o_str_Diag, TO_STRING(l_i_I));
+			o_str_Diag := CONCAT(o_str_Diag, ':');
+			o_str_Diag := CONCAT(o_str_Diag, ':');	
+		END_IF
+		IF l_a_fb_MessageDriveErr[l_i_I].P_IsActive
+		THEN
+			o_str_Diag := CONCAT(o_str_Diag, ':');
+			o_str_Diag := CONCAT(o_str_Diag, 'Motoransteuerung Motor ');
+			o_str_Diag := CONCAT(o_str_Diag, TO_STRING(l_i_I));
+			o_str_Diag := CONCAT(o_str_Diag, ':');
+			o_str_Diag := CONCAT(o_str_Diag, ':');	
+		END_IF
+	END_FOR
+END_IF;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Out" Id="{eace1ebf-50d1-4f1b-8ea3-bc2788e19f27}">
+      <Implementation>
+        <ST><![CDATA[//Ansteuerung der Motorrollen
+
+//Reset
+IF l_b_Error THEN
+	l_i_ActualMotor:= 1;
+	A_Reset();
+ELSE
+
+	//Motor 1
+	l_i_ActualMotor:= 1;
+	IF l_a_b_MotorExist[l_i_ActualMotor] THEN
+	
+		//Schutztürkreis geschlossen todo ModeAutoActive??
+		IF i_b_SafetyDoorsClosed AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
+	
+			//Start vorwärts
+			IF (i_stc_MCControlParMotor1.b_Fw OR l_a_b_HandOnMoveFW[l_i_ActualMotor]) AND l_a_fb_TonDelForwardOn[l_i_ActualMotor].Q THEN
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= i_stc_MCControlParMotor1.si_Vel;
+				l_b_Motor1DirectionLastFw			:= TRUE;
+	
+			//Start rückwärts
+			ELSIF (i_stc_MCControlParMotor1.b_Bw OR l_a_b_HandOnMoveBW[l_i_ActualMotor]) AND l_a_fb_TonDelBackwardOn[l_i_ActualMotor].Q THEN
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= i_stc_MCControlParMotor1.si_Vel;
+				l_b_Motor1DirectionLastFw			:= FALSE;
+			ELSE
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= 0;
+			END_IF;
+		ELSE
+			o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= 0;
+		END_IF;
+	ELSE
+		o_a_si_ArrMotorVelocity[l_i_ActualMotor]:= 0;
+	END_IF;
+	
+	//Motor 2
+	l_i_ActualMotor:= 2;
+	IF l_a_b_MotorExist[l_i_ActualMotor] THEN
+	
+		//Schutztürkreis geschlossen todo ModeAutoActive??
+		IF i_b_SafetyDoorsClosed AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
+	
+			//Start vorwärts
+			IF (i_stc_MCControlParMotor2.b_Fw OR l_a_b_HandOnMoveFW[l_i_ActualMotor]) AND l_a_fb_TonDelForwardOn[l_i_ActualMotor].Q THEN
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= i_stc_MCControlParMotor2.si_Vel;
+				l_b_Motor2DirectionLastFw			:= TRUE;
+	
+			//Start rückwärts
+			ELSIF (i_stc_MCControlParMotor2.b_Bw OR l_a_b_HandOnMoveBW[l_i_ActualMotor]) AND l_a_fb_TonDelBackwardOn[l_i_ActualMotor].Q THEN
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= i_stc_MCControlParMotor2.si_Vel;
+				l_b_Motor2DirectionLastFw			:= FALSE;
+			ELSE
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= 0;
+			END_IF;
+		ELSE
+			o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= 0;
+		END_IF;
+	ELSE
+		o_a_si_ArrMotorVelocity[l_i_ActualMotor]:= 0;
+	END_IF;
+	
+	//Motor 3
+	l_i_ActualMotor:= 3;
+	IF l_a_b_MotorExist[l_i_ActualMotor] THEN
+	
+		//Schutztürkreis geschlossen todo ModeAutoActive??
+		IF i_b_SafetyDoorsClosed AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
+	
+			//Start vorwärts
+			IF (i_stc_MCControlParMotor3.b_Fw OR l_a_b_HandOnMoveFw[l_i_ActualMotor]) AND l_a_fb_TonDelForwardOn[l_i_ActualMotor].Q THEN
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= i_stc_MCControlParMotor3.si_Vel;
+				l_b_Motor3DirectionLastFw			:= TRUE;
+	
+			//Start rückwärts
+			ELSIF (i_stc_MCControlParMotor3.b_Bw OR l_a_b_HandOnMoveBw[l_i_ActualMotor]) AND l_a_fb_TonDelBackwardOn[l_i_ActualMotor].Q THEN
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= i_stc_MCControlParMotor3.si_Vel;
+				l_b_Motor3DirectionLastFw			:= FALSE;
+			ELSE
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= 0;
+			END_IF;
+		ELSE
+			o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= 0;
+		END_IF;
+	ELSE;
+		o_a_si_ArrMotorVelocity[l_i_ActualMotor]:= 0;
+	END_IF;
+	
+	//Motor 4
+	l_i_ActualMotor:= 4;
+	IF l_a_b_MotorExist[l_i_ActualMotor] THEN
+	
+		//Schutztürkreis geschlossen todo ModeAutoActive??
+		IF i_b_SafetyDoorsClosed AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
+	
+			//Start vorwärts
+			IF (i_stc_McControlParMotor4.b_Fw OR l_a_b_HandOnMoveFw[l_i_ActualMotor]) AND l_a_fb_TonDelForwardOn[l_i_ActualMotor].Q THEN
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= i_stc_MCControlParMotor4.si_Vel;
+				l_b_Motor4DirectionLastFw			:= TRUE;
+	
+			//Start rückwärts
+			ELSIF (i_stc_MCControlParMotor4.b_Bw OR l_a_b_HandOnMoveBw[l_i_ActualMotor]) AND l_a_fb_TonDelBackwardOn[l_i_ActualMotor].Q THEN
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= i_stc_MCControlParMotor4.si_Vel;
+				l_b_Motor4DirectionLastFw			:= FALSE;
+			ELSE
+				o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= 0;
+			END_IF;
+		ELSE
+			o_a_si_ArrMotorVelocity[l_i_ActualMotor]	:= 0;
+		END_IF;
+	ELSE
+		o_a_si_ArrMotorVelocity[l_i_ActualMotor]:= 0;
+	END_IF;
+END_IF;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Reset" Id="{1661be2a-58a3-4994-8c8f-acfe465b7e13}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Reset
+
+o_b_MotorOn1:= FALSE;
+o_b_MotorOn2:= FALSE;
+o_b_MotorOn3:= FALSE;
+o_b_MotorOn4:= FALSE;
+
+o_a_si_ArrMotorVelocity[1]	:= 0;
+o_a_si_ArrMotorVelocity[2]	:= 0;
+o_a_si_ArrMotorVelocity[3]	:= 0;
+o_a_si_ArrMotorVelocity[4]	:= 0;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_GetBMK" Id="{1da95de5-8758-447f-a37a-b09f07db351f}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode, um BMK der Ein- und Ausgangsreferenzen auszulesen
+METHOD PROTECTED M_GetBMK : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Auslesen der Variablen Info der Inputs/Outputs
+CASE l_i_StepCount OF
+	
+	0:	// idle
+	
+		// Bausteinstart zurück setzen
+		l_fb_ExtractBMKInfo.i_b_Start := FALSE;
+		// Variablen Zähler zurück setzen
+		l_i_CurrentVar := 0;
+		// BMK Infos noch nicht ausgelesen
+		IF NOT l_b_VarInfoDone
+		THEN
+			// Config Error Meldung löschen
+			l_fb_MessageConfigErr.M_Delete();
+			l_b_ReadBMKErr := FALSE;
+			// CurrentVar auf 1 setzen und nächster Schritt
+			l_i_CurrentVar	:= 1;
+			l_i_StepCount 	:= 1;
+		END_IF
+	
+	1:	// Var Info auslesen starten
+
+		// Baustein starten
+		l_fb_ExtractBMKInfo.i_b_Start := TRUE;
+		
+		// Warte bis Baustein läuft
+		IF l_fb_ExtractBMKInfo.o_b_Busy
+		THEN
+			// Startsignal zurück nehmen, nächster Schritt
+			l_fb_ExtractBMKInfo.i_b_Start := FALSE;
+			l_i_StepCount := 2;
+		END_IF
+		
+	2:	// warte bis Var Info gelesen
+	
+		//Baustein nicht mehr aktiv
+		IF NOT l_fb_ExtractBMKInfo.o_b_Busy
+		THEN
+			// BMK der aktuellen Variable speichern
+			CASE l_i_CurrentVar OF
+				1:	// MultiControl Motor Spannung
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_BMKMotorVoltage :=	F_ExtractBMK(
+														i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+														o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_BMKMotorVoltage;
+						END_IF
+						
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_BMKMotorVoltage 	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr			:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_BMKMotorVoltage 	:= gvBMKErrors.gc_str_ErrMotVoltage;
+							l_str_BMKErr			:= gvBMKErrors.gc_str_ErrMotVoltage;
+						END_IF
+					END_IF
+					
+				2:	// MultiControl Controller Spannung
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_BMKCtrlVoltage :=	F_ExtractBMK(
+													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+													o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_BMKCtrlVoltage;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_BMKCtrlVoltage	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr			:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_BMKCtrlVoltage 	:= gvBMKErrors.gc_str_ErrCtrlVoltage;
+							l_str_BMKErr			:= gvBMKErrors.gc_str_ErrCtrlVoltage;
+						END_IF
+					END_IF
+					
+				3:	// MultiControl Controller Temperatur
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_BMKCtrlTemp :=	F_ExtractBMK(
+													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+													o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_BMKCtrlTemp;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_BMKCtrlTemp	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_BMKCtrlTemp 	:= gvBMKErrors.gc_str_ErrCtrlTemp;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_ErrCtrlTemp;
+						END_IF
+					END_IF
+					
+				4:	// MultiControl WcState
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_BMKWCState :=	F_ExtractBMK(
+												i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+												o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_BMKWCState;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_BMKWCState	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_BMKWCState	:= gvBMKErrors.gc_str_ErrWcState;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_ErrWcState;
+						END_IF
+					END_IF
+					
+				5:	// Motorfehler
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_BMKMotor :=	F_ExtractBMK(
+												i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+												o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_BMKMotor;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_BMKMotor	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr	:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_BMKMotor	:= gvBMKErrors.gc_str_ErrMotorErr;
+							l_str_BMKErr	:= gvBMKErrors.gc_str_ErrMotorErr;
+						END_IF
+					END_IF
+					
+				6:	// Motorstrom
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_BMKMotorCurrent :=	F_ExtractBMK(
+														i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+														o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_BMKMotorCurrent;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_BMKMotorCurrent	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr			:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_BMKMotorCurrent	:= gvBMKErrors.gc_str_ErrMotorErr;
+							l_str_BMKErr			:= gvBMKErrors.gc_str_ErrMotorErr;
+						END_IF
+					END_IF
+					
+				7:	// Motor Geschwindigkeit/Position
+				
+					// VarInfo gelesen, BMK extrahieren
+					IF l_fb_ExtractBMKInfo.o_b_Done
+					THEN
+						l_str_BMKPosSpeed :=	F_ExtractBMK(
+													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
+													o_b_ReadErr			=> l_b_ReadBMKErr);
+						// BMK Read Fehler erfassen
+						IF l_b_ReadBMKErr
+						THEN
+							l_str_BMKErr := l_str_BMKPosSpeed;
+						END_IF
+					// BMK konnte nicht gelesen werden, BMK Error speichern
+					ELSIF l_fb_ExtractBMKInfo.o_b_Err
+					THEN
+						l_b_ReadBMKErr	:= TRUE;
+						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
+						THEN
+							l_str_BMKPosSpeed	:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_NotLinked;
+						ELSE
+							l_str_BMKPosSpeed	:= gvBMKErrors.gc_str_ErrMotorPosSpeed;
+							l_str_BMKErr		:= gvBMKErrors.gc_str_ErrMotorPosSpeed;
+						END_IF
+					END_IF
+			END_CASE
+			
+			// Nächste Variable, nächster Schritt
+			l_i_CurrentVar	:= l_i_CurrentVar + 1;
+			// Alle BMKs gelesen, Done Bit setzen, zurück zu idle step
+			IF l_i_CurrentVar > lc_i_NoOfBMKToRead
+			THEN
+				l_b_VarInfoDone	:= TRUE;
+				l_i_StepCount	:= 0;
+			ELSE
+				l_i_StepCount	:= 1;
+			END_IF
+		END_IF
+END_CASE
+// Aktuelle Variable festlegen
+CASE l_i_CurrentVar OF
+	1:	// MultiControl Motor Spannung
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_i_MultiCtrlMotorVoltage);
+	2:	// MultiControl Controller Spannung
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_i_MultiCtrlTemperature);
+	3:	// MultiControl Controller Temperatur
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_i_MultiCtrlTemperature);
+	4:	// WcState
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_b_MultiCtrlWcState);
+	5:	// Motorfehler
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_a_b_MotorError);
+	6:	// Motor Strom
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_a_i_MotorActualCurrent);
+	7:	// Motor Speed/Pos
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_a_si_MotorActualSpeedPosition);
+	ELSE
+		l_fb_ExtractBMKInfo();
+END_CASE]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InDefinition" Id="{63594b70-6f1b-43d4-bfa8-5fa274cc2c7d}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode, um Eingangsvariablen zu prüfen und Bedingungen herzustellen
+METHOD PROTECTED M_InDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Referenzen physikalische Eingänge überprüfen
+IF __ISVALIDREF(i_ref_i_MultiCtrlMotorVoltage)
+THEN
+	l_i_MultiCtrlMotorVoltage	:= i_ref_i_MultiCtrlMotorVoltage;
+ELSE
+	l_i_MultiCtrlMotorVoltage	:= 0;
+END_IF
+
+IF __ISVALIDREF(i_ref_i_MultiCtrlLogicVoltage)
+THEN
+	l_i_MultiCtrlLogicVoltage	:= i_ref_i_MultiCtrlLogicVoltage;
+ELSE
+	l_i_MultiCtrlLogicVoltage	:= 0;
+END_IF
+
+IF __ISVALIDREF(i_ref_i_MultiCtrlTemperature)
+THEN
+	l_i_MultiCtrlTemperature	:= i_ref_i_MultiCtrlTemperature;
+ELSE
+	l_i_MultiCtrlTemperature	:= 0;
+END_IF
+
+IF __ISVALIDREF(i_ref_b_MultiCtrlWcState)
+THEN
+	l_b_MultiCtrlWcState	:= i_ref_b_MultiCtrlWcState;
+ELSE
+	l_b_MultiCtrlWcState	:= 0;
+END_IF
+
+IF __ISVALIDREF(i_ref_a_b_MotorError)
+THEN
+	l_a_b_MotorError := i_ref_a_b_MotorError;
+ELSE
+	MEMSET(ADR(l_a_b_MotorError), 0, SIZEOF(l_a_b_MotorError));
+END_IF
+
+IF __ISVALIDREF(i_ref_a_i_MotorActualCurrent)
+THEN
+	l_a_i_MotorActualCurrent := i_ref_a_i_MotorActualCurrent;
+ELSE
+	MEMSET(ADR(l_a_i_MotorActualCurrent), 0, SIZEOF(l_a_i_MotorActualCurrent));
+END_IF
+
+IF __ISVALIDREF(i_ref_a_si_MotorActualSpeedPosition)
+THEN
+	l_a_si_MotorActualSpeedPosition := i_ref_a_si_MotorActualSpeedPosition;
+ELSE
+	MEMSET(ADR(l_a_si_MotorActualSpeedPosition), 0, SIZEOF(l_a_si_MotorActualSpeedPosition));
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{73c8efa4-aa9b-4066-a778-6502b6e8307f}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SUPER^.M_Init(); //Aufruf Basisklasse
+//----------------------------------------------------------
+//Bausteindefinition für DeviceScan
+l_i_ErrCount:=12;	//Anzahl der aktiven Fehlermeldungen (Struktur 'o_stc_ItemInfo')
+l_i_WrnCount:=0;		//Anzahl der aktiven Warnmeldungen (Struktur 'o_stc_ItemInfo')
+l_i_InfCount:=0;		//Anzahl der aktiven Hinweismeldungen (Struktur 'o_stc_ItemInfo')]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgErr" Id="{515e2d22-f858-4088-be28-1a9bf93e3513}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+// Motorspannung zu niedrig
+IF NOT l_fb_MessageMotVoltage.P_IsSetUp
+THEN
+	l_fb_MessageMotVoltage.M_SetupErr(
+		i_di_MsgNo				:= 526,
+		i_str_Text				:= 'Motorspannung zu niedrig',
+		i_t_DelayOn				:= SEL(l_b_ErrMotorVoltageDeactive, T#0S, T#1S),
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= l_str_BMKMotorVoltage,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageMotVoltage(
+	i_b_Activate := 	l_fb_TonEnergyOk.Q
+					AND l_fb_TonCheckError.Q
+					AND (l_i_MultiCtrlMotorVoltage <= (i_i_MultiCtrlMinVoltage * 1000)));
+			
+// Controllerspannung zu niedrig
+IF NOT l_fb_MessageCtrlVoltage.P_IsSetUp
+THEN
+	l_fb_MessageCtrlVoltage.M_SetupErr(
+		i_di_MsgNo				:= 527,
+		i_str_Text				:= 'Controllerspannung zu niedrig',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= l_str_BMKCtrlVoltage,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageCtrlVoltage(
+	i_b_Activate := 	l_fb_TonEnergyOk.Q
+					AND (l_i_MultiCtrlLogicVoltage <= (i_i_MultiCtrlMinVoltage * 1000)));
+
+// Controllertemperatur zu hoch
+IF NOT l_fb_MessageCtrlTemp.P_IsSetUp
+THEN
+	l_fb_MessageCtrlTemp.M_SetupErr(
+		i_di_MsgNo				:= 528,
+		i_str_Text				:= 'Controllertemperatur zu hoch',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= l_str_BMKCtrlTemp,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageCtrlTemp(
+	i_b_Activate := 	l_fb_TonEnergyOk.Q
+					AND (l_i_MultiCtrlTemperature > (i_i_MultiCtrlMaxTemp * 10)));
+					
+// WC-State invalid
+IF NOT l_fb_MessageWCStateErr.P_IsSetUp
+THEN
+	l_fb_MessageWCStateErr.M_SetupErr(
+		i_di_MsgNo				:= 529,
+		i_str_Text				:= 'WC-State invalid',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= l_str_BMKWCState,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageWCStateErr(
+	i_b_Activate := l_b_MultiCtrlWcState);
+	
+// Motor 1-4 Störung
+FOR l_i_I := 1 TO lc_by_MaxCountMotor
+DO
+	IF NOT l_a_fb_MessageMotorErr[l_i_I].P_IsSetUp
+	THEN
+		l_a_fb_MessageMotorErr[l_i_I].M_SetupErr(
+		i_di_MsgNo				:= 530,
+		i_str_Text				:= 'Störung Motor InterRoll aktiv',
+		i_t_DelayOn				:= SEL(l_b_ErrMotorVoltageDeactive, T#0S, T#1S),
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= F_BuildWcString(
+									i_str_Wildcard1	:= TO_STRING(l_i_I),
+									i_str_Wildcard2	:= l_str_BMKMotor,
+									i_str_Wildcard3	:= '',
+									i_str_Wildcard4	:= '',
+									i_str_Wildcard5	:= '',
+									i_str_Wildcard6	:= '',
+									i_str_Wildcard7	:= '',
+									i_str_Wildcard8	:= ''),
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+	END_IF
+	
+	l_a_fb_MessageMotorErr[l_i_I](
+		i_b_Activate	:=		l_fb_TonEnergyOk.Q
+							AND l_a_b_MotorExist[l_i_I]
+							AND l_fb_TonCheckError.Q
+							AND l_a_b_MotorError[l_i_I]);
+END_FOR
+
+// Motor 1-4 Maximalstrom überschritten
+FOR l_i_I := 1 TO lc_by_MaxCountMotor
+DO
+	IF NOT l_a_fb_MessageMaxCur[l_i_I].P_IsSetUp
+	THEN
+		l_a_fb_MessageMaxCur[l_i_I].M_SetupErr(
+		i_di_MsgNo				:= 531,
+		i_str_Text				:= 'Maximaler Motorstrom überschritten',
+		i_t_DelayOn				:= i_t_DelErrorMaxCurrentMotor,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= F_BuildWcString(
+									i_str_Wildcard1	:= TO_STRING(l_i_I),
+									i_str_Wildcard2	:= l_str_BMKMotorCurrent,
+									i_str_Wildcard3	:= '',
+									i_str_Wildcard4	:= '',
+									i_str_Wildcard5	:= '',
+									i_str_Wildcard6	:= '',
+									i_str_Wildcard7	:= '',
+									i_str_Wildcard8	:= ''),
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+	END_IF
+	
+	l_a_fb_MessageMaxCur[l_i_I](
+		i_b_Activate	:=		l_fb_TonEnergyOk.Q 
+							AND l_a_b_MotorExist[l_i_I]
+							AND (l_a_i_MotorActualCurrent[l_i_I] > i_a_i_MaxCurrentMotor[l_i_I]));
+END_FOR
+
+// Motor 1-4 Ansteuerung fehlerhaft
+FOR l_i_I := 1 TO lc_by_MaxCountMotor
+DO
+	IF NOT l_a_fb_MessageDriveErr[l_i_I].P_IsSetUp
+	THEN
+		l_a_fb_MessageDriveErr[l_i_I].M_SetupErr(
+		i_di_MsgNo				:= 532,
+		i_str_Text				:= 'Ansteuerung Motor fehlerhaft',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= F_BuildWcString(
+									i_str_Wildcard1	:= TO_STRING(l_i_I),
+									i_str_Wildcard2	:= l_str_BMKPosSpeed,
+									i_str_Wildcard3	:= '',
+									i_str_Wildcard4	:= '',
+									i_str_Wildcard5	:= '',
+									i_str_Wildcard6	:= '',
+									i_str_Wildcard7	:= '',
+									i_str_Wildcard8	:= ''),
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+	END_IF
+	
+	l_a_fb_MessageDriveErr[l_i_I](
+		i_b_Activate	:=		(o_a_si_ArrMotorVelocity[l_i_I] <> 0)
+							AND (i_stc_MCControlParMotor1.si_Vel <> 0)
+							AND (l_a_si_MotorActualSpeedPosition[l_i_I] = 0));
+END_FOR
+
+// Error Sammelflag bilden
+o_stc_ItemInfo.b_Err := FALSE;
+FOR l_i_I := 1 TO lc_by_MaxCountMotor
+DO
+	IF 		l_fb_MessageMotVoltage.P_IsActive
+		OR	l_fb_MessageCtrlVoltage.P_IsActive
+		OR	l_fb_MessageCtrlTemp.P_IsActive
+		OR	l_fb_MessageWCStateErr.P_IsActive
+		OR	l_a_fb_MessageMotorErr[l_i_I].P_IsActive
+		OR	l_a_fb_MessageMaxCur[l_i_I].P_IsActive
+		OR	l_a_fb_MessageDriveErr[l_i_I].P_IsActive
+	THEN
+		o_stc_ItemInfo.b_Err := TRUE;
+		EXIT;
+	END_IF
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgInfo" Id="{45abaf3c-50dc-4e8c-92b9-cd2153879f10}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Info Messages beschalten und setzen
+METHOD PROTECTED M_MsgInfo : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Info ---
+// Fehler Lesen/Extrahieren BMK/SymbolInfo
+IF NOT l_fb_MessageConfigErr.P_IsSetUp
+THEN
+	l_fb_MessageConfigErr.M_SetupInfo(
+		i_di_MsgNo				:= 10000,
+		i_str_Text				:= 'Fehler ReadSymbolInfo/BMK',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_str_WildCard			:= F_BuildWcString(
+									i_str_Wildcard1	:= l_str_BMKErr,
+									i_str_Wildcard2	:= l_str_Path,
+									i_str_Wildcard3	:= '',
+									i_str_Wildcard4	:= '',
+									i_str_Wildcard5	:= '',
+									i_str_Wildcard6	:= '',
+									i_str_Wildcard7	:= '',
+									i_str_Wildcard8	:= ''),
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageConfigErr(i_b_Activate := l_b_ReadBMKErr);
+
+// Info Sammelflag bilden
+o_stc_ItemInfo.b_Inf	:= l_fb_MessageConfigErr.P_IsActive;]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt">
+      <LineId Id="3" Count="31" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.A_General">
+      <LineId Id="2" Count="133" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.A_Msg">
+      <LineId Id="2" Count="12" />
+      <LineId Id="220" Count="3" />
+      <LineId Id="19" Count="127" />
+      <LineId Id="226" Count="2" />
+      <LineId Id="224" Count="0" />
+      <LineId Id="229" Count="0" />
+      <LineId Id="232" Count="1" />
+      <LineId Id="235" Count="0" />
+      <LineId Id="234" Count="0" />
+      <LineId Id="231" Count="0" />
+      <LineId Id="230" Count="0" />
+      <LineId Id="237" Count="6" />
+      <LineId Id="236" Count="0" />
+      <LineId Id="245" Count="6" />
+      <LineId Id="244" Count="0" />
+      <LineId Id="225" Count="0" />
+      <LineId Id="219" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.A_Out">
+      <LineId Id="2" Count="112" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.A_Reset">
+      <LineId Id="2" Count="11" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.M_GetBMK">
+      <LineId Id="3" Count="52" />
+      <LineId Id="266" Count="0" />
+      <LineId Id="56" Count="206" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.M_InDefinition">
+      <LineId Id="3" Count="47" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.M_Init">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.M_MsgErr">
+      <LineId Id="3" Count="162" />
+      <LineId Id="168" Count="1" />
+      <LineId Id="174" Count="0" />
+      <LineId Id="176" Count="1" />
+      <LineId Id="180" Count="2" />
+      <LineId Id="179" Count="0" />
+      <LineId Id="183" Count="0" />
+      <LineId Id="188" Count="1" />
+      <LineId Id="184" Count="1" />
+      <LineId Id="187" Count="0" />
+      <LineId Id="186" Count="0" />
+      <LineId Id="178" Count="0" />
+      <LineId Id="172" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItemInterrollMC_V3_mod_alt.M_MsgInfo">
+      <LineId Id="3" Count="20" />
+      <LineId Id="2" Count="0" />
+      <LineId Id="27" Count="1" />
+      <LineId Id="26" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

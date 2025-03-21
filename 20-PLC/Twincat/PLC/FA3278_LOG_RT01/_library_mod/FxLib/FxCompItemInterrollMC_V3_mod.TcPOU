@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="FxCompItemInterrollMC_V3_mod" Id="{4855b26f-8604-4bfa-aecc-dfc84d287cc3}" SpecialFunc="None">
+  <POU Name="FxCompItemInterrollMC_V3_mod" Id="{c03bb2fc-2b5f-4f72-999c-bd6c99ed8ee1}" SpecialFunc="None">
     <Declaration><![CDATA[(*
 ==========================================================
 INTERROLL-Antriebsbaustein mit Multicontroller
@@ -230,7 +230,7 @@ A_Msg();
 A_Out();
 
 //Verzögerungszeit für Energie OK
-l_fb_TonEnergyOk(IN:= i_b_EnergyOk, PT:= i_t_DelErrorConditions);
+l_fb_TonEnergyOk(IN:=  i_b_EnergyOk, PT:= i_t_DelErrorConditions);
 IF NOT l_fb_TonEnergyOk.Q THEN
 	A_Reset();
 END_IF
@@ -252,8 +252,8 @@ THEN
 END_IF
 ]]></ST>
     </Implementation>
-    <Folder Name="_Protected" Id="{a5fb8252-92b3-4abb-a6b3-c09c71e55f31}" />
-    <Action Name="A_General" Id="{c1f6308a-c404-4f26-a470-319fde81b4c9}">
+    <Folder Name="_Protected" Id="{c86423cc-111b-4729-a9e9-e95bda5fc4fc}" />
+    <Action Name="A_General" Id="{1270db44-b58f-4fcf-827b-e9efd3536171}">
       <Implementation>
         <ST><![CDATA[//Konfiguration
 //Deactivate MotorVoltage Error on OpenDoors
@@ -392,7 +392,7 @@ o_stc_MCStatusPar.si_Motor4ActualSpeedPosition:= l_a_si_MotorActualSpeedPosition
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Msg" Id="{6486fc58-940c-482d-902d-6fa9c5a399a1}">
+    <Action Name="A_Msg" Id="{8e8b9116-3234-4a2a-9a95-61bfdc1f1860}">
       <Implementation>
         <ST><![CDATA[//Allgemeine Verzögerungszeit für die Fehlerprüfung
 l_fb_TonCheckError(PT:= i_t_DelErrorConditions);
@@ -571,7 +571,7 @@ END_IF;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Out" Id="{eace1ebf-50d1-4f1b-8ea3-bc2788e19f27}">
+    <Action Name="A_Out" Id="{8110fee2-e9b5-42d8-b02a-a314fb31a88f}">
       <Implementation>
         <ST><![CDATA[//Ansteuerung der Motorrollen
 
@@ -689,7 +689,7 @@ END_IF;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Reset" Id="{1661be2a-58a3-4994-8c8f-acfe465b7e13}">
+    <Action Name="A_Reset" Id="{0722e737-b2fa-4bdf-aee8-540b0795649e}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
 //Reset
@@ -706,7 +706,7 @@ o_a_si_ArrMotorVelocity[4]	:= 0;
 ]]></ST>
       </Implementation>
     </Action>
-    <Method Name="M_GetBMK" Id="{1da95de5-8758-447f-a37a-b09f07db351f}" FolderPath="_Protected\">
+    <Method Name="M_GetBMK" Id="{474be29d-8640-44ae-bbe3-233f9fa1999c}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode, um BMK der Ein- und Ausgangsreferenzen auszulesen
 METHOD PROTECTED M_GetBMK : BOOL
 
@@ -761,9 +761,13 @@ CASE l_i_StepCount OF
 														i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
 														o_b_ReadErr			=> l_b_ReadBMKErr);
 						// BMK Read Fehler erfassen
-						IF l_b_ReadBMKErr
-						THEN
-							l_str_BMKErr := l_str_BMKMotorVoltage;
+						IF l_b_ReadBMKErr THEN
+							l_str_BMKMotorVoltage := i_str_ReplacementBMK;
+							IF l_str_BMKMotorVoltage  = '' THEN
+								l_str_BMKErr := 'no BMK found, no replacement BMK set!';
+							ELSE
+								l_b_ReadBMKErr := FALSE;
+							END_IF	
 						END_IF
 					// BMK konnte nicht gelesen werden, BMK Error speichern
 					ELSIF l_fb_ExtractBMKInfo.o_b_Err
@@ -772,10 +776,10 @@ CASE l_i_StepCount OF
 						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
 						THEN
 							l_str_BMKMotorVoltage 	:= gvBMKErrors.gc_str_NotLinked;
-							l_str_BMKErr			:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr				:= gvBMKErrors.gc_str_NotLinked;
 						ELSE
 							l_str_BMKMotorVoltage 	:= gvBMKErrors.gc_str_ErrMotVoltage;
-							l_str_BMKErr			:= gvBMKErrors.gc_str_ErrMotVoltage;
+							l_str_BMKErr				:= gvBMKErrors.gc_str_ErrMotVoltage;
 						END_IF
 					END_IF
 					
@@ -788,9 +792,13 @@ CASE l_i_StepCount OF
 													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
 													o_b_ReadErr			=> l_b_ReadBMKErr);
 						// BMK Read Fehler erfassen
-						IF l_b_ReadBMKErr
-						THEN
-							l_str_BMKErr := l_str_BMKCtrlVoltage;
+						IF l_b_ReadBMKErr THEN
+							l_str_BMKCtrlVoltage := i_str_ReplacementBMK;
+							IF l_str_BMKCtrlVoltage  = '' THEN
+								l_str_BMKErr := 'no BMK found, no replacement BMK set!';
+							ELSE
+								l_b_ReadBMKErr := FALSE;
+							END_IF	
 						END_IF
 					// BMK konnte nicht gelesen werden, BMK Error speichern
 					ELSIF l_fb_ExtractBMKInfo.o_b_Err
@@ -801,7 +809,7 @@ CASE l_i_StepCount OF
 							l_str_BMKCtrlVoltage	:= gvBMKErrors.gc_str_NotLinked;
 							l_str_BMKErr			:= gvBMKErrors.gc_str_NotLinked;
 						ELSE
-							l_str_BMKCtrlVoltage 	:= gvBMKErrors.gc_str_ErrCtrlVoltage;
+							l_str_BMKCtrlVoltage := gvBMKErrors.gc_str_ErrCtrlVoltage;
 							l_str_BMKErr			:= gvBMKErrors.gc_str_ErrCtrlVoltage;
 						END_IF
 					END_IF
@@ -815,9 +823,13 @@ CASE l_i_StepCount OF
 													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
 													o_b_ReadErr			=> l_b_ReadBMKErr);
 						// BMK Read Fehler erfassen
-						IF l_b_ReadBMKErr
-						THEN
-							l_str_BMKErr := l_str_BMKCtrlTemp;
+						IF l_b_ReadBMKErr THEN
+							l_str_BMKCtrlTemp := i_str_ReplacementBMK;
+							IF l_str_BMKCtrlTemp  = '' THEN
+								l_str_BMKErr := 'no BMK found, no replacement BMK set!';
+							ELSE
+								l_b_ReadBMKErr := FALSE;
+							END_IF	
 						END_IF
 					// BMK konnte nicht gelesen werden, BMK Error speichern
 					ELSIF l_fb_ExtractBMKInfo.o_b_Err
@@ -842,9 +854,13 @@ CASE l_i_StepCount OF
 												i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
 												o_b_ReadErr			=> l_b_ReadBMKErr);
 						// BMK Read Fehler erfassen
-						IF l_b_ReadBMKErr
-						THEN
-							l_str_BMKErr := l_str_BMKWCState;
+						IF l_b_ReadBMKErr THEN
+							l_str_BMKWCState := i_str_ReplacementBMK;
+							IF l_str_BMKWCState  = '' THEN
+								l_str_BMKErr := 'no BMK found, no replacement BMK set!';
+							ELSE
+								l_b_ReadBMKErr := FALSE;
+							END_IF	
 						END_IF
 					// BMK konnte nicht gelesen werden, BMK Error speichern
 					ELSIF l_fb_ExtractBMKInfo.o_b_Err
@@ -869,9 +885,13 @@ CASE l_i_StepCount OF
 												i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
 												o_b_ReadErr			=> l_b_ReadBMKErr);
 						// BMK Read Fehler erfassen
-						IF l_b_ReadBMKErr
-						THEN
-							l_str_BMKErr := l_str_BMKMotor;
+						IF l_b_ReadBMKErr THEN
+							l_str_BMKMotor := i_str_ReplacementBMK;
+							IF l_str_BMKMotor  = '' THEN
+								l_str_BMKErr := 'no BMK found, no replacement BMK set!';
+							ELSE
+								l_b_ReadBMKErr := FALSE;
+							END_IF	
 						END_IF
 					// BMK konnte nicht gelesen werden, BMK Error speichern
 					ELSIF l_fb_ExtractBMKInfo.o_b_Err
@@ -896,9 +916,13 @@ CASE l_i_StepCount OF
 														i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
 														o_b_ReadErr			=> l_b_ReadBMKErr);
 						// BMK Read Fehler erfassen
-						IF l_b_ReadBMKErr
-						THEN
-							l_str_BMKErr := l_str_BMKMotorCurrent;
+						IF l_b_ReadBMKErr THEN
+							l_str_BMKMotorCurrent := i_str_ReplacementBMK;
+							IF l_str_BMKMotorCurrent  = '' THEN
+								l_str_BMKErr := 'no BMK found, no replacement BMK set!';
+							ELSE
+								l_b_ReadBMKErr := FALSE;
+							END_IF	
 						END_IF
 					// BMK konnte nicht gelesen werden, BMK Error speichern
 					ELSIF l_fb_ExtractBMKInfo.o_b_Err
@@ -907,10 +931,10 @@ CASE l_i_StepCount OF
 						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
 						THEN
 							l_str_BMKMotorCurrent	:= gvBMKErrors.gc_str_NotLinked;
-							l_str_BMKErr			:= gvBMKErrors.gc_str_NotLinked;
+							l_str_BMKErr				:= gvBMKErrors.gc_str_NotLinked;
 						ELSE
 							l_str_BMKMotorCurrent	:= gvBMKErrors.gc_str_ErrMotorErr;
-							l_str_BMKErr			:= gvBMKErrors.gc_str_ErrMotorErr;
+							l_str_BMKErr				:= gvBMKErrors.gc_str_ErrMotorErr;
 						END_IF
 					END_IF
 					
@@ -923,9 +947,13 @@ CASE l_i_StepCount OF
 													i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
 													o_b_ReadErr			=> l_b_ReadBMKErr);
 						// BMK Read Fehler erfassen
-						IF l_b_ReadBMKErr
-						THEN
-							l_str_BMKErr := l_str_BMKPosSpeed;
+						IF l_b_ReadBMKErr THEN
+							l_str_BMKPosSpeed := i_str_ReplacementBMK;
+							IF l_str_BMKPosSpeed  = '' THEN
+								l_str_BMKErr := 'no BMK found, no replacement BMK set!';
+							ELSE
+								l_b_ReadBMKErr := FALSE;
+							END_IF	
 						END_IF
 					// BMK konnte nicht gelesen werden, BMK Error speichern
 					ELSIF l_fb_ExtractBMKInfo.o_b_Err
@@ -959,7 +987,7 @@ CASE l_i_CurrentVar OF
 	1:	// MultiControl Motor Spannung
 		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_i_MultiCtrlMotorVoltage);
 	2:	// MultiControl Controller Spannung
-		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_i_MultiCtrlTemperature);
+		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_i_MultiCtrlLogicVoltage);
 	3:	// MultiControl Controller Temperatur
 		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_i_MultiCtrlTemperature);
 	4:	// WcState
@@ -975,7 +1003,7 @@ CASE l_i_CurrentVar OF
 END_CASE]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InDefinition" Id="{63594b70-6f1b-43d4-bfa8-5fa274cc2c7d}" FolderPath="_Protected\">
+    <Method Name="M_InDefinition" Id="{d6aed9a9-4ea6-4b00-bd19-a021b22fe621}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode, um Eingangsvariablen zu prüfen und Bedingungen herzustellen
 METHOD PROTECTED M_InDefinition : BOOL
 
@@ -1032,7 +1060,7 @@ ELSE
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_Init" Id="{73c8efa4-aa9b-4066-a778-6502b6e8307f}">
+    <Method Name="M_Init" Id="{43c7fa21-5730-4e97-a8ed-eaa6bf3cdd00}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 
 ]]></Declaration>
@@ -1045,7 +1073,7 @@ l_i_WrnCount:=0;		//Anzahl der aktiven Warnmeldungen (Struktur 'o_stc_ItemInfo')
 l_i_InfCount:=0;		//Anzahl der aktiven Hinweismeldungen (Struktur 'o_stc_ItemInfo')]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgErr" Id="{515e2d22-f858-4088-be28-1a9bf93e3513}" FolderPath="_Protected\">
+    <Method Name="M_MsgErr" Id="{91a298e2-8b55-4f08-a37b-c0db5807376d}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Error Messages beschalten und setzen
 METHOD PROTECTED M_MsgErr : BOOL
 ]]></Declaration>
@@ -1233,7 +1261,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgInfo" Id="{45abaf3c-50dc-4e8c-92b9-cd2153879f10}" FolderPath="_Protected\">
+    <Method Name="M_MsgInfo" Id="{af51bb16-78d3-4a7b-bade-f5a45a13b55e}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Info Messages beschalten und setzen
 METHOD PROTECTED M_MsgInfo : BOOL
 ]]></Declaration>
@@ -1274,23 +1302,7 @@ o_stc_ItemInfo.b_Inf	:= l_fb_MessageConfigErr.P_IsActive;]]></ST>
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemInterrollMC_V3_mod.A_Msg">
-      <LineId Id="2" Count="12" />
-      <LineId Id="220" Count="3" />
-      <LineId Id="19" Count="127" />
-      <LineId Id="226" Count="2" />
-      <LineId Id="224" Count="0" />
-      <LineId Id="229" Count="0" />
-      <LineId Id="232" Count="1" />
-      <LineId Id="235" Count="0" />
-      <LineId Id="234" Count="0" />
-      <LineId Id="231" Count="0" />
-      <LineId Id="230" Count="0" />
-      <LineId Id="237" Count="6" />
-      <LineId Id="236" Count="0" />
-      <LineId Id="245" Count="6" />
-      <LineId Id="244" Count="0" />
-      <LineId Id="225" Count="0" />
-      <LineId Id="219" Count="0" />
+      <LineId Id="2" Count="173" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemInterrollMC_V3_mod.A_Out">
@@ -1302,7 +1314,7 @@ o_stc_ItemInfo.b_Inf	:= l_fb_MessageConfigErr.P_IsActive;]]></ST>
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemInterrollMC_V3_mod.M_GetBMK">
-      <LineId Id="3" Count="259" />
+      <LineId Id="3" Count="287" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemInterrollMC_V3_mod.M_InDefinition">
@@ -1314,25 +1326,12 @@ o_stc_ItemInfo.b_Inf	:= l_fb_MessageConfigErr.P_IsActive;]]></ST>
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemInterrollMC_V3_mod.M_MsgErr">
-      <LineId Id="3" Count="162" />
-      <LineId Id="168" Count="1" />
-      <LineId Id="174" Count="0" />
-      <LineId Id="176" Count="1" />
-      <LineId Id="180" Count="2" />
-      <LineId Id="179" Count="0" />
-      <LineId Id="183" Count="0" />
-      <LineId Id="188" Count="1" />
-      <LineId Id="184" Count="1" />
-      <LineId Id="187" Count="0" />
-      <LineId Id="186" Count="0" />
-      <LineId Id="178" Count="0" />
-      <LineId Id="172" Count="0" />
+      <LineId Id="3" Count="179" />
+      <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemInterrollMC_V3_mod.M_MsgInfo">
-      <LineId Id="3" Count="20" />
+      <LineId Id="3" Count="23" />
       <LineId Id="2" Count="0" />
-      <LineId Id="27" Count="1" />
-      <LineId Id="26" Count="0" />
     </LineIds>
   </POU>
 </TcPlcObject>
