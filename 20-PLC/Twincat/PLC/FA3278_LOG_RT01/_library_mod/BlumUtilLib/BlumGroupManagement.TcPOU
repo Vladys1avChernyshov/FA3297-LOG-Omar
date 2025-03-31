@@ -8,15 +8,15 @@ VAR_INPUT
 	  i_WorkResult                  	:ANY;
 END_VAR
 VAR_INPUT PERSISTENT
-	  ip_b_OrderManagement          	:BOOL;								//Auftrag in ZPoint einlasten?
-	  ip_b_NewOrder                 	:BOOL;								//Neuer Auftrag?
+	  ip_b_OrderManagement          	:BOOL;							//Auftrag in ZPoint einlasten?
+	  ip_b_ReleaseNewOrder           	:BOOL;							//Freigabe Neuer Auftrag
 	  ip_str_InitInfo_OrderNumber   	:STRING(25) := '123456';		//Auftragsnummer (123456)
-	  ip_str_InitInfo_ProcessNumber 	:STRING(25) := '/0010/050';	//Prozessnummer (/0010/050)
+	  ip_str_InitInfo_ProcessNumber 	:STRING(25) := '/0010/050';		//Prozessnummer (/0010/050)
 	  ip_str_InitInfo_TypeNumber    	:STRING(25) := '1';				//Typnummer
 	  ip_str_OrderNumber            	:STRING(25) := '123456';		//Auftragsnummer (123456)
-	  ip_str_ProcessNumber 				:STRING(25) := '/0010/050';	//Prozessnummer (/0010/050)
+	  ip_str_ProcessNumber 				:STRING(25) := '/0010/050';		//Prozessnummer (/0010/050)
 	  ip_str_TypeNumber             	:STRING(25) := '1';				//Typnummer
-	  ip_b_Active                   	:BOOL:=TRUE;						// Verbindung zum Blum/Stiwa-System aktiv
+	  ip_b_Active                   	:BOOL:=TRUE;					// Verbindung zum Blum/Stiwa-System aktiv
 	  ip_str_TrModuleId             	:STRING(100);
 	  ip_str_NetIdZp                	:STRING(23);
 	  ip_ref_fb_MacoAlarms          	:REFERENCE TO fb_ZP_Alarms;
@@ -59,7 +59,14 @@ VAR
 	  l_fb_SetModuleData            :fb_SetModuleData;
 
 	  l_i_Sc                        :INT;
-
+	  l_str_OrderNumberSave      	:STRING(25) := '123456';		//Sicherung Auftragsnummer (123456)
+	  l_fb_RTrigNewOrder			:R_TRIG;
+	  l_b_StopOrder					:BOOL;
+	  l_fb_FTrigNewOrder			:F_TRIG;
+	  l_fb_TonCheckOrder		    :TON:=(PT:=T#5S);
+	  l_b_CheckOrder				:BOOL;
+	  l_b_QuitOrderErr				:BOOL;
+			  
 	//a_resetQutiSignalFromZPoint
 	  l_i_I                         :INT;																//Schleifenzähler
 	  l_fb_TonNoOrderActive         :TON:=(PT:=T#5S);
@@ -80,6 +87,7 @@ o_stc_StatusPar.b_InitialPosition :=TRUE;
 IF ip_b_Active
 THEN 
 	A_MacoComm();
+	A_OrderManagement();
 	A_WorkInfo();
 END_IF]]></ST>
     </Implementation>
@@ -112,6 +120,148 @@ IF l_b_MacoErr THEN
 END_IF;
 
 ]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_OrderManagement" Id="{9fb7b5b4-0165-47d7-8fa4-d9d561cbd6fb}">
+      <Implementation>
+        <ST><![CDATA[//AUFTRAGSSTEUERUNG
+// Auslesen Auftragsdaten -> Typ Nummer um Get Work Info gibt an was aktuell für ein Typ geladen ist
+IF ip_b_OrderManagement THEN
+	//Hat sich die Auftragsnummer geändert und wurde noch nicht gestartet?	      	
+	l_fb_RTrigNewOrder(CLK :=	(ip_str_OrderNumber <> ip_str_InitInfo_OrderNumber) AND
+										(ip_str_OrderNumber <> l_str_OrderNumberSave) AND NOT l_b_QuitOrderErr);
+	IF l_fb_RTrigNewOrder.Q THEN
+		l_b_StopOrder := TRUE;
+	END_IF
+	IF l_b_StopOrder AND ip_b_ReleaseNewOrder THEN
+		CASE l_i_Sc OF
+			0:	//Kein Auftrag aktiv
+				IF l_fb_GetInitInfo.o_b_NoOrder THEN
+					l_fb_TonNoOrderActive(IN:=TRUE);
+					IF l_fb_TonNoOrderActive.Q THEN
+						l_i_Sc := 1;
+					END_IF
+				ELSE
+					l_fb_SetProductionEventDC.i_b_Execute := TRUE;
+		
+					//Auftrag stoppen 
+					l_fb_SetProductionEventDC(
+						i_i_Event					:= 5,											//5..Auftragsstopp 
+						i_ref_MACOConnection		:= l_fb_MacoConnection, 
+						i_str_OrderNo				:= ip_str_InitInfo_OrderNumber, 		//Auftragsnummer
+						i_str_TypeNo				:= ip_str_InitInfo_TypeNumber, 		//Typnummer
+						i_str_ProcessNo			:= ip_str_InitInfo_ProcessNumber, 	//Prozessnummer
+						i_b_EnsuredTransmission	:= TRUE);
+						
+					IF l_fb_SetProductionEventDC.o_b_Done OR l_fb_SetProductionEventDC.o_b_Error THEN
+						M_GetInitInfo();
+						l_fb_SetProductionEventDC(
+							i_b_Execute					:= FALSE,
+							i_ref_MACOConnection 	:= l_fb_MacoConnection);
+					END_IF
+				END_IF 		
+
+			1:			
+				l_fb_TonNoOrderActive(IN:=FALSE);
+				l_b_Start_Order_Active					:= TRUE;
+				l_fb_StartWorkDC.i_b_ExecuteASYNC	:= TRUE;
+				l_b_StopOrder								:= FALSE;
+		END_CASE
+	ELSE
+		l_i_Sc := 0;
+	END_IF
+	//Start Auftrag
+	IF l_b_Start_Order_Active THEN
+		//Gültige Auftragsdaten?
+		IF ip_str_OrderNumber <> '' AND ip_str_TypeNumber <> '' AND ip_str_OrderNumber <> '0' AND ip_str_TypeNumber <> '0' THEN
+			IF l_fb_StartWorkDC.i_b_ExecuteASYNC AND NOT l_fb_StartWorkDC.o_b_Error THEN
+				l_fb_StartWorkDC(
+					i_str_OrderNo				:= ip_str_OrderNumber, 		//Auftragsnummer
+					i_str_TypeNo				:= ip_str_TypeNumber, 		//Typnummer
+					i_str_ProcessNo			:= ip_str_ProcessNumber, 	//Prozessnummer
+					i_ref_MACOConnection 	:= l_fb_MacoConnection,
+					i_b_SyncMode				:= TRUE
+					);		
+			END_IF
+		//Daten ungültig -> Fehler ausgeben
+		ELSE
+			_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+			_fb_displayErrRepA.i_i_e_errRepType1	:= 100;
+			_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
+			_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+			_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+			_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+			_fb_displayErrRepA.i_b_start				:= TRUE;
+			_fb_displayErrRepA();
+			IF _fb_displayErrRepA.o_b_tryToQuit THEN
+				l_fb_StartWorkDC.i_b_ExecuteASYNC := FALSE;
+			END_IF	
+		END_IF
+		//Auftrag eingelastet?
+		IF l_fb_StartWorkDC.o_b_DoneASYNC THEN
+			l_str_OrderNumberSave		:= ip_str_OrderNumber;
+			M_GetInitInfo();
+			l_b_Start_Order_Active	:= FALSE;
+			l_fb_StartWorkDC(
+				i_b_ExecuteASYNC			:= FALSE,
+				i_ref_MACOConnection 	:= l_fb_MacoConnection,
+				i_b_SyncMode				:= TRUE);		
+		ELSIF (l_fb_StartWorkDC.o_b_Error AND _fb_displayErrRepA.o_b_tryToQuit) THEN
+			l_str_OrderNumberSave		:= '';
+			l_b_Start_Order_Active		:= FALSE;
+			M_GetInitInfo();
+			l_fb_StartWorkDC(
+				i_b_ExecuteASYNC			:= FALSE,
+				i_ref_MACOConnection 	:= l_fb_MacoConnection,
+				i_b_SyncMode				:= TRUE);		
+		END_IF
+		//Fehler beim Auftragseinlasten
+		IF l_fb_StartWorkDC.o_b_Error THEN
+			_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+			_fb_displayErrRepA.i_i_e_errRepType1	:= 7061;
+			_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
+			_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+			_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+			_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+			_fb_displayErrRepA.i_b_start				:= TRUE;
+			_fb_displayErrRepA();
+			IF _fb_displayErrRepA.o_b_tryToQuit THEN
+				l_fb_StartWorkDC.i_b_ExecuteASYNC := FALSE;
+			END_IF	
+		END_IF
+	END_IF
+	
+	//Auftragsdaten auslesen
+	l_fb_TonCheckOrder(IN := NOT l_b_Start_Order_Active);
+	l_fb_FTrigNewOrder(CLK := l_fb_TonCheckOrder.Q);
+	IF l_fb_FTrigNewOrder.Q THEN
+		l_b_CheckOrder := TRUE;
+	END_IF
+	IF l_b_CheckOrder THEN
+		IF M_GetInitInfo() THEN
+			l_b_CheckOrder := FALSE;
+		END_IF
+	END_IF   
+
+	//Abfrage ob Fehler Falsche Daten ausgelöst hat
+	IF ip_str_OrderNumber <> '' AND ip_str_TypeNumber <> '' AND ip_str_OrderNumber <> '0' AND ip_str_TypeNumber <> '0' THEN
+		//Auftrag mit falscher Nummer eigelastet?
+		IF (ip_str_OrderNumber <> ip_str_InitInfo_OrderNumber) AND NOT l_fb_GetInitInfo.o_b_NoOrder THEN
+			_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+			_fb_displayErrRepA.i_i_e_errRepType1	:= 101;
+			_fb_displayErrRepA.i_str_e_text1		:= CONCAT('', ':' );
+			_fb_displayErrRepA.i_str_e_text1		:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+			_fb_displayErrRepA.i_i_e_mode			:= tErrorMode.report;
+			_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+			_fb_displayErrRepA.i_b_start			:= TRUE;
+			_fb_displayErrRepA();
+			IF _fb_displayErrRepA.o_b_tryToQuit THEN
+				l_str_OrderNumberSave		:= '';
+			END_IF
+			l_b_QuitOrderErr := 	_fb_displayErrRepA.o_b_tryToQuit;
+		END_IF
+	END_IF
+END_IF]]></ST>
       </Implementation>
     </Action>
     <Action Name="A_ResetQuitSignalFromZpoint" Id="{0ba6272d-1cf0-4c30-8b0c-5ce4412006b4}">
@@ -240,132 +390,7 @@ ELSE
 		i_ref_MACOConnection		:= l_fb_MacoConnection
 		); 
 	END_IF	
-END_IF
-	
-//AUFTRAGSSTEUERUNG
-// Auslesen Auftragsdaten -> Typ Nummer um Get Work Info gibt an was aktuell für ein Typ geladen ist
-IF ip_b_OrderManagement THEN
-	IF ip_b_NewOrder THEN
-		CASE l_i_Sc OF
-			0:	//Kein Auftrag aktiv
-				IF l_fb_GetInitInfo.o_b_NoOrder THEN
-					l_fb_TonNoOrderActive(IN:=TRUE);
-					IF l_fb_TonNoOrderActive.Q THEN
-						l_i_Sc := 1;
-					END_IF
-				ELSE
-					l_fb_SetProductionEventDC.i_b_Execute := TRUE;
-		
-					//Auftrag stoppen 
-					l_fb_SetProductionEventDC(
-						i_i_Event					:= 5,											//5..Auftragsstopp 
-						i_ref_MACOConnection		:= l_fb_MacoConnection, 
-						i_str_OrderNo				:= ip_str_InitInfo_OrderNumber, 		//Auftragsnummer
-						i_str_TypeNo				:= ip_str_InitInfo_TypeNumber, 		//Typnummer
-						i_str_ProcessNo			:= ip_str_InitInfo_ProcessNumber, 	//Prozessnummer
-						i_b_EnsuredTransmission	:= TRUE);
-						
-					IF l_fb_SetProductionEventDC.o_b_Done OR l_fb_SetProductionEventDC.o_b_Error THEN
-						M_GetInitInfo();
-						l_fb_SetProductionEventDC(
-							i_b_Execute					:= FALSE,
-							i_ref_MACOConnection 	:= l_fb_MacoConnection);
-					END_IF
-				END_IF 		
-
-			1:	
-				
-				l_fb_TonNoOrderActive(IN:=FALSE);
-				l_b_Start_Order_Active					:= TRUE;
-				l_fb_StartWorkDC.i_b_ExecuteASYNC	:= TRUE;
-		END_CASE
-	ELSE
-		l_i_Sc := 0;
-	END_IF
-	//Start Auftrag
-	IF l_b_Start_Order_Active THEN
-		IF l_fb_StartWorkDC.i_b_ExecuteASYNC AND NOT l_fb_StartWorkDC.o_b_Error THEN
-			l_fb_StartWorkDC(
-				i_str_OrderNo				:= ip_str_OrderNumber, 		//Auftragsnummer
-				i_str_TypeNo				:= ip_str_TypeNumber, 		//Typnummer
-				i_str_ProcessNo			:= ip_str_ProcessNumber, 	//Prozessnummer
-				i_ref_MACOConnection 	:= l_fb_MacoConnection,
-				i_b_SyncMode				:= TRUE
-				);		
-		END_IF
-		IF l_fb_StartWorkDC.o_b_DoneASYNC OR (l_fb_StartWorkDC.o_b_Error AND _fb_displayErrRepA.o_b_tryToQuit) THEN
-			l_b_Start_Order_Active		:= FALSE;
-			M_GetInitInfo();
-			l_fb_StartWorkDC(
-				i_b_ExecuteASYNC			:= FALSE,
-				i_ref_MACOConnection 	:= l_fb_MacoConnection,
-				i_b_SyncMode				:= TRUE);		
-		END_IF
-		IF l_fb_StartWorkDC.o_b_Error THEN
-			_fb_displayErrRepA.i_i_numberOfLines	:= 1;
-			_fb_displayErrRepA.i_i_e_errRepType1	:= 7061;
-			_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
-			_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
-			_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
-			_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
-			_fb_displayErrRepA.i_b_start				:= TRUE;
-			_fb_displayErrRepA();
-			IF _fb_displayErrRepA.o_b_tryToQuit THEN
-				l_fb_StartWorkDC.i_b_ExecuteASYNC := FALSE;
-			END_IF	
-		END_IF
-	END_IF
-END_IF
-
-//	//Start Taktzeit
-//	l_StartWorkDC(
-//		i_b_ExecuteASYNC			:= l_b_TestStartWorkDC,
-//		i_str_OrderNo				:= ip_str_OrderNumber, 
-//		i_str_ProcessNo			:= '/0010/050', 
-//		i_str_TypeNo				:= ip_str_TypeNumber, 
-//		i_ref_MACOConnection 	:= l_fbmacoConnection,
-//		i_b_SyncMode				:= TRUE
-//	);		
-	
-//	IF l_StartWorkDC.o_b_DoneASYNC THEN
-//		l_b_TestStartWorkDC	:= FALSE;
-//	END_IF
-
-	//Funktion ungekläert todo_RHl: Prüfung 
-//	l_SetProductionEventDC(
-//		i_b_Execute:= l_b_TestSetProductionEventDC, 
-//		i_di_TypeId:= 9, 
-//		i_i_Event:= 4, 
-//		i_ref_MACOConnection:= l_fbmacoConnection, 
-//		i_str_OrderNo:= ip_str_OrderNumber, 
-//		i_str_ProcessNo			:= '/0010/050', 
-//		i_b_EnsuredTransmission:= TRUE, 
-//		o_b_Error=> , 
-//		o_b_Done=> , 
-//		o_b_ProgramError=> , 
-//		o_b_SystemError=> , 
-//		o_b_DataDiscarded=> , 
-//		o_str_ErrorTextForLocalVisu=> 
-//	);
-//	IF l_SetProductionEventDC.o_b_Done THEN
-//		l_b_TestSetProductionEventDC	:= FALSE;
-//	END_IF
-	
-//	//Work Result Beendet einen Zyklus eines Teils und schreibt Zykluszeiten und Teilezähler
-//	M71_WorkResult.Part1.b_OK_Part := TRUE;
-//	M71_WorkResult.Part1.b_Unloaded := TRUE;
-//	l_SetWorkResultDC(
-//		i_b_Execute					:= l_b_TestSetWorkResult,
-//		i_str_TypeNo:= ip_str_TypeNumber, 
-//		i_str_OrderNo:= ip_str_OrderNumber, 
-//		i_str_ProcessNo			:= '/0010/050', 
-//		i_WorkResult			:= i_WorkResult,
-//		i_ref_MACOConnection 		:= l_fbmacoConnection
-//	);	
-//
-//	IF l_SetWorkResultDC.o_b_Done THEN
-//		l_b_TestSetWorkResult := FALSE;
-//	END_IF]]></ST>
+END_IF]]></ST>
       </Implementation>
     </Action>
     <Method Name="M_CheckGroupMsg" Id="{fc32d51e-dd17-46a1-8cfc-a04c3a2aa446}">
@@ -638,7 +663,7 @@ END_IF
 
 IF l_fb_GetWorkInfoDC.o_b_Error THEN
 	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
-	_fb_displayErrRepA.i_i_e_errRepType1	:= 200;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= 7000;
 	_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
 	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
 	_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
@@ -701,7 +726,7 @@ l_fb_SetWorkResultDC.i_str_TypeNo		:= i_str_TypeNo;
 l_fb_SetWorkResultDC.i_str_OrderNo		:= '';
 l_fb_SetWorkResultDC.i_str_ProcessNo	:= '';
 
-IF  l_fb_SetWorkResultDC.o_b_Done THEN
+IF  l_fb_SetWorkResultDC.o_b_Done OR l_fb_SetWorkResultDC.o_b_Error THEN
 	l_fb_SetWorkResultDC.i_b_Execute := FALSE;
 	M_SetWorkResultDC := TRUE;
 ELSE
@@ -710,12 +735,12 @@ END_IF
 
 IF l_fb_SetWorkResultDC.o_b_Error THEN
 	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
-	_fb_displayErrRepA.i_i_e_errRepType1	:= 200;
-	_fb_displayErrRepA.i_str_e_text1			:= CONCAT('', ':' );
-	_fb_displayErrRepA.i_str_e_text1			:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
-	_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
-	_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
-	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= 7100;
+	_fb_displayErrRepA.i_str_e_text1		:= CONCAT('', ':' );
+	_fb_displayErrRepA.i_str_e_text1		:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+	_fb_displayErrRepA.i_i_e_mode			:= tErrorMode.report;
+	_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
+	_fb_displayErrRepA.i_b_start			:= TRUE;
 	_fb_displayErrRepA();
 	IF _fb_displayErrRepA.o_b_tryToQuit THEN
 		l_fb_SetWorkResultDC.i_b_Execute := FALSE;

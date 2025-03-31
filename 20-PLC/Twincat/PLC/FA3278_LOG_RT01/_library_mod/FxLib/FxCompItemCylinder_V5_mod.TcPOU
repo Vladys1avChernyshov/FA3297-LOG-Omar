@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="FxCompItemCylinder_V5_mod" Id="{f9460048-5d9d-406e-a93f-198d4a6b92d3}" SpecialFunc="None">
+  <POU Name="FxCompItemCylinder_V5_mod" Id="{6fe725a3-2d94-417b-a734-17737fda83cd}" SpecialFunc="None">
     <Declaration><![CDATA[(*
 ==========================================================
 Ansteuerungsbaustein für 2-Wege-Zylinder
@@ -83,6 +83,8 @@ END_VAR
 VAR_INPUT PERSISTENT
 	ip_t_DelEndPos     	: TIME	:= T#200MS;	// Entprelldauer der Endlagensensoren
 	ip_t_TimeOutEndPos 	: TIME	:= T#10S;	// Timeoutzeit, in der der Zylinder die Endlage ereicht haben muss
+	ip_t_TimeOutCyclicMonitoring 	: TIME	:= T#30MS;	// Timeoutzeit, Zyklische Überwachung	
+	ip_t_DelayCyclicMonitoring		: TIME  := T#500MS;	// Verzögerung Zyklische Überwachung	
 	ip_t_RefillPulse   	: TIME	:= T#500MS;	// Pulsdauer für automatische Zylinder-Befüllung beim Einschalten (0= Funktion inaktiv)
 	ip_t_DelFillOK     	: TIME	:= T#1S;	// Verzögerungszeit, bis Zylinder ausreichend gefüllt (so dass kein spezieller Befüllvorgang mehr notwendig ist)
 	ip_t_FillUndefPulse	: TIME	:= T#50MS;	// Pulsdauer, wie lange das Ventil beim erstmaligen Verfahren aus einer undefiniertern Position angesteuert wird (0=Funktion inaktiv)
@@ -141,11 +143,11 @@ VAR
 	l_b_ErrTOOut      	: BOOL;
 
 
-	l_fb_TonToDouble  	: TON;
-	l_fb_SrToDouble   	: SR;
-	l_b_ErrToIn       	: BOOL;
-	l_b_ErrSignalState	: BOOL;
-	l_b_EnableTimeOutCheck : BOOL;
+	l_fb_TonToDouble  			: TON;
+	l_fb_SrToDouble   			: SR;
+	l_b_ErrToIn       			: BOOL;
+	l_b_ErrSignalState			: BOOL;
+	l_fb_TonEnableTimeOutCheck 	: TON;
 	
 	l_b_PosOut				: BOOL;	// Lokale Variable für Eingang Endlagensensor "Zylinder ausgefahren"
 	l_b_PosIn				: BOOL;	// Lokale Variable für Eingang Endlagensensor "Zylinder eingefahren"
@@ -220,9 +222,9 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
   M_ResetTimeSettingsForInputs(i_ref_fb_ItemCylinderInput:= i_a_fb_InputPosOut[l_i_I]);
 END_FOR]]></ST>
     </Implementation>
-    <Folder Name="_Private" Id="{36c80fb3-1e2a-41ce-81f7-8914f88f0ee6}" />
-    <Folder Name="_Protected" Id="{a8c0e111-422b-4cbe-8a31-2c403ae3bee1}" />
-    <Action Name="A_General" Id="{11fbc52e-a27b-408a-996a-cf3e39cd05f1}">
+    <Folder Name="_Private" Id="{ef347bd0-7a3d-4f47-974f-4d502847a532}" />
+    <Folder Name="_Protected" Id="{ba1ad47d-72ab-425c-936c-d8023ca55091}" />
+    <Action Name="A_General" Id="{0ab46723-ab48-4fc5-bc6b-a6a84691670d}">
       <Implementation>
         <NWL>
           <XmlArchive>
@@ -6642,7 +6644,7 @@ END_FOR]]></ST>
         </NWL>
       </Implementation>
     </Action>
-    <Action Name="A_GeneralST" Id="{dcee5745-5024-4ae7-a529-dce663232281}">
+    <Action Name="A_GeneralST" Id="{455b801f-f7cc-43ab-8421-743137b604b3}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
 //Statusanzeige (abhängig von der Betriebsart)
@@ -6880,13 +6882,14 @@ END_CASE
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_InputSignals" Id="{41f1e00e-1371-4797-916b-37cf814fd1d7}">
+    <Action Name="A_InputSignals" Id="{d62b9070-dd99-4544-aee3-b3ffe17673d5}">
       <Implementation>
         <ST><![CDATA[
 
 o_b_InPosIn := TRUE;
 l_b_ErrToIn := FALSE;
-l_b_EnableTimeOutCheck := ((l_b_Retract OR l_b_MoveIn OR (l_i_StateRefill = 50)) OR (l_b_Protract OR l_b_MoveOut OR (l_i_StateRefill = 40)));
+l_fb_TonEnableTimeOutCheck(	IN := ((l_b_Retract OR l_b_MoveIn OR (l_i_StateRefill = 50)) OR (l_b_Protract OR l_b_MoveOut OR (l_i_StateRefill = 40))),
+							PT := T#500MS);
 
 FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
 	
@@ -6894,9 +6897,9 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
   M_SetTimeSettingsForInputs(
 					i_ref_fb_ItemCylinderInput:= i_a_fb_InputPosIn[l_i_I], 
 					i_t_TimeOut:= ip_t_TimeOutEndPos, 
-					i_t_DebounceTime:= ip_t_DelEndPos, 
-					i_t_DelayCyclicalMonitoring:= T#200MS, 
-					i_t_TimeOutCyclicalMonitoring:= T#3S);
+					i_t_TimeOutCyclicMonitoring:= ip_t_TimeOutCyclicMonitoring, 
+					i_t_DelayCyclicMonitoring:=ip_t_DelayCyclicMonitoring, 
+					i_t_DebounceTime:= ip_t_DelEndPos);
 					
   //Aufruf Instanz 
   i_a_fb_InputPosIn[l_i_I](
@@ -6905,9 +6908,7 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
 	//Meldungsausgabe wenn Endlage nicht erreicht wird oder Eigensicherheitsfehler auftreten
 	i_b_ShowErrorMessages           := ip_b_ShowDetailErr,
 	//Endlagenüberwachung aktivieren. Endlage wird Überwacht, wenn "i_b_Execute" TRUE ist und eine Richtung angesteuert wird.
- 	i_b_EnablePositionTimeOutCheck  := i_b_CheckEndPos AND l_b_EnableTimeOutCheck AND (i_e_CheckMode = e_FxCompItemCylCheckMode.e_2CheckIn OR i_e_CheckMode = e_FxCompItemCylCheckMode.e_3CheckInOut),
-	//Eigensicherheit aktivieren. Eigensicherheit wird überwacht, wenn "i_b_Execute" FALSE ist.
-	i_b_EnableCyclicalMonitoring     :=  FALSE,
+ 	i_b_EnablePositionTimeOutCheck  := i_b_CheckEndPos AND l_fb_TonEnableTimeOutCheck.Q AND (i_e_CheckMode = e_FxCompItemCylCheckMode.e_2CheckIn OR i_e_CheckMode = e_FxCompItemCylCheckMode.e_3CheckInOut),
 	//IO Variable die durch alle Instanze weitergereicht wird und mit den Methoden M_AND, M_OR und M_NOT in der Verknüpfung beeinflusst werden kann.
   	io_b_CombinedSignal             := o_b_InPosIn,
 	//Meldungsschnittstelle
@@ -6918,9 +6919,6 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
   IF i_a_fb_InputPosIn[l_i_I].o_b_TimeoutElapsed THEN	
 	l_b_ErrToIn := l_b_ErrToIn AND i_a_fb_InputPosIn[l_i_I].o_b_TimeoutElapsed;
   END_IF
-  IF i_a_fb_InputPosIn[l_i_I].o_b_TimeoutCyclicalMonitoringElapsed THEN
-	 l_b_ErrToIn := l_b_ErrToIn AND i_a_fb_InputPosIn[l_i_I].o_b_TimeoutCyclicalMonitoringElapsed;  
-  END_IF  
 END_FOR
 
 
@@ -6932,9 +6930,9 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
   M_SetTimeSettingsForInputs(
 				i_ref_fb_ItemCylinderInput:= i_a_fb_InputPosOut[l_i_I], 
 				i_t_TimeOut:= ip_t_TimeOutEndPos, 
-				i_t_DebounceTime:= ip_t_DelEndPos, 
-				i_t_DelayCyclicalMonitoring:= T#200MS, 
-				i_t_TimeOutCyclicalMonitoring:= T#3S);
+				i_t_TimeOutCyclicMonitoring:= ip_t_TimeOutCyclicMonitoring,
+				i_t_DelayCyclicMonitoring:=ip_t_DelayCyclicMonitoring, 
+				i_t_DebounceTime:= ip_t_DelEndPos);
 				
   //Aufruf Instanz			
   i_a_fb_InputPosOut[l_i_I](
@@ -6943,27 +6941,21 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
 	//Meldungsausgabe wenn Endlage nicht erreicht wird oder Eigensicherheitsfehler auftreten
 	i_b_ShowErrorMessages           := ip_b_ShowDetailErr,
 	//Endlagenüberwachung aktivieren. Endlage wird Überwacht, wenn "i_b_Execute" TRUE ist und eine Richtung angesteuert wird.
- 	i_b_EnablePositionTimeOutCheck  := i_b_CheckEndPos AND l_b_EnableTimeOutCheck AND (i_e_CheckMode = e_FxCompItemCylCheckMode.e_1CheckOut OR i_e_CheckMode = e_FxCompItemCylCheckMode.e_3CheckInOut),
-	//Eigensicherheit aktivieren. Eigensicherheit wird überwacht, wenn "i_b_Execute" FALSE ist.
-	i_b_EnableCyclicalMonitoring     := FALSE,
+ 	i_b_EnablePositionTimeOutCheck  := i_b_CheckEndPos AND l_fb_TonEnableTimeOutCheck.Q AND (i_e_CheckMode = e_FxCompItemCylCheckMode.e_1CheckOut OR i_e_CheckMode = e_FxCompItemCylCheckMode.e_3CheckInOut),
 	//IO Variable die durch alle Instanze weitergereicht wird und mit den Methoden M_AND, M_OR und M_NOT in der Verknüpfung beeinflusst werden kann.
   	io_b_CombinedSignal             := o_b_InPosOut,
 	//Meldungsschnittstelle
 	i_ref_stc_MsgControl			:= io_ref_stc_MessageControl
   );
   
-  
   //Fehler sammeln
   IF i_a_fb_InputPosOut[l_i_I].o_b_TimeoutElapsed THEN	
 	l_b_ErrToOut := l_b_ErrToOut AND i_a_fb_InputPosOut[l_i_I].o_b_TimeoutElapsed;
   END_IF
-  IF i_a_fb_InputPosOut[l_i_I].o_b_TimeoutCyclicalMonitoringElapsed THEN
-	 l_b_ErrToOut := l_b_ErrToOut AND i_a_fb_InputPosOut[l_i_I].o_b_TimeoutCyclicalMonitoringElapsed;  
-  END_IF 
 END_FOR]]></ST>
       </Implementation>
     </Action>
-    <Method Name="M_AutoIn" Id="{56aeecc6-5000-48a8-aed6-cc3d80508433}">
+    <Method Name="M_AutoIn" Id="{64e6bd4e-f90b-43d7-a96d-6b1adf0c7a30}">
       <Declaration><![CDATA[METHOD M_AutoIn : BOOL
 
 ]]></Declaration>
@@ -6976,7 +6968,7 @@ M_AutoIn := o_b_InPosIn;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_AutoOut" Id="{b17575e4-799a-4b39-9750-3ccde3a8e693}">
+    <Method Name="M_AutoOut" Id="{51cb8b3b-471d-4699-b896-b1fcd93ecb35}">
       <Declaration><![CDATA[METHOD M_AutoOut : BOOL
 ]]></Declaration>
       <Implementation>
@@ -6987,7 +6979,7 @@ i_b_AutoIn := FALSE;
 M_AutoOut := o_b_InPosOut;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_AutoReset" Id="{aacd10f9-c8c0-4826-9557-af27a01c28fe}">
+    <Method Name="M_AutoReset" Id="{63f70ce8-026f-4ef5-b195-ef43eacc564e}">
       <Declaration><![CDATA[METHOD M_AutoReset
 ]]></Declaration>
       <Implementation>
@@ -6996,7 +6988,7 @@ i_b_AutoOut := FALSE;
 i_b_AutoIn := FALSE;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_ExecExtCommand" Id="{be1cbbf7-bebc-448c-8fc9-065f4f834f28}">
+    <Method Name="M_ExecExtCommand" Id="{5804a968-3f55-4fd1-ad24-bced40177e40}">
       <Declaration><![CDATA[METHOD M_ExecExtCommand : BOOL
 VAR_INPUT
 	        i_stc_CMD:stc_FxExtCmdParam;
@@ -7062,7 +7054,7 @@ M_ExecExtCommand:=l_b_Ok;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_Init" Id="{63171911-1d0c-46db-898c-765b921df0be}">
+    <Method Name="M_Init" Id="{aab347e4-1c4e-45fb-9f50-da364a14acf1}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 ]]></Declaration>
       <Implementation>
@@ -7074,7 +7066,7 @@ l_i_InfCount:=0;		//Anzahl der aktiven Hinweismeldungen (Struktur 'ItemInfo')
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgErr" Id="{081b1261-1aef-453c-adcf-27efa2e21348}" FolderPath="_Protected\">
+    <Method Name="M_MsgErr" Id="{b5cd1989-49f9-46cc-b7e9-76e71a3085bc}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Error Messages beschalten und setzen
 METHOD PROTECTED M_MsgErr : BOOL
 ]]></Declaration>
@@ -7186,7 +7178,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgInfo" Id="{6ec8832e-1a61-495d-b637-9f60a3238895}" FolderPath="_Protected\">
+    <Method Name="M_MsgInfo" Id="{e47ca78e-7e17-4c2c-9c2e-c0a02ca49579}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Info Messages beschalten und setzen
 METHOD PROTECTED M_MsgInfo : BOOL
 ]]></Declaration>
@@ -7228,7 +7220,7 @@ DO
 END_FOR]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgWarn" Id="{6c1a2063-c1f0-4f92-818c-ef9c3dcb34e4}" FolderPath="_Protected\">
+    <Method Name="M_MsgWarn" Id="{4cacb6d2-aa8e-4246-aa20-dd1daa7e8c3d}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Warning Messages beschalten und setzen
 METHOD PROTECTED M_MsgWarn : BOOL
 ]]></Declaration>
@@ -7276,7 +7268,7 @@ o_stc_ItemInfo.b_Wrn	:= 		l_fb_MessagePosInLocked.P_IsActive
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_OutDefinition" Id="{38c24fd6-a31e-4ebb-a023-1422de7fb76c}" FolderPath="_Protected\">
+    <Method Name="M_OutDefinition" Id="{e0468a0a-ea49-499f-8333-b7f36b36e28e}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode um Bedingungen für Ausgangssignale zu erstellen und diese zu prüfen
 METHOD PROTECTED M_OutDefinition : BOOL
 
@@ -7298,7 +7290,7 @@ METHOD PROTECTED M_OutDefinition : BOOL
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_ResetTimeSettingsForInputs" Id="{5a94a982-7b79-4e65-85ba-85f53446be61}" FolderPath="_Private\">
+    <Method Name="M_ResetTimeSettingsForInputs" Id="{d668944d-7ae6-40db-9fe4-c23af7e91237}" FolderPath="_Private\">
       <Declaration><![CDATA[METHOD PRIVATE M_ResetTimeSettingsForInputs
 VAR_INPUT
 	i_ref_fb_ItemCylinderInput           :REFERENCE TO FxItemCylinderInput;
@@ -7306,19 +7298,20 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[i_ref_fb_ItemCylinderInput.i_t_TimeOut                    := T#0MS;
+i_ref_fb_ItemCylinderInput.i_t_TimeOutCyclicMonitoring    := T#0MS;
+i_ref_fb_ItemCylinderInput.i_t_DelayCyclicMonitoring	  := T#0MS;
 i_ref_fb_ItemCylinderInput.i_t_DebounceTime               := T#0MS;
-i_ref_fb_ItemCylinderInput.i_t_DelayCyclicalMonitoring      := T#0MS;
-i_ref_fb_ItemCylinderInput.i_t_TimeOutCyclicalMonitoring   := T#0MS;]]></ST>
+]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_SetTimeSettingsForInputs" Id="{2da8d1d3-e5de-4823-979d-ad739e628344}" FolderPath="_Private\">
+    <Method Name="M_SetTimeSettingsForInputs" Id="{5a19e985-bdad-4a7c-96b5-fe363053db0f}" FolderPath="_Private\">
       <Declaration><![CDATA[METHOD PRIVATE M_SetTimeSettingsForInputs
 VAR_INPUT
 	i_ref_fb_ItemCylinderInput       :REFERENCE TO FxItemCylinderInput;
-	i_t_TimeOut				         :TIME;	//Timeout für die Überwachung
+	i_t_TimeOut				         :TIME;	  //Timeout für die Überwachung
+	i_t_TimeOutCyclicMonitoring		 :TIME;   //Timeout für Zyklische Überwachung
+	i_t_DelayCyclicMonitoring        :TIME;	  //Verzögerung Zyklische Überwachung
 	i_t_DebounceTime                 :TIME;   //Entprellzeit Signal
-	i_t_DelayCyclicalMonitoring      :TIME;   //Um diese Zeit wird die Zyklische Überwachung nach negativer Flanke am "i_b_Excecute" verzögert
-	i_t_TimeOutCyclicalMonitoring    :TIME;   //Timeout für die Zyklische Überwachung	
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -7330,72 +7323,16 @@ END_VAR
 IF i_ref_fb_ItemCylinderInput.i_t_TimeOut = T#0S THEN
 	i_ref_fb_ItemCylinderInput.i_t_TimeOut:= i_t_TimeOut;
 END_IF
+IF i_ref_fb_ItemCylinderInput.i_t_TimeOutCyclicMonitoring = T#0S THEN
+	i_ref_fb_ItemCylinderInput.i_t_TimeOutCyclicMonitoring:= i_t_TimeOutCyclicMonitoring;
+END_IF
+IF i_ref_fb_ItemCylinderInput.i_t_DelayCyclicMonitoring = T#0S THEN
+	i_ref_fb_ItemCylinderInput.i_t_DelayCyclicMonitoring:= i_t_DelayCyclicMonitoring;
+END_IF
 IF i_ref_fb_ItemCylinderInput.i_t_DebounceTime = T#0S THEN
 	i_ref_fb_ItemCylinderInput.i_t_DebounceTime:= i_t_DebounceTime;
-END_IF
-IF i_ref_fb_ItemCylinderInput.i_t_DelayCyclicalMonitoring = T#0S THEN
-	i_ref_fb_ItemCylinderInput.i_t_DelayCyclicalMonitoring:= i_t_DelayCyclicalMonitoring;
-END_IF
-IF i_ref_fb_ItemCylinderInput.i_t_TimeOutCyclicalMonitoring = T#0S THEN
-	i_ref_fb_ItemCylinderInput.i_t_TimeOutCyclicalMonitoring:= i_t_TimeOutCyclicalMonitoring;
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="FxCompItemCylinder_V5_mod">
-      <LineId Id="3" Count="38" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.A_GeneralST">
-      <LineId Id="2" Count="232" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.A_InputSignals">
-      <LineId Id="2" Count="77" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_AutoIn">
-      <LineId Id="3" Count="4" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_AutoOut">
-      <LineId Id="3" Count="3" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_AutoReset">
-      <LineId Id="3" Count="1" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_ExecExtCommand">
-      <LineId Id="3" Count="49" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_Init">
-      <LineId Id="3" Count="4" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_MsgErr">
-      <LineId Id="3" Count="103" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_MsgInfo">
-      <LineId Id="3" Count="33" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_MsgWarn">
-      <LineId Id="3" Count="39" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_OutDefinition">
-      <LineId Id="3" Count="12" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_ResetTimeSettingsForInputs">
-      <LineId Id="3" Count="2" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemCylinder_V5_mod.M_SetTimeSettingsForInputs">
-      <LineId Id="3" Count="15" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>

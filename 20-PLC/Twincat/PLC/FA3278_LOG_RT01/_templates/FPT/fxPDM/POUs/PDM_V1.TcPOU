@@ -1,0 +1,275 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="PDM_V1" Id="{ae3cea55-72d7-40ec-acf6-2469c71dfc8a}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK PDM_V1 EXTENDS FxComponent_V2_mod
+
+VAR_INPUT
+	   i_b_EnableLoad                    :BOOL;				//Laden PDM erlaubt	
+	   i_b_EnableAutoLoad                :BOOL;				//Automatisches Laden PDM erlaubt
+	   i_str_ProductReq                  :STRING;			//Aktuell angefordertes Produkt
+	   i_str_PdmProductCur               :STRING;			//Aktuell geladenes Produkt von AddIn
+END_VAR
+
+VAR_OUTPUT
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_ErrorCode                    :DINT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_WarnCode                     :DINT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_InfoCode                     :DINT;
+
+	   o_str_PdmProductReq               :STRING;	//Aktuell angefordertes Produkt an AddIn
+
+	   o_b_Ready                         :BOOL;		//PDM und AddIn bereit
+	   o_b_ReqReset                      :BOOL;		//Anorderung Reset bei Produktänderung ohne Enable AutoLoad
+	   o_b_Changed                       :BOOL;		//PDM wurde geändert
+
+	   o_di_DurationLoad                 :DINT;		//Dauer zum Laden des letzten Produktes	
+	   o_b_Error                         :BOOL;		//Fehler Laden PDM
+	   o_b_ErrToLoad                     :BOOL;		//Fehler Timeout beim Laden PDM
+END_VAR
+VAR
+	   l_str_ProdLast                    :STRING;
+	   l_fb_TpChanged                    :TP;
+	   l_fb_TpReqReset                   :TP;
+	   l_fb_TonTimeoutLoad               :TON;
+	   l_fb_ErrTimeoutLoad               :FxCompMsgErr_V2;
+	   l_fb_ErrorCode                    :FxMultiBoolToDInt_V3;
+	   l_fb_WarnCode                     :FxMultiBoolToDInt_V3;
+	   l_fb_InfoCode                     :FxMultiBoolToDInt_V3;
+	   l_t_DurationLoad                  :TIME;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+o_stc_StatusPar.b_InitialPosition:=TRUE;
+
+A_FlexPack();
+A_MsgError();
+A_MsgWarn();
+A_MsgInfo();]]></ST>
+    </Implementation>
+    <Action Name="A_FlexPack" Id="{6c714ceb-774e-46d0-abfc-241bd96aeb33}">
+      <Implementation>
+        <ST><![CDATA[//PDM und AddIn bereit
+o_b_Ready := NOT o_b_Error AND NOT o_b_ErrToLoad AND (i_b_EnableLoad OR i_b_EnableAutoLoad);
+
+//Anforderung neues Produkt laden
+o_str_PdmProductReq := i_str_ProductReq;
+
+// Änderungsüberwachung des aktiven Produkts
+l_fb_TpChanged(IN:=(l_str_ProdLast <> i_str_PdmProductCur),PT:=T#200MS);
+o_b_Changed:=l_fb_TpChanged.Q;
+l_str_ProdLast := i_str_PdmProductCur;
+
+// Überwachung, ob sich ein Produkt geändert hat, obwohl sich die Steuerung nicht im dafür erforderlichen Zustand befindet
+l_fb_TpReqReset(IN:=o_b_Changed AND (NOT i_b_EnableAutoLoad),PT:=T#200MS);
+o_b_ReqReset := l_fb_TpReqReset.Q;
+
+//Fehlerquittierung, o_b_Error wird evtl. aus dem AddIn beschrieben
+IF l_stc_ControlPar.stc_SysInfo.b_MsgConfirm THEN
+	o_b_Error		:= FALSE;
+END_IF;
+
+//Ausgabe Ladezeit
+o_di_DurationLoad := TIME_TO_DINT(l_t_DurationLoad);
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgError" Id="{9bf4ee86-34f0-4e9a-8bda-0aa1d7f412d4}">
+      <Implementation>
+        <ST><![CDATA[//Fehler TimeOut Laden PDM
+l_fb_TonTimeoutLoad(IN:= (NOT (i_str_ProductReq = '') AND NOT (o_str_PdmProductReq = i_str_PdmProductCur)), PT:= T#2S, ET=> l_t_DurationLoad);
+l_fb_ErrTimeoutLoad(i_b_Activate:= l_fb_TonTimeoutLoad.Q);
+
+
+
+//Fehlermeldungen an ErrorCode
+l_fb_ErrorCode(
+	i_b_Bit0:= l_fb_ErrTimeoutLoad.o_b_Active, 
+	i_b_Bit1:= , 
+	i_b_Bit2:= , 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= , 
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_ErrorCode);
+
+(* Kopiervorlage
+//
+fbErrXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= ,
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= , 
+	//Ausgänge
+	Q=> , 
+	gvPDM_PAL1.g_b_ResetReq=> , 
+	TrgOn=> );
+*)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgInfo" Id="{4f209834-501b-4384-a567-feb2c24ef82a}">
+      <Implementation>
+        <ST><![CDATA[
+//Infomeldungen an InfoCode
+l_fb_InfoCode(
+	i_b_Bit0:= , 
+	i_b_Bit1:= , 
+	i_b_Bit2:= , 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= ,
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_InfoCode);
+
+(* Kopiervorlage
+//
+fbInfoXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= ,
+	eMode:= , 
+	nDurPulse:= ,
+	//Ausgänge
+	Q=> );
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgWarn" Id="{112bfda2-74ff-46d7-b04a-28b907dc6555}">
+      <Implementation>
+        <ST><![CDATA[	
+//Warnmeldungen an WarnCode
+l_fb_WarnCode(
+	i_b_Bit0:= , 
+	i_b_Bit1:= , 
+	i_b_Bit2:= , 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= ,
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_WarnCode);
+
+(* Kopiervorlage
+//
+fbWarnXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= , 
+	eMode:= , 
+	nDurPulse:= , 
+	eSignalMode:= , 
+	//Ausgänge
+	Q=> , 
+	eSignalState=> );
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="PDM_V1">
+      <LineId Id="3" Count="7" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="PDM_V1.A_FlexPack">
+      <LineId Id="2" Count="21" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PDM_V1.A_MsgError">
+      <LineId Id="2" Count="56" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PDM_V1.A_MsgInfo">
+      <LineId Id="2" Count="48" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PDM_V1.A_MsgWarn">
+      <LineId Id="2" Count="50" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

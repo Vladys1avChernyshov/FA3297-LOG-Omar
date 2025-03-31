@@ -3424,8 +3424,7 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
 					i_ref_fb_ItemCylinderInput:= i_a_fb_VacuumOk[l_i_I], 
 					i_t_TimeOut:= T#5S, 
 					i_t_DebounceTime:= ip_t_DelVacuOk, 
-					i_t_DelayPlausibiltyCheck:= T#50MS, 
-					i_t_TimeOutPlausibilityCheck:= T#10MS);
+					i_t_DelayPlausibiltyCheck:= T#50MS);
 
   //Aufruf Instanz
   i_a_fb_VacuumOk[l_i_I](
@@ -3435,8 +3434,6 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
 	i_b_ShowErrorMessages           := TRUE,
 	//Überwachung aktivieren. Vacuum wird Überwacht, wenn "i_b_Execute" TRUE ist.
  	i_b_EnablePositionTimeOutCheck  := i_b_AutoActive AND i_b_CheckVacuumActive and l_b_Saugen,
-	//Eigensicherheit aktivieren. Eigensicherheit wird überwacht, wenn "i_b_Execute" FALSE ist.
-	i_b_EnablePlausibilityCheck     := i_a_fb_VacuumOk[l_i_I].i_b_EnablePositionTimeOutCheck,
 	//IO Variable die durch alle Instanze weitergereicht wird und mit den Methoden M_AND, M_OR und M_NOT in der Verknüpfung beeinflusst werden kann.
   	io_b_CombinedSignal             := o_b_VacuumOk,
 	//Meldungsschnittstelle
@@ -3445,9 +3442,6 @@ FOR l_i_I := lc_i_LBoundInputs TO lc_i_UBoundInputs DO
   
   IF i_a_fb_VacuumOk[l_i_I].o_b_TimeoutElapsed THEN	
 	  l_b_ErrVacOk := l_b_ErrVacOk AND i_a_fb_VacuumOk[l_i_I].o_b_TimeoutElapsed;
-  END_IF
-  IF i_a_fb_VacuumOk[l_i_I].o_b_TimeoutPausibilityCheckElapsed THEN
-	  l_b_ErrVacOk := l_b_ErrVacOk AND i_a_fb_VacuumOk[l_i_I].o_b_TimeoutPausibilityCheckElapsed;
   END_IF
 END_FOR]]></ST>
       </Implementation>
@@ -3669,9 +3663,7 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[i_ref_fb_ItemCylinderInput.i_t_TimeOut                    := T#0MS;
-i_ref_fb_ItemCylinderInput.i_t_DebounceTime               := T#0MS;
-i_ref_fb_ItemCylinderInput.i_t_DelayPlausibiltyCheck      := T#0MS;
-i_ref_fb_ItemCylinderInput.i_t_TimeOutPlausibilityCheck   := T#0MS;]]></ST>
+i_ref_fb_ItemCylinderInput.i_t_DebounceTime               := T#0MS;]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_SetTimeSettingsForInputs" Id="{479a76c8-8f5e-4d3b-b361-eaa570001db4}" FolderPath="_Private\">
@@ -3680,8 +3672,6 @@ VAR_INPUT
 	i_ref_fb_ItemCylinderInput       :REFERENCE TO FxItemCylinderInput;
 	i_t_TimeOut				            :TIME;	//Timeout für die Überwachung
 	i_t_DebounceTime                 :TIME;   //Entprellzeit Signal
-	i_t_DelayPlausibiltyCheck        :TIME;   //Um diese Zeit wird die Überpüfung der Eigensicherheit nach negativer Flanke am "i_b_Excecute" verzögert
-	i_t_TimeOutPlausibilityCheck     :TIME;   //Timeout für die Überwachung der Eigensicherheit	
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -3695,72 +3685,8 @@ IF i_ref_fb_ItemCylinderInput.i_t_TimeOut = T#0S THEN
 END_IF
 IF i_ref_fb_ItemCylinderInput.i_t_DebounceTime = T#0S THEN
 	i_ref_fb_ItemCylinderInput.i_t_DebounceTime:= i_t_DebounceTime;
-END_IF
-IF i_ref_fb_ItemCylinderInput.i_t_DelayPlausibiltyCheck = T#0S THEN
-	i_ref_fb_ItemCylinderInput.i_t_DelayPlausibiltyCheck:= i_t_DelayPlausibiltyCheck;
-END_IF
-IF i_ref_fb_ItemCylinderInput.i_t_TimeOutPlausibilityCheck = T#0S THEN
-	i_ref_fb_ItemCylinderInput.i_t_TimeOutPlausibilityCheck:= i_t_TimeOutPlausibilityCheck;
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod">
-      <LineId Id="3" Count="42" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.A_HandAction">
-      <LineId Id="2" Count="62" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.A_InputSignals">
-      <LineId Id="2" Count="35" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_AutoBlasen">
-      <LineId Id="3" Count="3" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_AutoOff">
-      <LineId Id="3" Count="3" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_AutoSaugen">
-      <LineId Id="3" Count="3" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_ExecExtCommand">
-      <LineId Id="3" Count="47" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_Init">
-      <LineId Id="3" Count="4" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_MsgErr">
-      <LineId Id="3" Count="19" />
-      <LineId Id="26" Count="5" />
-      <LineId Id="34" Count="3" />
-      <LineId Id="25" Count="0" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_MsgInfo">
-      <LineId Id="3" Count="20" />
-      <LineId Id="2" Count="0" />
-      <LineId Id="27" Count="5" />
-      <LineId Id="34" Count="3" />
-      <LineId Id="26" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_OutDefinition">
-      <LineId Id="3" Count="11" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_ResetTimeSettingsForInputs">
-      <LineId Id="3" Count="2" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemVacuumUnit_V4_mod.M_SetTimeSettingsForInputs">
-      <LineId Id="3" Count="15" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>

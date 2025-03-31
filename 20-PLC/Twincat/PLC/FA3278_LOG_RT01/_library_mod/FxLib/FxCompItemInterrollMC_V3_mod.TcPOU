@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="FxCompItemInterrollMC_V3_mod" Id="{c03bb2fc-2b5f-4f72-999c-bd6c99ed8ee1}" SpecialFunc="None">
+  <POU Name="FxCompItemInterrollMC_V3_mod" Id="{6ab08bd1-a780-4805-bb6e-0f92a2216aab}" SpecialFunc="None">
     <Declaration><![CDATA[(*
 ==========================================================
 INTERROLL-Antriebsbaustein mit Multicontroller
@@ -69,8 +69,7 @@ VAR_INPUT
 	i_a_i_MaxCurrentMotor	: ARRAY[1..lc_by_MaxCountMotor] OF INT(0..6000) := [5000, 5000, 5000, 5000]; // Maximaler Strom Motor [1..4]
 
 	//Ansteuerung der Rollen
-	i_b_SafetyDoorsClosed	: BOOL	:= TRUE;		// Schutztürkreis geschlossen
-	i_b_EnergyOk         	: BOOL	:= FALSE;	// Energie eingeschaltet
+	i_b_EnergyOk         	: BOOL	:= FALSE;		// Energie eingeschaltet
 	i_b_FuseMotorOk      	: BOOL	:= TRUE;		// Sicherung Motor ein
 	i_b_FuseLogicOk      	: BOOL	:= TRUE;		// Sicherung Logik ein
 	
@@ -252,8 +251,8 @@ THEN
 END_IF
 ]]></ST>
     </Implementation>
-    <Folder Name="_Protected" Id="{c86423cc-111b-4729-a9e9-e95bda5fc4fc}" />
-    <Action Name="A_General" Id="{1270db44-b58f-4fcf-827b-e9efd3536171}">
+    <Folder Name="_Protected" Id="{3a922e7d-d987-47ae-a35f-5e0f190aef8d}" />
+    <Action Name="A_General" Id="{5be9a86f-b8c7-42bb-a736-397519bf3de3}">
       <Implementation>
         <ST><![CDATA[//Konfiguration
 //Deactivate MotorVoltage Error on OpenDoors
@@ -392,14 +391,14 @@ o_stc_MCStatusPar.si_Motor4ActualSpeedPosition:= l_a_si_MotorActualSpeedPosition
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Msg" Id="{8e8b9116-3234-4a2a-9a95-61bfdc1f1860}">
+    <Action Name="A_Msg" Id="{9c9405bb-91c5-459b-a0fb-072c1b6d1339}">
       <Implementation>
         <ST><![CDATA[//Allgemeine Verzögerungszeit für die Fehlerprüfung
 l_fb_TonCheckError(PT:= i_t_DelErrorConditions);
 
 //Weitere Vorgabewerte in Abhängigkeit der Konfiguration Schutztürkeis
 IF l_b_ErrMotorVoltageDeactive THEN
-	l_fb_TonCheckError				(IN:= i_b_SafetyDoorsClosed);
+	l_fb_TonCheckError				(IN:= l_fb_TonEnergyOk.Q);
 //	l_fb_ErrMotor1					(i_t_DelOn:= T#1S);
 //	l_fb_ErrMotor2					(i_t_DelOn:= T#1S);
 //	l_fb_ErrMotor3					(i_t_DelOn:= T#1S);
@@ -571,7 +570,7 @@ END_IF;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Out" Id="{8110fee2-e9b5-42d8-b02a-a314fb31a88f}">
+    <Action Name="A_Out" Id="{b4ac0102-1c93-44cb-8e4a-e5e9a15accd2}">
       <Implementation>
         <ST><![CDATA[//Ansteuerung der Motorrollen
 
@@ -586,7 +585,7 @@ ELSE
 	IF l_a_b_MotorExist[l_i_ActualMotor] THEN
 	
 		//Schutztürkreis geschlossen todo ModeAutoActive??
-		IF i_b_SafetyDoorsClosed AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
+		IF l_fb_TonEnergyOk.Q AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
 	
 			//Start vorwärts
 			IF (i_stc_MCControlParMotor1.b_Fw OR l_a_b_HandOnMoveFW[l_i_ActualMotor]) AND l_a_fb_TonDelForwardOn[l_i_ActualMotor].Q THEN
@@ -612,7 +611,7 @@ ELSE
 	IF l_a_b_MotorExist[l_i_ActualMotor] THEN
 	
 		//Schutztürkreis geschlossen todo ModeAutoActive??
-		IF i_b_SafetyDoorsClosed AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
+		IF l_fb_TonEnergyOk.Q AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
 	
 			//Start vorwärts
 			IF (i_stc_MCControlParMotor2.b_Fw OR l_a_b_HandOnMoveFW[l_i_ActualMotor]) AND l_a_fb_TonDelForwardOn[l_i_ActualMotor].Q THEN
@@ -638,7 +637,7 @@ ELSE
 	IF l_a_b_MotorExist[l_i_ActualMotor] THEN
 	
 		//Schutztürkreis geschlossen todo ModeAutoActive??
-		IF i_b_SafetyDoorsClosed AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
+		IF l_fb_TonEnergyOk.Q AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
 	
 			//Start vorwärts
 			IF (i_stc_MCControlParMotor3.b_Fw OR l_a_b_HandOnMoveFw[l_i_ActualMotor]) AND l_a_fb_TonDelForwardOn[l_i_ActualMotor].Q THEN
@@ -664,7 +663,7 @@ ELSE
 	IF l_a_b_MotorExist[l_i_ActualMotor] THEN
 	
 		//Schutztürkreis geschlossen todo ModeAutoActive??
-		IF i_b_SafetyDoorsClosed AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
+		IF l_fb_TonEnergyOk.Q AND NOT l_a_b_HandOff[l_i_ActualMotor] THEN
 	
 			//Start vorwärts
 			IF (i_stc_McControlParMotor4.b_Fw OR l_a_b_HandOnMoveFw[l_i_ActualMotor]) AND l_a_fb_TonDelForwardOn[l_i_ActualMotor].Q THEN
@@ -689,7 +688,7 @@ END_IF;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Reset" Id="{0722e737-b2fa-4bdf-aee8-540b0795649e}">
+    <Action Name="A_Reset" Id="{708405ad-baf6-48f3-b8f6-ea9e04246303}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
 //Reset
@@ -706,7 +705,7 @@ o_a_si_ArrMotorVelocity[4]	:= 0;
 ]]></ST>
       </Implementation>
     </Action>
-    <Method Name="M_GetBMK" Id="{474be29d-8640-44ae-bbe3-233f9fa1999c}" FolderPath="_Protected\">
+    <Method Name="M_GetBMK" Id="{721bd15e-9c9d-4101-a296-722716bc7aa5}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode, um BMK der Ein- und Ausgangsreferenzen auszulesen
 METHOD PROTECTED M_GetBMK : BOOL
 
@@ -1003,7 +1002,7 @@ CASE l_i_CurrentVar OF
 END_CASE]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InDefinition" Id="{d6aed9a9-4ea6-4b00-bd19-a021b22fe621}" FolderPath="_Protected\">
+    <Method Name="M_InDefinition" Id="{e6a309c1-4486-40ce-a28a-e7826eecc24c}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode, um Eingangsvariablen zu prüfen und Bedingungen herzustellen
 METHOD PROTECTED M_InDefinition : BOOL
 
@@ -1060,7 +1059,7 @@ ELSE
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_Init" Id="{43c7fa21-5730-4e97-a8ed-eaa6bf3cdd00}">
+    <Method Name="M_Init" Id="{6c6ff2ca-f94d-40f3-a961-653f5d92b831}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 
 ]]></Declaration>
@@ -1073,7 +1072,7 @@ l_i_WrnCount:=0;		//Anzahl der aktiven Warnmeldungen (Struktur 'o_stc_ItemInfo')
 l_i_InfCount:=0;		//Anzahl der aktiven Hinweismeldungen (Struktur 'o_stc_ItemInfo')]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgErr" Id="{91a298e2-8b55-4f08-a37b-c0db5807376d}" FolderPath="_Protected\">
+    <Method Name="M_MsgErr" Id="{32302c4b-3007-4759-8ac0-7c281bd13ce0}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Error Messages beschalten und setzen
 METHOD PROTECTED M_MsgErr : BOOL
 ]]></Declaration>
@@ -1261,7 +1260,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgInfo" Id="{af51bb16-78d3-4a7b-bade-f5a45a13b55e}" FolderPath="_Protected\">
+    <Method Name="M_MsgInfo" Id="{34c412b9-2bd7-4137-aae7-25edd5cd5954}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Info Messages beschalten und setzen
 METHOD PROTECTED M_MsgInfo : BOOL
 ]]></Declaration>
@@ -1293,45 +1292,5 @@ l_fb_MessageConfigErr(i_b_Activate := l_b_ReadBMKErr);
 o_stc_ItemInfo.b_Inf	:= l_fb_MessageConfigErr.P_IsActive;]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod">
-      <LineId Id="3" Count="31" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.A_General">
-      <LineId Id="2" Count="133" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.A_Msg">
-      <LineId Id="2" Count="173" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.A_Out">
-      <LineId Id="2" Count="112" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.A_Reset">
-      <LineId Id="2" Count="11" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.M_GetBMK">
-      <LineId Id="3" Count="287" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.M_InDefinition">
-      <LineId Id="3" Count="47" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.M_Init">
-      <LineId Id="3" Count="4" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.M_MsgErr">
-      <LineId Id="3" Count="179" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemInterrollMC_V3_mod.M_MsgInfo">
-      <LineId Id="3" Count="23" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>

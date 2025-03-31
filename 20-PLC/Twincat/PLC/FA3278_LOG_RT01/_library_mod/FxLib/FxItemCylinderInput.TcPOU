@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="FxItemCylinderInput" Id="{4f596d74-bb2a-453f-a06e-5c534b879aa2}" SpecialFunc="None">
+  <POU Name="FxItemCylinderInput" Id="{4f2ee98e-9901-48f8-afb7-8e03e961301c}" SpecialFunc="None">
     <Declaration><![CDATA[{attribute 'reflection'} 
 FUNCTION_BLOCK FxItemCylinderInput EXTENDS FxIWithBmk
 (* 
@@ -55,21 +55,17 @@ END_FOR
 
 *)
 VAR_INPUT
-	i_b_Execute                      	:BOOL;                           //Muss TRUE sein, wenn der Zylinder zur geforderten Position fährt. Bei FALSE wird die Eigensicherheit geprüft
-	i_b_ShowErrorMessages            	:BOOL:=TRUE;                     //TRUE-> Für "Endlage nicht erreicht" und "Eigensicherheitsfehler" werden Meldungen angezeigt.																									  
+	i_b_Execute                      	:BOOL;                          			 	//Muss TRUE sein, wenn der Zylinder zur geforderten Position fährt. Bei FALSE wird die Eigensicherheit geprüft
+	i_b_ShowErrorMessages            	:BOOL:=TRUE;                     				//TRUE-> Für "Endlage nicht erreicht" und "Eigensicherheitsfehler" werden Meldungen angezeigt.																									  
 	//Konfiguratonsvariablen für die Signalabfrage                                  
-	i_b_EnablePositionTimeOutCheck		:BOOL;                           //Positive startet den Timeout neu
-	i_t_TimeOut				        	:TIME:=lc_t_DefaultTimeout;	     //Timeout für die Überwachung
-	
-	//Konfiguratonsvariablen für die Zyklische Überwachung
-	i_b_EnableCyclicalMonitoring      	:BOOL:=TRUE;                                  	//TRUE=Signal wird Zyklisch geprüft, wenn i_b_Execute=FALSE
-	i_t_DelayCyclicalMonitoring        	:TIME:=lc_t_DefaultDelayCyclicalMonitoring;    	//Um diese Zeit wird die Zyklische Überwachung nach negativer Flanke am "i_b_Excecute" verzögert
-	i_t_TimeOutCyclicalMonitoring     	:TIME:=lc_t_DefaultTimeoutCyclicalMonitoring;   //Timeout für die Zyklische Überwachung
+	i_b_EnablePositionTimeOutCheck		:BOOL;                           				//Positive startet den Timeout neu
+	i_t_TimeOut				        	:TIME:=lc_t_DefaultTimeout;	     				//Timeout für die Überwachung
+	i_t_TimeOutCyclicMonitoring       	:TIME:=lc_t_DefaultTimeoutCyclicMonitoring;	    //Timeout für die Zyklische Überwachung
+	i_t_DelayCyclicMonitoring       	:TIME:=lc_t_DelayCyclicMonitoring;	     		//Verzögerung Zyklische Überwachung
 END_VAR
 VAR_OUTPUT
 	o_b_SignalState                    		:BOOL;          	// Entprelltes Signal des Sensors mit logischer Bedingung (o_b_AND,o_b_OR,o_b_NOT) erfüllt.
 	o_b_TimeoutElapsed                 		:BOOL;          	// Zeit für Zustandprüfung ist abgelaufen
-	o_b_TimeoutCyclicalMonitoringElapsed	:BOOL;          	// Zeit für die Zyklische Überwachung ist abgelaufen
 	o_b_AND									:BOOL	:= TRUE;
 	o_b_NOT									:BOOL	:= FALSE;
 	o_b_Err									:BOOL;				// Eine Fehlermeldung ist aktiv
@@ -80,13 +76,11 @@ VAR_IN_OUT
 END_VAR
 VAR
     l_fb_TonTimeOut                   	:TON;     //Zeit die nach einem positiven Flankenwechsel am "i_b_Excecute" abläuft bis das Signal vom Eingang "i_ref_b_Signal" den richtigen Zustand hat.			
-    l_fb_TonDelayCyclicalMonitoring     :TON;     //Um diese Zeit wird die Zyklische Überwachung nach negativer Flanke am "i_b_Excecute" verzögert  																						
-    l_fb_TonTimeOutCyclicalMonitoring  	:TON;     //Timeout für die Zyklische Überwachung
+    l_fb_TonDelayCyclicMonitoring      	:TON;     //Zeit die nach einem positiven Flankenwechsel am "i_b_Excecute" abläuft bis das Signal vom Eingang "i_ref_b_Signal" den richtigen Zustand hat.			
 	i_fb_RTrigEnableCyclicalMonitoring  :R_TRIG;  //Positvie Flanke "i_b_Excecute" und Endlage wurde erreicht
 
     l_fb_RTrigConfirmError            		:R_TRIG;   		//Positvie Flanke zum Quittieren von internen Fehlern
 	l_fb_MessageTimeOutExceeded         	:FxMessage_V1;	//Warnung: Bewegung Einfahren verriegelt
-	l_fb_MessageCyclicalMonitoringFailed 	:FxMessage_V1;	//Warnung: Zyklische Überwachung	 
 	l_str_ExpectedCondition             	:STRING;        //String mit Fehlerinformation abhängig vom Signal
 	
 	{attribute 'instance-path'} 
@@ -95,8 +89,8 @@ VAR
 END_VAR                                  
 VAR CONSTANT                             
 	lc_t_DefaultTimeout	                 	:TIME:=T#2S;
-	lc_t_DefaultTimeoutCyclicalMonitoring	:TIME:=T#10MS;         	//Timeout für die Zyklische Überwachung
-	lc_t_DefaultDelayCyclicalMonitoring   	:TIME:=T#200MS;         //Um diese Zeit wird die Zyklische Überwachung nach negativer Flanke am "i_b_Excecute" verzögert
+	lc_t_DefaultTimeoutCyclicMonitoring    	:TIME:=T#30MS;
+	lc_t_DelayCyclicMonitoring             	:TIME:=T#500MS;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -116,24 +110,17 @@ IF __ISVALIDREF(SUPER^.i_ref_b_Signal) THEN
 
 	//Bei Zyklischer Überwachung wird der Timeout von 2s auf 30ms gestellt	
 	IF i_fb_RTrigEnableCyclicalMonitoring.Q THEN
-		l_fb_TonTimeOut.PT := T#30MS;
+		l_fb_TonTimeOut.PT := i_t_TimeOutCyclicMonitoring;
 	ELSIF NOT i_b_Execute THEN	
 		l_fb_TonTimeOut.PT := i_t_TimeOut;
 	END_IF
+	//Verzögerung Überwachung
+	l_fb_TonDelayCyclicMonitoring(	IN := i_b_EnablePositionTimeOutCheck,
+									PT := i_t_DelayCyclicMonitoring);
 	//Eingangsignalüberwachung: Zustand nicht erreicht.
 	l_fb_TonTimeOut(
-					IN:=i_b_Execute AND i_b_EnablePositionTimeOutCheck AND NOT l_fb_TonDebounceTime.Q);
-	
-	//Zyklische Überwachung
-	l_fb_TonDelayCyclicalMonitoring   (
-									IN:= NOT i_b_Execute AND i_b_EnableCyclicalMonitoring, 
-									PT:= i_t_DelayCyclicalMonitoring
-									);
-	l_fb_TonTimeOutCyclicalMonitoring(
-									IN:= l_fb_TonDelayCyclicalMonitoring.Q AND l_fb_TonDebounceTime.IN, 
-									PT:= i_t_TimeOutCyclicalMonitoring
-									);
-	
+					IN:=i_b_Execute AND l_fb_TonDelayCyclicMonitoring.Q AND NOT l_fb_TonDebounceTime.Q);
+		
 	//Logische Verknüpfung über IO Variable
 	IF o_b_AND THEN
 		io_b_CombinedSignal := io_b_CombinedSignal AND o_b_SignalState;
@@ -158,27 +145,12 @@ IF __ISVALIDREF(SUPER^.i_ref_b_Signal) THEN
 		o_b_TimeoutElapsed:= FALSE;
 		l_str_ExpectedCondition := '';
 	END_IF
-	
-	IF l_fb_TonTimeOutCyclicalMonitoring.q THEN
-		o_b_TimeoutCyclicalMonitoringElapsed := TRUE;
-		//Fehlertext bei Timeout der Eigensicherheit generieren
-		IF o_b_NOT THEN
-			l_str_ExpectedCondition := 'AND';
-		ELSE
-			l_str_ExpectedCondition := 'AND NOT';
-		END_IF	
-		o_str_ErrorString := CONCAT(l_str_ExpectedCondition,' ');
-		o_str_ErrorString := CONCAT(o_str_ErrorString,o_str_BMK);
-   ELSIF l_fb_RTrigConfirmError.Q THEN
-		o_b_TimeoutCyclicalMonitoringElapsed:= FALSE;
-		l_str_ExpectedCondition := '';
-	END_IF 
 END_IF
 
 //Fehlerausgabe
 M_MsgErr();]]></ST>
     </Implementation>
-    <Method Name="M_AND" Id="{3e41987a-7186-4050-b465-ba676ae12a92}">
+    <Method Name="M_AND" Id="{56ad8623-3a74-4224-975a-8e95532ce6dd}">
       <Declaration><![CDATA[METHOD M_AND
 VAR_INPUT
 END_VAR
@@ -188,7 +160,7 @@ END_VAR
 o_b_NOT:=FALSE;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgErr" Id="{aac56ea2-d3d0-4ed3-84e9-8a45bf6c7d2c}">
+    <Method Name="M_MsgErr" Id="{9098a7f9-3e7c-4aa2-bdd7-1db19b0db13d}">
       <Declaration><![CDATA[METHOD PROTECTED M_MsgErr
 ]]></Declaration>
       <Implementation>
@@ -228,42 +200,15 @@ o_b_NOT:=FALSE;]]></ST>
 	END_IF
    l_fb_MessageTimeOutExceeded(i_b_Activate 			:= i_b_ShowErrorMessages AND o_b_TimeoutElapsed);
 			
-	// Fehler Eigensicherheit
-	IF NOT l_fb_MessageCyclicalMonitoringFailed.P_IsSetUp
-	THEN
-		l_fb_MessageCyclicalMonitoringFailed.M_SetupErr(
-			i_di_MsgNo				:= 542,
-			i_str_Text				:= 'sensor plausibilty check - move cylinder',
-			i_t_DelayOn				:= T#0MS,
-			i_t_DelayOff			:= T#0MS,
-			i_b_RequestReset     	:= FALSE, 
-			i_b_AckInHandMode    	:= TRUE, 
-			i_str_WildCard			:= F_BuildWcString(
-										i_str_Wildcard1	:= l_str_ExpectedCondition,
-										i_str_Wildcard2	:= o_str_BMK,
-										i_str_Wildcard3	:= '',
-										i_str_Wildcard4	:= '',
-										i_str_Wildcard5	:= '',
-										i_str_Wildcard6	:= '',
-										i_str_Wildcard7	:= '',
-										i_str_Wildcard8	:= ''),
-			i_ref_stc_MsgControl	:= SUPER^.i_ref_stc_MsgControl);
-	END_IF	
- 
-	l_fb_MessageCyclicalMonitoringFailed(
-		i_b_Activate 		:= i_b_ShowErrorMessages AND o_b_TimeoutCyclicalMonitoringElapsed,
-		i_str_DynWildcard_1	:= l_str_ExpectedCondition,
-		i_str_DynWildcard_2	:= o_str_BMK);
 END_IF
 
 // Sammelflags bilden
-o_b_Err	:= 		l_fb_MessageTimeOutExceeded.P_IsActive
-			OR	l_fb_MessageCyclicalMonitoringFailed.P_IsActive;
+o_b_Err	:= 		l_fb_MessageTimeOutExceeded.P_IsActive;
 			
 o_b_Info := l_fb_MessageConfigErr.P_IsActive;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_NOT" Id="{b3b0eba2-b9fe-4971-9ef8-662c0f3adb9e}">
+    <Method Name="M_NOT" Id="{093e82b5-14ef-497a-ab95-0f48c57421fb}">
       <Declaration><![CDATA[METHOD M_NOT
 VAR_INPUT
 END_VAR
@@ -272,20 +217,5 @@ END_VAR
         <ST><![CDATA[o_b_NOT:=TRUE;]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="FxItemCylinderInput">
-      <LineId Id="3" Count="75" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxItemCylinderInput.M_AND">
-      <LineId Id="3" Count="0" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxItemCylinderInput.M_MsgErr">
-      <LineId Id="3" Count="67" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxItemCylinderInput.M_NOT">
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>

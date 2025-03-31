@@ -51,7 +51,8 @@ VAR_INPUT
 	 i_ref_b_ConveyorSensor2Occupied    :REFERENCE TO BOOL;			//Sensor Seite 2
 	 i_ref_b_ConveyorNotOccupied        :REFERENCE TO BOOL;			//Sensor Rollbahn frei
 	 i_ref_b_LightGridInterrupted       :REFERENCE TO BOOL;			//Lichtgitter unterbrochen/nicht quittiert
-	 i_ref_b_ConveyorGapControl         :REFERENCE TO BOOL;			//Spaltkontrolle: Bereich hinter der Palette nicht frei
+	 i_ref_b_InnerGapControlFree     	:REFERENCE TO BOOL;			//Spaltkontrolle: Innere Spaltkontrolle frei (hinter Palette)
+	 i_ref_b_OuterGapControlFree     	:REFERENCE TO BOOL;			//Spaltkontrolle: Äußere Spaltkontrolle frei (nach Palettenspender)
 	 i_ref_b_24VPowerMonitoring         :REFERENCE TO BOOL;        //Störung 24V lastüberwachung
 	 i_ref_b_MotorProtecionSwitchNio    :REFERENCE TO BOOL;        //Motorschutzschalter hat ausgelöst
 	 
@@ -97,6 +98,10 @@ VAR_INPUT PERSISTENT
 	 ip_t_DelPalRetracted            :TIME:= T#250MS;
 	{attribute 'OPC.UA.DA' := '1'}
 	 ip_t_TimeOutLift                :TIME:= T#10S;
+	{attribute 'OPC.UA.DA' := '1'}			  
+	 ip_t_TimeOutCyclicMonitoring 	 :TIME := T#30MS;		//Timeout Zyklische Überwachung
+	{attribute 'OPC.UA.DA' := '1'}			  	
+	 ip_t_DelayCyclicMonitoring		 :TIME := T#500MS;		//Verzögerung Zyklische Überwachung
 	{attribute 'OPC.UA.DA' := '1'}
 	 ip_t_DelLiftTopPosition         :TIME:= T#100MS;
 	{attribute 'OPC.UA.DA' := '1'}
@@ -231,7 +236,8 @@ VAR
 	 // --- Error ---
 	 l_fb_ErrMaxFillingLevel         :FxMessage_V1;
 	 l_fb_ErrClampSecuring           :FxMessage_V1;
-	 l_fb_ErrGapControl              :FxMessage_V1;
+	 l_fb_ErrInnerGapControl         :FxMessage_V1;
+	 l_fb_ErrOuterGapControl         :FxMessage_V1;
 	 l_fb_ErrDataState1              :FxMessage_V1;
 	 l_fb_ErrDataState2              :FxMessage_V1;	
 	 l_fb_Err24VPowerMonitoring      :FxMessage_V1;
@@ -256,10 +262,12 @@ VAR
 	 l_b_MaxFillingLevel            	:BOOL;			//Merker Füllstand max.überschritten
 	 l_b_DruckNio                   	:BOOL;			//Merker Luftdruck am Palettenspender ist nicht ausreichend
 	 l_b_ConveyorSensor1Occupied    	:BOOL;			//Merker Sensor Seite 1 belegt
-	 l_b_ConveyorSensor2Occupied  		:BOOL;			//Merker Sensor Seite 2 belegt
+	 l_b_ConveyorSensor2Occupied  	:BOOL;			//Merker Sensor Seite 2 belegt
 	 l_b_ConveyorNotOccupied        	:BOOL;			//Merker Sensor Rollbahn frei
 	 l_b_LightGridInterrupted       	:BOOL;			//Merker Lichtgitter unterbrochen/nicht quittiert
-	 l_b_ConveyorGapControl         	:BOOL;			//Merker Spaltkontrolle: Bereich hinter der Palette nicht frei
+	l_b_InnerGapControlFree				: BOOL;	// Merker Spaltkontrolle: Innere Spaltkontrolle frei (Bereich hinter der Palette)
+	l_b_OuterGapControlFree				: BOOL;	// Merker Spaltkontrolle: Äußere Spaltkontrolle frei (Bereich nach Palettenspender)
+	l_b_GapControlNotFree				: BOOL;	// Merker Spaltkontrolle: Eine der beiden Spaltkontrollen nicht frei
 	 l_b_24VPowerMonitoring         	:BOOL;         //Merker Störung 24V lastüberwachung
 	 l_b_MotorProtecionSwitchNio    	:BOOL;         //Merker Motorschutzschalter hat ausgelöst	 
 	//Lokale Physikalische Eingangsvariablen Fbs
@@ -279,9 +287,10 @@ VAR
 	 l_fb_ConveyorSensor2Occupied    :FxIWithBmk;			//fb_IO Sensor Seite 2
 	 l_fb_ConveyorNotOccupied        :FxIWithBmk;			//fb_IO Sensor Rollbahn frei
 	 l_fb_LightGridInterrupted       :FxIWithBmk;			//fb_IO Lichtgitter unterbrochen/nicht quittiert
-	 l_fb_ConveyorGapControl         :FxIWithBmk;			//fb_IO Spaltkontrolle: Bereich hinter der Palette nicht frei
-	 l_fb_24VPowerMonitoring         :FxIWithBmk;            //fb_IO Störung 24V lastüberwachung
-	 l_fb_MotorProtecionSwitchNio    :FxIWithBmk;            //fb_IO Motorschutzschalter hat ausgelöst
+	l_fb_InnerGapControl			: FxIWithBmk;	// fb_IO Spaltkontrolle: Innere Spaltkontrolle frei (hinter Palette)
+	l_fb_OuterGapControl			: FxIWithBmk;	// fb_IO Spaltkontrolle: Äußere Spaltkontrolle frei (nach Palettenspender)
+	l_fb_24VPowerMonitoring         : FxIWithBmk;	// fb_IO Störung 24V lastüberwachung
+	l_fb_MotorProtecionSwitchNio	: FxIWithBmk;	// fb_IO Motorschutzschalter hat ausgelöst
 
 	//Lokale Physikalische Ausgangsvariablen		
 	 l_b_OpenClamp                   :BOOL;				//Ventil Klammer öffnen
@@ -654,6 +663,8 @@ l_fb_Clamp(
 	ip_b_ShowDetailErr				:= i_b_ConfigDetailError, 
 	ip_t_DelEndPos					:= ip_t_DelClampInPosition, 
 	ip_t_TimeOutEndPos				:= ip_t_TimeOutClampCylinder, 
+	ip_t_TimeOutCyclicMonitoring 	:= ip_t_TimeOutCyclicMonitoring,
+	ip_t_DelayCyclicMonitoring		:= ip_t_DelayCyclicMonitoring,
 	ip_t_RefillPulse				:= T#1S, 
 	ip_t_DelFillOK					:= T#0S, 
 	ip_t_FillUndefPulse				:= T#0S, 
@@ -681,8 +692,8 @@ l_fb_Lift(
 	i_b_AutoActive			:= l_b_AutoActive, 
 	i_b_AutoFw				:= , 
 	i_b_AutoBw				:= , 
-	i_b_DisableFw			:= l_b_LiftTopPosition OR l_fb_RTrigLiftStop.Q OR l_b_LightGridInterrupted OR l_b_ConveyorGapControl, 
-	i_b_DisableBw			:= l_b_LiftBottomPosition OR NOT (l_b_ClampSecuringOk1 AND l_b_ClampSecuringOk2) OR l_fb_RTrigLiftStop.Q OR l_b_LightGridInterrupted OR l_b_ConveyorGapControl, 
+	i_b_DisableFw			:= l_b_LiftTopPosition OR l_fb_RTrigLiftStop.Q OR l_b_LightGridInterrupted OR l_b_GapControlNotFree, 
+	i_b_DisableBw			:= l_b_LiftBottomPosition OR NOT (l_b_ClampSecuringOk1 AND l_b_ClampSecuringOk2) OR l_fb_RTrigLiftStop.Q OR l_b_LightGridInterrupted OR l_b_GapControlNotFree, 
 	i_ref_b_DriveOk			:= i_b_ConveyorDriveReady, 
 	i_b_CheckDrive			:= i_b_ConfigCheckLift, 
 	i_b_CheckTOut			:= i_b_ConfigCheckTransportTimeLift, 
@@ -721,43 +732,43 @@ CASE l_i_State OF
 		l_b_Flanke:= TRUE;
 		
 		//nachfüllen (Hub nach unten/Klammer auf) ?
-		IF l_b_RefillReq AND l_b_PosInit AND NOT l_b_ConveyorGapControl THEN
+		IF l_b_RefillReq AND l_b_PosInit AND NOT l_b_GapControlNotFree THEN
 			l_i_State:= 10;						
 		END_IF;
 
 		//nachfüllen beenden ?
-		IF (NOT l_b_RefillReq) AND l_b_PosRefill AND l_b_ConveyorSensor1Occupied AND NOT l_b_ConveyorSensor2Occupied AND NOT i_ref_b_ConveyorGapControl THEN
+		IF (NOT l_b_RefillReq) AND l_b_PosRefill AND l_b_ConveyorSensor1Occupied AND NOT l_b_ConveyorSensor2Occupied AND l_b_GapControlNotFree THEN
 			IF (io_stc_PalDat.di_Handle = 0) OR i_b_IgnoreData THEN
 				l_i_State:= 80;
 			END_IF;			
 		END_IF;
 		
 		//spenden ?
-		IF l_b_PosInit AND l_b_ConveyorEmpty AND l_b_ClampOccupied AND l_b_LiftTopPosition AND NOT i_ref_b_ConveyorGapControl AND (i_i_Auftragsstatus >= 10) THEN
+		IF l_b_PosInit AND l_b_ConveyorEmpty AND l_b_ClampOccupied AND l_b_LiftTopPosition AND l_b_GapControlNotFree AND (i_i_Auftragsstatus >= 10) THEN
 			IF (io_stc_PalDat.di_Handle = 0) OR i_b_IgnoreData THEN
 				l_i_State:= 20;
 			END_IF;							
 		END_IF;
 		
 		//ausfahren zu nachgelagerten Förderer ?
-		o_stc_OutTransferPar2.b_SendOK:= l_b_ModeAutoActive AND (NOT l_b_ConveyorEmpty) AND l_b_PosInit AND NOT i_ref_b_ConveyorGapControl AND (io_stc_PalDat.di_Handle <> 0 OR i_b_IgnoreData) AND NOT l_b_RefillReq AND (i_i_PalType=io_stc_PalDat.i_PalTyp) AND NOT i_b_LeerfahrenRuesten;
+		o_stc_OutTransferPar2.b_SendOK:= l_b_ModeAutoActive AND (NOT l_b_ConveyorEmpty) AND l_b_PosInit AND l_b_GapControlNotFree AND (io_stc_PalDat.di_Handle <> 0 OR i_b_IgnoreData) AND NOT l_b_RefillReq AND (i_i_PalType=io_stc_PalDat.i_PalTyp) AND NOT i_b_LeerfahrenRuesten;
 		IF o_stc_OutTransferPar2.b_SendOK AND i_stc_InTransferPar2.b_ReceiveReq THEN 
 			l_i_State:= 30;						
 		END_IF;
 		
 		//einfahren von nachgelagerten Förderer ?
-		o_stc_OutTransferPar2.b_ReceiveReq:= l_b_ModeAutoActive AND l_b_ConveyorEmpty AND l_b_PosInit AND NOT i_ref_b_ConveyorGapControl AND (io_stc_PalDat.di_Handle = 0);
+		o_stc_OutTransferPar2.b_ReceiveReq:= l_b_ModeAutoActive AND l_b_ConveyorEmpty AND l_b_PosInit AND l_b_GapControlNotFree AND (io_stc_PalDat.di_Handle = 0);
 		IF o_stc_OutTransferPar2.b_ReceiveReq AND i_stc_InTransferPar2.b_SendOK THEN 
 			l_i_State:= 40;						
 		END_IF;	
 
 		//Leerfahren rüsten angefordert-> sicheren Zustand herstellen
-		IF (NOT l_b_ConveyorEmpty OR l_b_ClampOccupied) AND i_b_LeerfahrenRuesten AND NOT i_ref_b_ConveyorGapControl OR (i_stc_InTransferPar2.b_SendOK AND NOT l_b_ConveyorEmpty) THEN
+		IF (NOT l_b_ConveyorEmpty OR l_b_ClampOccupied) AND i_b_LeerfahrenRuesten AND l_b_GapControlNotFree OR (i_stc_InTransferPar2.b_SendOK AND NOT l_b_ConveyorEmpty) THEN
 			l_i_State:= 50;
 		END_IF
 		
 		//Paletten rückwärts eintakten
-		IF l_b_ConveyorEmpty AND i_stc_InTransferPar2.b_SendOK AND NOT l_b_MaxFillingLevel AND l_b_PosInit AND NOT i_ref_b_ConveyorGapControl THEN
+		IF l_b_ConveyorEmpty AND i_stc_InTransferPar2.b_SendOK AND NOT l_b_MaxFillingLevel AND l_b_PosInit AND l_b_GapControlNotFree THEN
 			l_i_State:= 60;
 		END_IF
 		
@@ -1406,41 +1417,54 @@ IF l_b_PeriEnable THEN
 	l_b_ConveyorSensor2Occupied := l_fb_ConveyorSensor2Occupied.o_b_Signal;
 END_IF
 	
-	// Sensor Rollbahn frei
-	l_fb_ConveyorNotOccupied(
-		i_ref_b_Signal 			:= i_ref_b_ConveyorNotOccupied, 
-		i_ref_stc_MsgControl 	:= o_stc_MessageControl,
-		i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
-		o_b_Signal 				=> l_b_ConveyorNotOccupied);
+// Sensor Rollbahn frei
+l_fb_ConveyorNotOccupied(
+	i_ref_b_Signal 			:= i_ref_b_ConveyorNotOccupied, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
+	o_b_Signal 				=> l_b_ConveyorNotOccupied);
+
+// Lichtgitter unterbrochen/nicht quittiert
+l_fb_LightGridInterrupted(
+	i_ref_b_Signal 			:= i_ref_b_LightGridInterrupted, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
+	o_b_Signal 				=> l_b_LightGridInterrupted);
+
+// Spaltkontrolle: Bereich hinter der Palette frei
+l_fb_InnerGapControl(
+	i_ref_b_Signal 			:= i_ref_b_InnerGapControlFree,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation 		:= FALSE, 
+	i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
+	o_b_Signal 				=> l_b_InnerGapControlFree);
 	
-	// Lichtgitter unterbrochen/nicht quittiert
-	l_fb_LightGridInterrupted(
-		i_ref_b_Signal 			:= i_ref_b_LightGridInterrupted, 
-		i_ref_stc_MsgControl 	:= o_stc_MessageControl,
-		i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
-		o_b_Signal 				=> l_b_LightGridInterrupted);
+// Spaltkontrolle: Bereich hinter Palettenspender frei
+l_fb_OuterGapControl(
+	i_ref_b_Signal 			:= i_ref_b_OuterGapControlFree,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation 		:= FALSE, 
+	i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
+	o_b_Signal 				=> l_b_OuterGapControlFree);
+
+// Spaltkontrollen zusammenfassen
+l_b_GapControlNotFree	:= 		NOT	l_b_InnerGapControlFree
+							OR	NOT	l_b_OuterGapControlFree;
 	
-	// Spaltkontrolle: Bereich hinter der Palette nicht frei
-	l_fb_ConveyorGapControl(
-		i_ref_b_Signal 			:= i_ref_b_ConveyorGapControl,
-		i_ref_stc_MsgControl 	:= o_stc_MessageControl,
-		i_b_SignalNegation 		:= TRUE, 
-		i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
-		o_b_Signal 				=> l_b_ConveyorGapControl);
-	
-	// Störung 24V lastüberwachung
-	l_fb_24VPowerMonitoring(
-		i_ref_b_Signal 			:= i_ref_b_24VPowerMonitoring, 
-		i_ref_stc_MsgControl 	:= o_stc_MessageControl,
-		i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
-		o_b_Signal 				=> l_b_24VPowerMonitoring);
-	
-	// Motorschutzschalter hat ausgelöst
-	l_fb_MotorProtecionSwitchNio(
-		i_ref_b_Signal 			:= i_ref_b_MotorProtecionSwitchNio,
-		i_ref_stc_MsgControl 	:= o_stc_MessageControl, 
-		i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
-		o_b_Signal				=> l_b_MotorProtecionSwitchNio);
+// Störung 24V lastüberwachung
+l_fb_24VPowerMonitoring(
+	i_ref_b_Signal 			:= i_ref_b_24VPowerMonitoring, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
+	o_b_Signal 				=> l_b_24VPowerMonitoring);
+
+// Motorschutzschalter hat ausgelöst
+l_fb_MotorProtecionSwitchNio(
+	i_ref_b_Signal 			:= i_ref_b_MotorProtecionSwitchNio,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl, 
+	i_b_SignalNegation 		:= TRUE, 
+	i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
+	o_b_Signal				=> l_b_MotorProtecionSwitchNio);
 
 ]]></ST>
       </Implementation>
@@ -1633,12 +1657,12 @@ l_fb_ErrMinTransportTime(
 	i_str_DynWildcard_1	:=	l_fb_ConveyorSensor1Occupied.o_str_BMK);
 															
 
-//Spaltkontrolle ausgelöst
-IF NOT l_fb_ErrGapControl.P_IsSetUp
+//innere Spaltkontrolle ausgelöst
+IF NOT l_fb_ErrInnerGapControl.P_IsSetUp
 THEN
-	l_fb_ErrGapControl.M_SetupErr(
+	l_fb_ErrInnerGapControl.M_SetupErr(
 		i_di_MsgNo				:= 5017,
-		i_str_Text				:= 'Spaltkontrolle ausgelöst',
+		i_str_Text				:= 'innere Spaltkontrolle ausgelöst',
 		i_t_DelayOn				:= T#0S,
 		i_t_DelayOff			:= T#0MS,
 		i_b_RequestReset		:= FALSE,
@@ -1647,13 +1671,35 @@ THEN
 		i_ref_stc_MsgControl	:= o_stc_MessageControl);
 END_IF
 //Baustein Aufruf
-l_fb_ErrGapControl(
+l_fb_ErrInnerGapControl(
 	i_b_Activate		:=		l_b_ModeAutoActive
 							AND (		l_fb_Lift.i_b_AutoBW
 									OR	l_fb_Lift.i_b_AutoFW
 								)
-							AND l_b_ConveyorGapControl,
-	i_str_DynWildcard_1	:= l_fb_ConveyorGapControl.o_str_BMK);]]></ST>
+							AND NOT l_b_InnerGapControlFree,
+	i_str_DynWildcard_1	:= l_fb_InnerGapControl.o_str_BMK);
+	
+//äußere Spaltkontrolle ausgelöst
+IF NOT l_fb_ErrOuterGapControl.P_IsSetUp
+THEN
+	l_fb_ErrOuterGapControl.M_SetupErr(
+		i_di_MsgNo				:= 5017,
+		i_str_Text				:= 'äußere Spaltkontrolle ausgelöst',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+//Baustein Aufruf
+l_fb_ErrOuterGapControl(
+	i_b_Activate		:=		l_b_ModeAutoActive
+							AND (		l_fb_Lift.i_b_AutoBW
+									OR	l_fb_Lift.i_b_AutoFW
+								)
+							AND NOT	l_b_OuterGapControlFree,
+	i_str_DynWildcard_1	:= l_fb_OuterGapControl.o_str_BMK);]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MsgWarn" Id="{0d50d424-5ab9-4cd7-9502-f3a8c8481544}" FolderPath="_Protected\">
@@ -1774,33 +1820,27 @@ METHOD PROTECTED M_OutDefinition : BOOL
       <Implementation>
         <ST><![CDATA[// Referenzen physikalische Ausgänge überprüfen
 
-	//Anzeige Nachfüllen angefordert
-	l_fb_IndicatorLightRefillReq(
-		i_b_Signal	:= l_b_IndicatorLightRefillReq,
-		i_ref_b_Signal := i_ref_b_IndicatorLightRefillReq, 
-		i_str_ReplacementBMK := i_str_ReplacementBMK);
-	
-	//Anzeige Lichtgitter quittieren
-	l_fb_IndicatorLightAcknLightGrid(
-		i_b_Signal	:= l_b_IndicatorLightAcknLightGrid,
-		i_ref_b_Signal := i_ref_b_IndicatorLightAcknLightGrid, 
-		i_str_ReplacementBMK := i_str_ReplacementBMK);
-	
-	//Lichtigitter quittieren	
-	l_fb_AcknLightGrid(
-		i_b_Signal	:= l_b_AcknLightGrid,
-		i_ref_b_Signal := i_ref_b_AcknLightGrid, 
-		i_str_ReplacementBMK := i_str_ReplacementBMK);]]></ST>
+//Anzeige Nachfüllen angefordert
+l_fb_IndicatorLightRefillReq(
+	i_b_Signal				:= l_b_IndicatorLightRefillReq,
+	i_ref_b_Signal 			:= i_ref_b_IndicatorLightRefillReq, 
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+
+//Anzeige Lichtgitter quittieren
+l_fb_IndicatorLightAcknLightGrid(
+	i_b_Signal				:= l_b_IndicatorLightAcknLightGrid,
+	i_ref_b_Signal			:= i_ref_b_IndicatorLightAcknLightGrid, 
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+
+//Lichtigitter quittieren	
+l_fb_AcknLightGrid(
+	i_b_Signal				:= l_b_AcknLightGrid,
+	i_ref_b_Signal			:= i_ref_b_AcknLightGrid, 
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);]]></ST>
       </Implementation>
     </Method>
     <LineIds Name="Palettenspender">
-      <LineId Id="3" Count="18" />
-      <LineId Id="349" Count="0" />
-      <LineId Id="673" Count="0" />
-      <LineId Id="22" Count="1" />
-      <LineId Id="350" Count="0" />
-      <LineId Id="674" Count="0" />
-      <LineId Id="24" Count="8" />
+      <LineId Id="3" Count="33" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.A_Drive">
@@ -1808,8 +1848,7 @@ METHOD PROTECTED M_OutDefinition : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.A_DriveEtc">
-      <LineId Id="2" Count="36" />
-      <LineId Id="41" Count="11" />
+      <LineId Id="2" Count="48" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.A_General">
@@ -1821,15 +1860,15 @@ METHOD PROTECTED M_OutDefinition : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.A_ItemClampCyl">
-      <LineId Id="2" Count="52" />
+      <LineId Id="2" Count="54" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.A_ItemLiftDrive">
-      <LineId Id="2" Count="28" />
+      <LineId Id="31" Count="28" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.A_SFC_Auto">
-      <LineId Id="2" Count="361" />
+      <LineId Id="364" Count="361" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.A_SFC_Reset">
@@ -1841,7 +1880,7 @@ METHOD PROTECTED M_OutDefinition : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.M_InDefinition">
-      <LineId Id="3" Count="150" />
+      <LineId Id="158" Count="163" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.M_Init">
@@ -1849,7 +1888,7 @@ METHOD PROTECTED M_OutDefinition : BOOL
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.M_MsgErr">
-      <LineId Id="3" Count="190" />
+      <LineId Id="196" Count="212" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.M_MsgWarn">

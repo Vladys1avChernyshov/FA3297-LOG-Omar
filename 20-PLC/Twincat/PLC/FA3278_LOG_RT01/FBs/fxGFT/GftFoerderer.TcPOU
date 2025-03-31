@@ -22,31 +22,33 @@ VAR_INPUT	//Konfigurationseingänge müssen mit TRUE oder FALSE belegt werden
 	 i_b_ConfigCheckTransportTime    :BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
 	 i_b_ConfigDriveRotationInvers   :BOOL := FALSE;	//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;	
 	 i_b_ConfigExtLogicActive        :BOOL := FALSE;	//Logik wird durch einen zusätzlichen Baustein gesteuert
-	 i_b_ConfigSensor1NO			 		:BOOL := TRUE;	//Sensor 1 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
-	 i_b_ConfigSensor2NO			 		:BOOL := TRUE;	//Sensor 2 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
+	 i_b_ConfigSensor1NO			 :BOOL := TRUE;		//Sensor 1 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
+	 i_b_ConfigSensor2NO			 :BOOL := TRUE;		//Sensor 2 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
 	
-	 i_b_OptionStopper               :BOOL;		//Stopper vorhanden := TRUE; ohne Stopper := FALSE;
-	 i_b_OptionStation               :BOOL;		//Station vorhanden, Förderer muss warten bis die Station das Austakten freigibt	
-	 i_b_OptionBackward              :BOOL;		//Option Rückwärtstakten
+	 i_b_OptionStopper               :BOOL;				//Stopper vorhanden := TRUE; ohne Stopper := FALSE;
+	 i_b_OptionStation               :BOOL;				//Station vorhanden, Förderer muss warten bis die Station das Austakten freigibt	
+	 i_b_OptionBackward              :BOOL;				//Option Rückwärtstakten
+	 i_b_OptionTransportOnly		 :BOOL;				//Option Transport möglich bei geöffnetem Bedienerschutz
 END_VAR
 
 VAR_INPUT
-	 i_i_ExtTransferMode             :INT;		//ExtTransfermode steuert aus dem externen Automatikablauf das TransferPar, es darf KEINE Variable außen angehängt werden
+	 i_i_ExtTransferMode             :INT;					//ExtTransfermode steuert aus dem externen Automatikablauf das TransferPar, es darf KEINE Variable außen angehängt werden
 	 i_stc_InTransferPar1            :stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer
 	 i_stc_InTransferPar2            :stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	
 	
-	 i_i_ReceiveCmd                  :INT;		//Schnittstelle zum Logikbaustein, empfängt Kommandos
+	 i_i_ReceiveCmd                  :INT;					//Schnittstelle zum Logikbaustein, empfängt Kommandos
 	
-	 i_i_HandFuncNoStart             :INT;		//Startnummer der Handfunktionen, Vorwärts, Rückwärts +1, Stopper ausfahren +2, Stopper einfahren+3
+	 i_i_HandFuncNoStart             :INT;					//Startnummer der Handfunktionen, Vorwärts, Rückwärts +1, Stopper ausfahren +2, Stopper einfahren+3
 	{attribute 'OPC.UA.DA' := '1'}
-	 i_b_CorrDataReq                 :BOOL;		//Datenmanipulation / Korrektur starten
+	 i_b_CorrDataReq                 :BOOL;					//Datenmanipulation / Korrektur starten
 	{attribute 'OPC.UA.DA' := '1'}
-	 i_i_CorrDataType                :INT;		//Welche art der Datenmanipulation soll ausgeführt werden
+	 i_i_CorrDataType                :INT;					//Welche art der Datenmanipulation soll ausgeführt werden
+	 i_b_EmergencyStopActiv			 :BOOL;					//Not-Aus aktiv		
 	
-	 i_b_McConveyorDriveReady        :BOOL;		//Antriebsstörung am MultiControl
-	 i_stc_MCStatusPar               :stc_MCStatusPar;	//Statuspar des MultiControl
+	 i_b_McConveyorDriveReady        :BOOL;					//Antriebsstörung am MultiControl
+	 i_stc_MCStatusPar               :stc_MCStatusPar;		//Statuspar des MultiControl
 	
-	 i_ref_b_ConveyorSensor1Occupied    :REFERENCE TO BOOL;		//Sensor Föreder Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	 i_ref_b_ConveyorSensor1Occupied	:REFERENCE TO BOOL;		//Sensor Föreder Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
 	 i_ref_b_ConveyorSensor2Occupied    :REFERENCE TO BOOL;		//Sensor Föreder Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
 	 i_ref_b_StopperInPosUp             :REFERENCE TO BOOL;		//Sensor Stopper ausgefahren
 	 i_ref_b_StopperInPosDn             :REFERENCE TO BOOL;		//Sensor Stopper eingefahren
@@ -65,6 +67,10 @@ VAR_INPUT PERSISTENT
 	 ip_t_MinTransportTime           :TIME := T#500MS;		//Minimale Transportzeit, darf nicht unterschritten werden  
 	{attribute 'OPC.UA.DA' := '1'}
 	 ip_t_TimeOutStopper             :TIME := T#5S;			//Timeout Zeit für den Stopper betrifft aus- und einfahren
+	{attribute 'OPC.UA.DA' := '1'}			  
+	 ip_t_TimeOutCyclicMonitoring 	 :TIME := T#30MS;		//Timeout Zyklische Überwachung
+	{attribute 'OPC.UA.DA' := '1'}			  	
+	 ip_t_DelayCyclicMonitoring		 :TIME := T#500MS;		//Verzögerung Zyklische Überwachung
 	{attribute 'OPC.UA.DA' := '1'}
 	 ip_t_DelConveyorOccupied        :TIME := T#300MS;		//Verzögerungszeit Förderer belegt, entprellt den "Stoppsensor"
 	{attribute 'OPC.UA.DA' := '1'}
@@ -82,34 +88,27 @@ VAR_INPUT PERSISTENT
 END_VAR
 
 VAR_OUTPUT
-	 o_b_DriveMovementTimedOut	: BOOL;	// Maximale Laufzeit Drive überschritten
+	 o_b_DriveMovementTimedOut		: BOOL;	// Maximale Laufzeit Drive überschritten
 	
 	 o_stc_OutTransferPar1           :stc_FxTransferPar2;		//TransferPar zwischen diesem Förderer und dem vorherigen
 	 o_stc_OutTransferPar2           :stc_FxTransferPar2;		//TransferPar zwischen diesem Förderer und dem nächsten	
-	 o_b_PlaceOccupied               :BOOL;					//Platz belegt	
+	 o_b_PlaceOccupied               :BOOL;						//Platz belegt	
 END_VAR
 VAR_OUTPUT PERSISTENT
-	 op_i_SendCmd                    :INT;					//Schnittstelle zum LogikBaustein, sendet Kommandos
-	 op_b_ExtStationRequest          :BOOL;					//Freigabe zur Bearbeitung durch eine Station
+	 op_i_SendCmd                    :INT;						//Schnittstelle zum LogikBaustein, sendet Kommandos
+	 op_b_ExtStationRequest          :BOOL;						//Freigabe zur Bearbeitung durch eine Station
 	{attribute 'OPC.UA.DA' := '1'}
-	 op_i_TransferMode               :INT;					//Aktueller TransferMode
+	 op_i_TransferMode               :INT;						//Aktueller TransferMode
 	
 END_VAR
 VAR_OUTPUT	
 	//Ausgänge für MultiControl
 	 o_b_Fw                          :BOOL;
 	 o_b_Bw                          :BOOL;
-	 o_si_ConveyorDriveSpeed         :SINT;					//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
+	 o_si_ConveyorDriveSpeed         :SINT;						//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
 	
 	 o_stc_McControlPar              :stc_MCControlPar;			//ControlPar zur Ansteuerung des MultiControl
-	
-//	{attribute 'OPC.UA.DA'  := '1'}
-//	 o_di_InfoCode                   :DINT;					//alle Infomeldungen, wird zur Anzeige im FlexOP verwendet
-//	{attribute 'OPC.UA.DA'  := '1'}
-//	 o_di_WarnCode                   :DINT;					//alle Warnmeldungen, wird zur Anzeige im FlexOP verwendet
-//	{attribute 'OPC.UA.DA'  := '1'}
-//	 o_di_ErrorCode                  :DINT;					//alle Fehlermeldungen, wird zur Anzeige im FlexOP verwendet
-	
+
 END_VAR
 
 //Interne Variablen
@@ -124,62 +123,60 @@ VAR
 	{attribute 'OPC.UA.DA' := '1'}
 	 l_fb_Stopper                    :FxCompItemCylinder_V5_mod;
 
-	 l_fb_TonSensor1                 :TON;				//entprellen Sensor 1
-	 l_fb_TonSensor2                 :TON;				//entprellen Sensor 2
-	 l_fb_TonMinTransTime            :FxSTon;				//minimale Transportzeit von Platz zu Platz
-	 l_fb_TonTransTimeWithoutCheck   :FxSTon;				//Transportzeit ohne Daten und ohne Transportzeitüberwachung
+	 l_fb_TonMinTransTime            :FxSTon;			//minimale Transportzeit von Platz zu Platz
+	 l_fb_TonTransTimeWithoutCheck   :FxSTon;			//Transportzeit ohne Daten und ohne Transportzeitüberwachung
 	 l_fb_TofConveyorEmpty           :TOF;				//entprellen Förderer leer
 	 l_fb_TpCorrData                 :TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
 
 	// Lokale kopien der Eingangsreferenzen
 	// Für lokale Verwendung
-	l_b_ConveyorSensor1Occupied		:BOOL;		//Sensor Förderer Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
-	l_b_ConveyorSensor2Occupied		:BOOL;		//Sensor Förderer Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	l_b_ConveyorSensor1Occupied		:BOOL;				//Sensor Förderer Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	l_b_ConveyorSensor2Occupied		:BOOL;				//Sensor Förderer Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
 
 	// BMK Info
 	// Für lokale Verwendung
-	l_str_BMKSensor			:STRING;				// BMK Sensor
+	l_str_BMKSensor			:STRING;					// BMK Sensor
 
 	// Messages
 	// --- Info ---
-	l_fb_MessageConfigErr	:FxMessage_V1;	// Info: Konfigurationserror/BMK Error
+	l_fb_MessageConfigErr			:FxMessage_V1;	// Info: Konfigurationserror/BMK Error
 	// --- Errors ---
 	l_fb_MessageHasDataNoProduct	:FxMessage_V1;	// Error: Daten vorhanden. obwohl Segemnt leer?
 	l_fb_MessageHasProductNoData	:FxMessage_V1;	// Error: keine Daten vorhanden, obwohl Segment belegt?
 	l_fb_MessageMinTransportTime	:FxMessage_V1;	// Error: Minimaletransportzeit unterschritten beim eintakten
-	l_fb_MessageConfigBw				:FxMessage_V1;	// Error: Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
+	l_fb_MessageConfigBw			:FxMessage_V1;	// Error: Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
 	l_fb_MessageTransportTime		:FxMessage_V1;	// Error: Maximale Transportzeit ist < Minimaletransportzeit
 	l_fb_MessageDeleteData			:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
 	l_fb_MessageRemoveProdAck		:FxMessage_V1;	// Warning: Produktentnahme quittieren
 
-	l_fb_Sensor1Occupied		: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_fb_Sensor2Occupied		: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor1Occupied			: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor2Occupied			: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
 	
 	//lokale Variablen	
 	{attribute 'OPC.UA.DA'  := '1'}
 	 l_stc_DisplayProdDat            :stc_ProdData;	//Für die Anzeige der Daten im FlexOP
-	 l_b_GotoNextState               :BOOL;				//Variable für die Automatikschrittkette, Weiterschaltbedingung/Transition erfüllt
-	 l_b_AutoActive                  :BOOL;				//Baugruppe Automatik Aktiv
-	 l_b_AutoFw                      :BOOL;				//Ansteuerung Förderer Vorwärts
-	 l_b_AutoBw                      :BOOL;				//Ansteuerung Förderer Rückwärts
-	 l_b_TriggerCorrData             :BOOL;				//Hilfsvariable für Datenkorrektur
+	 l_b_GotoNextState               :BOOL;			//Variable für die Automatikschrittkette, Weiterschaltbedingung/Transition erfüllt
+	 l_b_AutoActive                  :BOOL;			//Baugruppe Automatik Aktiv
+	 l_b_AutoFw                      :BOOL;			//Ansteuerung Förderer Vorwärts
+	 l_b_AutoBw                      :BOOL;			//Ansteuerung Förderer Rückwärts
+	 l_b_TriggerCorrData             :BOOL;			//Hilfsvariable für Datenkorrektur
 	{attribute 'OPC.UA.DA' := '1'}
-	 l_b_ConveyorSensor1             :BOOL;				//entprelltes/Invertiertes Signal Sensor 1
+	 l_b_ConveyorSensor1             :BOOL;			//entprelltes/Invertiertes Signal Sensor 1
 	{attribute 'OPC.UA.DA' := '1'}
-	 l_b_ConveyorSensor2             :BOOL;				//entprelltes/Invertiertes Signal Sensor 2
+	 l_b_ConveyorSensor2             :BOOL;			//entprelltes/Invertiertes Signal Sensor 2
 	
-	 l_b_AutoStopperDown             :BOOL;				//Ansteuerung Stopper TRUE := ab; FALSE := auf;
+	 l_b_AutoStopperDown             :BOOL;			//Ansteuerung Stopper TRUE := ab; FALSE := auf;
 	{attribute 'OPC.UA.DA' := '1'}
-	 l_b_StopperInPosOut             :BOOL;				//entprelltes Sensor Signal Stopper oben
+	 l_b_StopperInPosOut             :BOOL;			//entprelltes Sensor Signal Stopper oben
 	{attribute 'OPC.UA.DA' := '1'}
-	 l_b_StopperInPosIn              :BOOL;				//entprelltes Sensor Signal Stopper unten
+	 l_b_StopperInPosIn              :BOOL;			//entprelltes Sensor Signal Stopper unten
 
-	 l_b_MinTransportTimeOk          :BOOL;				//Minimale Transportzeit überschritten			
-	 l_b_VelSlow                     :BOOL;				//Umschaltung Geschwindigkeit nVelSlow
-	 l_i_Vel                         :INT;				//aktuelle Sollgeschwindigkeit
-	 l_b_TransportActive             :BOOL;				//Transport aktiv
-	 l_b_ExtStationFinished          :BOOL;				//Station Aktion beendet
-	 l_b_ErrDatenGeloescht           :BOOL;				//Err Variable wenn Daten auf dem Platz gelöscht wurden
+	 l_b_MinTransportTimeOk          :BOOL;			//Minimale Transportzeit überschritten			
+	 l_b_VelSlow                     :BOOL;			//Umschaltung Geschwindigkeit nVelSlow
+	 l_i_Vel                         :INT;			//aktuelle Sollgeschwindigkeit
+	 l_b_TransportActive             :BOOL;			//Transport aktiv
+	 l_b_ExtStationFinished          :BOOL;			//Station Aktion beendet
+	 l_b_ErrDatenGeloescht           :BOOL;			//Err Variable wenn Daten auf dem Platz gelöscht wurden
 
 	{attribute 'OPC.UA.DA' := '1'}
 	 l_stc_ItemInfDrive		: stc_FxCompItemInfo;	// Item Info Antrieb Förderer
@@ -267,20 +264,6 @@ l_fb_FxCmdToAutoCycle(
 //Betriebsmodus angewählt
 l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
 
-//Nachlaufzeit, Sensor 1 Band anfang, Lichttaster
-l_fb_TonSensor1(IN:=l_b_ConveyorSensor1Occupied,PT:=ip_t_DelConveyorOccupied);
-//Wert wird nur übernommen wenn Bedienerschutz geschlossen
-IF l_b_PeriEnable THEN
-	l_b_ConveyorSensor1 := l_fb_TonSensor1.Q;
-END_IF
-
-//Nachlaufzeit, Sensor 2 Band Ende, Lichttaster
-l_fb_TonSensor2(IN:=l_b_ConveyorSensor2Occupied,PT:=ip_t_DelConveyorOccupied);
-//Wert wird nur übernommen wenn Bedienerschutz geschlossen
-IF l_b_PeriEnable THEN
-	l_b_ConveyorSensor2 := l_fb_TonSensor2.Q;
-END_IF
-
 //Minimale Transportzeit erreicht
 l_fb_TonMinTransTime(i_b_In:= (l_b_AutoFw OR l_b_AutoBw) AND l_b_AutoActive, i_t_Pt:= ip_t_MinTransportTime);
 IF l_fb_TonMinTransTime.o_b_Q THEN
@@ -296,7 +279,7 @@ l_fb_TpCorrData(IN:= i_b_CorrDataReq, PT:= T#500MS, Q=> i_b_CorrDataReq);
 //Dalettendaten an OPC UA Struct übergeben
 l_stc_DisplayProdDat := io_stc_ProdDat;
 
-l_fb_TofConveyorEmpty(IN:= l_b_ConveyorSensor1 OR l_b_ConveyorSensor2, PT:= ip_t_DelConveyorEmpty, Q=> o_b_PlaceOccupied);
+l_fb_TofConveyorEmpty(IN:= l_b_ConveyorSensor1Occupied OR l_b_ConveyorSensor2Occupied, PT:= ip_t_DelConveyorEmpty, Q=> o_b_PlaceOccupied);
 
 //Sollgeschwindigkeit übergeben
 IF l_b_VelSlow THEN
@@ -393,10 +376,10 @@ END_IF;
 //Antriebförderer
 l_fb_Drive1(
 	//Eingänge
-	i_i_HandFuncNoStart		:= i_i_HandFuncNoStart, 
+	i_i_HandFuncNoStart	:= i_i_HandFuncNoStart, 
 	i_str_ReplacementBMK	:= i_str_ReplacementBMK,
 	i_b_ModeSingle			:= , 
-	i_b_AutoActive			:= l_b_AutoActive, 
+	i_b_AutoActive			:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto, 
 	i_b_AutoFW				:= , 
 	i_b_AutoBW				:= , 
 	i_ref_b_Fw				:= o_b_Fw, 
@@ -407,7 +390,7 @@ l_fb_Drive1(
 	i_b_CheckDrive			:= i_b_ConfigCheckDrive, 
 	i_b_CheckTOut			:= i_b_ConfigCheckTransportTime, 
 	ip_t_DelDriveErr		:= , 
-	ip_t_DelTOutErr			:= ,
+	ip_t_DelTOutErr		:= ,
 	
 	//Ausgänge
 	o_stc_ItemInfo				=> l_stc_ItemInfDrive, 
@@ -484,6 +467,8 @@ l_fb_Stopper(
 	ip_b_ShowDetailErr				:= TRUE, 
 	ip_t_DelEndPos					:= ip_t_DelCylInPos, 
 	ip_t_TimeOutEndPos				:= , 
+	ip_t_TimeOutCyclicMonitoring 	:= ip_t_TimeOutCyclicMonitoring,
+	ip_t_DelayCyclicMonitoring		:= ip_t_DelayCyclicMonitoring,
 	ip_t_RefillPulse				:= , 
 	ip_t_DelFillOK					:= , 
 	ip_t_FillUndefPulse				:= T#0S, 
@@ -588,7 +573,7 @@ CASE lp_i_State OF
 		END_IF;
 		
 		//Auto aktiv ?
-		IF (NOT l_b_ModeAutoActive) THEN 
+		IF (NOT l_b_ModeAutoActive) AND NOT i_b_OptionTransportOnly THEN 
 			lp_i_State:= 0;			
 			op_i_TransferMode := lc_i_TransferReady;			
 		END_IF;
@@ -597,7 +582,7 @@ CASE lp_i_State OF
 	//------------------------------------------------------
 	//Produkt eintakten von Seite 1, vorwärts einfahren
 	10: //Stopper vorhanden?
-		IF i_b_OptionStopper THEN
+		IF i_b_OptionStopper AND NOT i_b_OptionTransportOnly THEN
 			l_b_AutoStopperDown := FALSE;
 			//transition
 			l_b_GotoNextState := l_b_StopperInPosOut;
@@ -642,7 +627,7 @@ CASE lp_i_State OF
 		END_IF;*)
 		
 	13: //Station vorhanden?
-		IF i_b_OptionStation THEN
+		IF i_b_OptionStation AND NOT i_b_OptionTransportOnly THEN
 			op_b_ExtStationRequest := TRUE;
 			//transition
 			l_b_GotoNextState:= TRUE;
@@ -671,7 +656,7 @@ CASE lp_i_State OF
 	//------------------------------------------------------
 	//Produkt eintakten von Seite 2, rückwärts einfahren
 	30: //Stopper vorhanden?
-		IF i_b_OptionStopper THEN
+		IF i_b_OptionStopper AND NOT i_b_OptionTransportOnly THEN
 			l_b_AutoStopperDown := TRUE;
 			//transition
 			l_b_GotoNextState := l_b_StopperInPosIn;
@@ -729,7 +714,7 @@ CASE lp_i_State OF
 	//------------------------------------------------------
 	//Produkt austakten nach Seite 1, rückwärts ausfahren
 	100: //Stoppper vorhanden?
-		IF i_b_OptionStopper THEN
+		IF i_b_OptionStopper AND NOT i_b_OptionTransportOnly THEN
 			l_b_AutoStopperDown := TRUE;
 			//transition
 			l_b_GotoNextState := l_b_StopperInPosIn;
@@ -760,14 +745,13 @@ CASE lp_i_State OF
 		END_IF;
 		
 	103: //Ende
-		l_b_TransportActive := FALSE;
 		op_i_TransferMode := lc_i_TransferReady;
 		lp_i_State:=0; //Zurück in Grundstellung
 		
 	//------------------------------------------------------
 	//Produkt austakten nach Seite 2, vorwärts ausfahren
 	120: //Stopper vorhanden?
-		IF i_b_OptionStopper THEN
+		IF i_b_OptionStopper AND NOT i_b_OptionTransportOnly THEN
 			l_b_AutoStopperDown := TRUE;
 			//transition
 			l_b_GotoNextState := l_b_StopperInPosIn;
@@ -870,8 +854,8 @@ IF op_i_TransferMode < 1 THEN
 END_IF;
 
 //MoveEnable TransferPar
-o_stc_OutTransferPar1.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
-o_stc_OutTransferPar2.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
+o_stc_OutTransferPar1.b_MoveEnable:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto;
+o_stc_OutTransferPar2.b_MoveEnable:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto;
 
 
 IF i_b_ExtCmdActive THEN
@@ -941,18 +925,26 @@ END_CASE;
 // Sensor Föreder Anfang belegt
 l_fb_Sensor1Occupied(
 	i_ref_b_Signal			:= i_ref_b_ConveyorSensor1Occupied,
-	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
-	i_b_SignalNegation		:= i_b_ConfigSensor1NO,
+	i_t_DebounceTime		:= ip_t_DelConveyorOccupied,
+	i_ref_stc_MsgControl := o_stc_MessageControl,
+	i_b_SignalNegation	:= i_b_ConfigSensor1NO,
 	i_str_ReplacementBMK	:= i_str_ReplacementBMK, 
 	o_b_Signal				=> l_b_ConveyorSensor1Occupied);
 
 // Sensor Föreder Ende belegt
 l_fb_Sensor2Occupied(
 	i_ref_b_Signal			:= i_ref_b_ConveyorSensor2Occupied, 
-	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
-	i_b_SignalNegation		:= i_b_ConfigSensor2NO,
+	i_t_DebounceTime		:= ip_t_DelConveyorOccupied,
+	i_ref_stc_MsgControl := o_stc_MessageControl,
+	i_b_SignalNegation	:= i_b_ConfigSensor2NO,
 	i_str_ReplacementBMK	:= i_str_ReplacementBMK, 
-	o_b_Signal				=> l_b_ConveyorSensor2Occupied);]]></ST>
+	o_b_Signal				=> l_b_ConveyorSensor2Occupied);
+	
+// Signal nur bei geschlossenem Schutz übernehmen
+IF l_b_PeriEnable THEN
+	l_b_ConveyorSensor1Occupied := l_fb_Sensor1Occupied.o_b_Signal;
+	l_b_ConveyorSensor2Occupied := l_fb_Sensor2Occupied.o_b_Signal;
+END_IF]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_Init" Id="{c1d10841-a3e1-40c0-a911-e1ebb0e42076}">
@@ -1151,7 +1143,7 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.A_General">
-      <LineId Id="2" Count="59" />
+      <LineId Id="2" Count="45" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.A_Init">
@@ -1163,17 +1155,15 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.A_Item">
-      <LineId Id="2" Count="35" />
-      <LineId Id="53" Count="0" />
-      <LineId Id="38" Count="14" />
+      <LineId Id="54" Count="51" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.A_ItemStopper">
-      <LineId Id="2" Count="59" />
+      <LineId Id="2" Count="61" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.A_SFC_Auto">
-      <LineId Id="2" Count="315" />
+      <LineId Id="318" Count="314" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.A_SFC_Reset">
@@ -1181,11 +1171,11 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.A_TransferMode">
-      <LineId Id="2" Count="66" />
+      <LineId Id="69" Count="66" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.M_InDefinition">
-      <LineId Id="3" Count="14" />
+      <LineId Id="3" Count="22" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.M_Init">
@@ -1193,37 +1183,7 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.M_MsgErr">
-      <LineId Id="3" Count="10" />
-      <LineId Id="22" Count="4" />
-      <LineId Id="165" Count="0" />
-      <LineId Id="167" Count="5" />
-      <LineId Id="166" Count="0" />
-      <LineId Id="29" Count="10" />
-      <LineId Id="48" Count="4" />
-      <LineId Id="174" Count="6" />
-      <LineId Id="173" Count="0" />
-      <LineId Id="56" Count="17" />
-      <LineId Id="82" Count="3" />
-      <LineId Id="182" Count="5" />
-      <LineId Id="190" Count="0" />
-      <LineId Id="188" Count="1" />
-      <LineId Id="191" Count="1" />
-      <LineId Id="181" Count="0" />
-      <LineId Id="89" Count="11" />
-      <LineId Id="109" Count="4" />
-      <LineId Id="193" Count="0" />
-      <LineId Id="195" Count="0" />
-      <LineId Id="194" Count="0" />
-      <LineId Id="114" Count="10" />
-      <LineId Id="133" Count="4" />
-      <LineId Id="205" Count="0" />
-      <LineId Id="197" Count="0" />
-      <LineId Id="196" Count="0" />
-      <LineId Id="138" Count="10" />
-      <LineId Id="157" Count="4" />
-      <LineId Id="215" Count="0" />
-      <LineId Id="206" Count="0" />
-      <LineId Id="162" Count="0" />
+      <LineId Id="3" Count="139" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftFoerderer.M_MsgWarn">

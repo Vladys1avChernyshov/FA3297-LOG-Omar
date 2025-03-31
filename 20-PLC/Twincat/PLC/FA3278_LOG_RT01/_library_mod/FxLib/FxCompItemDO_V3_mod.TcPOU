@@ -41,7 +41,7 @@ VAR_INPUT
 	i_b_Disable             	: BOOL;	// Verriegelungsbedingung: setzt Ausgang ggf. wieder auf 0 zurück (unabhängig vom eingestellten Mode)
 	i_b_DisableOn           	: BOOL;	// Verriegelungsbedingung für Einschaltvorgang (nur relevant für Modus 'statisch') 
 	i_b_DisableOff          	: BOOL;	// Verriegelungsbedingung für Ausschaltvorgang (nur relevant für Modus 'statisch')
-	i_ref_b_On					: REFERENCE TO BOOL;	// Reference zu physik. Ausgang
+	i_ref_b_On						: REFERENCE TO BOOL;	// Reference zu physik. Ausgang
 END_VAR
 
 VAR PERSISTENT
@@ -73,14 +73,6 @@ VAR
 	l_fb_RsOnDyn        	: RS;
 	   
 	l_b_On	: BOOL;	// Lokale Variable für Ausgang
-
-	l_fb_ExtractBMKInfo		: FxGetRefInfo_V1;	// Baustein zur Erfassung der Variableninfos der physischen Ein- und Ausgänge
-	l_str_BMKDigOut			: STRING;			// BMK Sensor Position Eingefahren
-	l_str_BMKErr			: STRING;			// BMK Extrahieren/ReadSymInfo Fehlertext
-	l_b_VarInfoDone			: BOOL;				// Variablen Info wurde ausgelesen
-	l_i_StepCount			: INT;				// Schrittzähler
-	l_i_CurrentVar			: INT;				// Aktuell auszulesende Variable
-  	l_b_ReadBMKErr			: BOOL;				// Fehler beim ermitteln der BMK, Info setzen
 	
 	// Messages
 	// --- Info ---
@@ -90,6 +82,10 @@ VAR
 	l_fb_MessageSetOnLocked		: FxMessage_V1;	// Warnung: Ausgang setzen verriegelt
 	l_fb_MessageSetOffLocked	: FxMessage_V1;	// Warnung: Ausgang rücksetzen verriegelt
 	// --- Errors ---
+
+	//Lokale Physikalische Ausgangsvariablen FBs	
+	 l_fb_On              	: FxOWithBmk;		// fb_IO Ventil Saugen
+
 END_VAR
 
 VAR CONSTANT
@@ -124,15 +120,8 @@ IF LEN(o_str_Diag)=0 THEN
 	END_IF
 END_IF
 
-// BMKs auslesen
-M_GetBMK();
-
-// Wenn BMKs gelesen wurden, Message Methoden aufrufen
-IF l_b_VarInfoDone
-THEN
-	M_MsgInfo();
-	M_MsgWarn();
-END_IF
+M_MsgInfo();
+M_MsgWarn();
 
 // Ausgangsreferenzen setzen
 M_OutDefinition();]]></ST>
@@ -2933,108 +2922,6 @@ END_IF
         <ST><![CDATA[i_b_AutoOn := TRUE;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_GetBMK" Id="{b68bf627-0675-4a38-86b1-289a24c1934d}" FolderPath="_Protected\">
-      <Declaration><![CDATA[// Methode, um BMK der Ein- und Ausgangsreferenzen auszulesen
-METHOD PROTECTED M_GetBMK : BOOL
-
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// Auslesen der Variablen Info der Inputs/Outputs
-CASE l_i_StepCount OF
-	
-	0:	// idle
-	
-		// Bausteinstart zurück setzen
-		l_fb_ExtractBMKInfo.i_b_Start := FALSE;
-		// Variablen Zähler zurück setzen
-		l_i_CurrentVar := 0;
-		// BMK Infos noch nicht ausgelesen
-		IF NOT l_b_VarInfoDone
-		THEN
-			// Config Error Meldung löschen
-			l_fb_MessageConfigErr.M_Delete();
-			l_b_ReadBMKErr := FALSE;
-			// CurrentVar auf 1 setzen und nächster Schritt
-			l_i_CurrentVar	:= 1;
-			l_i_StepCount 	:= 1;
-		END_IF
-	
-	1:	// Var Info auslesen starten
-
-		// Baustein starten
-		l_fb_ExtractBMKInfo.i_b_Start := TRUE;
-		
-		// Warte bis Baustein läuft
-		IF l_fb_ExtractBMKInfo.o_b_Busy
-		THEN
-			// Startsignal zurück nehmen, nächster Schritt
-			l_fb_ExtractBMKInfo.i_b_Start := FALSE;
-			l_i_StepCount := 2;
-		END_IF
-		
-	2:	// warte bis Var Info gelesen
-	
-		//Baustein nicht mehr aktiv
-		IF NOT l_fb_ExtractBMKInfo.o_b_Busy
-		THEN
-			// BMK der aktuellen Variable speichern
-			CASE l_i_CurrentVar OF
-				1:	// Ausgang
-				
-					// VarInfo gelesen, BMK extrahieren
-					IF l_fb_ExtractBMKInfo.o_b_Done
-					THEN
-						l_str_BMKDigOut :=	F_ExtractBMK(
-												i_str_BMKComment	:= l_fb_ExtractBMKInfo.o_stc_Info.symComment,
-												o_b_ReadErr			=> l_b_ReadBMKErr);
-						// BMK Read Fehler erfassen
-						IF l_b_ReadBMKErr
-						THEN
-							// Wenn es keine Replacement BMK gibt, Error String setzen, ansonsten Replacement BMK setzen und Error zurück nehmen
-							IF i_str_ReplacementBMK = ''
-							THEN
-								l_str_BMKErr := l_str_BMKDigOut;
-							ELSE
-								l_str_BMKDigOut		:= i_str_ReplacementBMK;
-								l_b_ReadBMKErr		:= FALSE;
-							END_IF
-						END_IF
-					// BMK konnte nicht gelesen werden, BMK Error speichern
-					ELSIF l_fb_ExtractBMKInfo.o_b_Err
-					THEN
-						l_b_ReadBMKErr	:= TRUE;
-						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle
-						THEN
-							l_str_BMKDigOut 	:= gvBMKErrors.gc_str_NotLinked;
-							l_str_BMKErr		:= gvBMKErrors.gc_str_NotLinked;
-						ELSE
-							l_str_BMKDigOut 	:= gvBMKErrors.gc_str_ErrDigOut;
-							l_str_BMKErr		:= gvBMKErrors.gc_str_ErrDigOut;
-						END_IF
-					END_IF
-			END_CASE
-			
-			// Nächste Variable, nächster Schritt
-			l_i_CurrentVar	:= l_i_CurrentVar + 1;
-			// Alle BMKs gelesen, Done Bit setzen, zurück zu idle step
-			IF l_i_CurrentVar > lc_i_NoOfBMKToRead
-			THEN
-				l_b_VarInfoDone	:= TRUE;
-				l_i_StepCount	:= 0;
-			ELSE
-				l_i_StepCount	:= 1;
-			END_IF
-		END_IF
-END_CASE
-// Aktuelle Variable festlegen
-CASE l_i_CurrentVar OF
-	1:	// Ausgang
-		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_b_On);
-	ELSE
-		l_fb_ExtractBMKInfo();
-END_CASE]]></ST>
-      </Implementation>
-    </Method>
     <Method Name="M_Init" Id="{6f55f9e7-32d9-4780-a2d0-e098a9112f1f}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 ]]></Declaration>
@@ -3054,29 +2941,29 @@ METHOD PROTECTED M_MsgInfo : BOOL
       <Implementation>
         <ST><![CDATA[// --- Info ---
 // Fehler Lesen/Extrahieren BMK/SymbolInfo
-IF NOT l_fb_MessageConfigErr.P_IsSetUp
-THEN
-	l_fb_MessageConfigErr.M_SetupInfo(
-		i_di_MsgNo				:= 10000,
-		i_str_Text				:= 'Fehler ReadSymbolInfo/BMK',
-		i_t_DelayOn				:= T#0MS,
-		i_t_DelayOff			:= T#0MS,
-		i_str_WildCard			:= F_BuildWcString(
-									i_str_Wildcard1	:= l_str_BMKErr,
-									i_str_Wildcard2	:= l_str_Path,
-									i_str_Wildcard3	:= '',
-									i_str_Wildcard4	:= '',
-									i_str_Wildcard5	:= '',
-									i_str_Wildcard6	:= '',
-									i_str_Wildcard7	:= '',
-									i_str_Wildcard8	:= ''),
-		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
-END_IF
-
-l_fb_MessageConfigErr(i_b_Activate := l_b_ReadBMKErr);
-
-// Info Sammelflag bilden
-o_stc_ItemInfo.b_Inf	:= l_fb_MessageConfigErr.P_IsActive;]]></ST>
+//IF NOT l_fb_MessageConfigErr.P_IsSetUp
+//THEN
+//	l_fb_MessageConfigErr.M_SetupInfo(
+//		i_di_MsgNo				:= 10000,
+//		i_str_Text				:= 'Fehler ReadSymbolInfo/BMK',
+//		i_t_DelayOn				:= T#0MS,
+//		i_t_DelayOff			:= T#0MS,
+//		i_str_WildCard			:= F_BuildWcString(
+//									i_str_Wildcard1	:= l_str_BMKErr,
+//									i_str_Wildcard2	:= l_str_Path,
+//									i_str_Wildcard3	:= '',
+//									i_str_Wildcard4	:= '',
+//									i_str_Wildcard5	:= '',
+//									i_str_Wildcard6	:= '',
+//									i_str_Wildcard7	:= '',
+//									i_str_Wildcard8	:= ''),
+//		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+//END_IF
+//
+//l_fb_MessageConfigErr(i_b_Activate := l_b_ReadBMKErr);
+//
+//// Info Sammelflag bilden
+//o_stc_ItemInfo.b_Inf	:= l_fb_MessageConfigErr.P_IsActive;]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MsgWarn" Id="{da3041e3-9e93-403d-bafc-fb9e59b5ed79}" FolderPath="_Protected\">
@@ -3100,7 +2987,7 @@ END_IF
 
 l_fb_MessageLocked(
 	i_b_Activate 		:= l_b_HandOn AND i_b_Disable,
-	i_str_DynWildcard_1 := l_str_BMKDigOut
+	i_str_DynWildcard_1 := l_fb_On.o_str_BMK
 );
 
 // Ausgang einschalten verriegelt
@@ -3118,7 +3005,7 @@ END_IF
 
 l_fb_MessageSetOnLocked(
 	i_b_Activate 		:= l_b_HandOn AND i_b_DisableOn,
-	i_str_DynWildcard_1 := l_str_BMKDigOut
+	i_str_DynWildcard_1 := l_fb_On.o_str_BMK
 );
 					
 // Ausgang ausschalten verriegelt
@@ -3136,7 +3023,7 @@ END_IF
 
 l_fb_MessageSetOffLocked(
 	i_b_Activate 		:= l_b_HandOn AND i_b_DisableOff,
-	i_str_DynWildcard_1 := l_str_BMKDigOut
+	i_str_DynWildcard_1 := l_fb_On.o_str_BMK
 );
 
 
@@ -3153,86 +3040,12 @@ METHOD PROTECTED M_OutDefinition : BOOL
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Referenzen physikalische Ausgänge überprüfen
-IF __ISVALIDREF(i_ref_b_On)
-THEN
-	i_ref_b_On	:= l_b_On;
-END_IF]]></ST>
+// Ausgang
+l_fb_On(	
+	i_b_Signal 				:=	l_b_On,
+	i_ref_b_Signal 		:= i_ref_b_On, 
+	i_str_ReplacementBMK := i_str_ReplacementBMK);]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="FxCompItemDO_V3_mod">
-      <LineId Id="3" Count="25" />
-      <LineId Id="175" Count="8" />
-      <LineId Id="174" Count="0" />
-      <LineId Id="172" Count="1" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemDO_V3_mod.A_HandAction">
-      <LineId Id="2" Count="26" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemDO_V3_mod.M_AutoOff">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemDO_V3_mod.M_AutoOn">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemDO_V3_mod.M_GetBMK">
-      <LineId Id="6" Count="11" />
-      <LineId Id="140" Count="0" />
-      <LineId Id="139" Count="0" />
-      <LineId Id="181" Count="0" />
-      <LineId Id="18" Count="29" />
-      <LineId Id="174" Count="5" />
-      <LineId Id="185" Count="6" />
-      <LineId Id="180" Count="0" />
-      <LineId Id="48" Count="3" />
-      <LineId Id="143" Count="0" />
-      <LineId Id="52" Count="2" />
-      <LineId Id="141" Count="0" />
-      <LineId Id="55" Count="1" />
-      <LineId Id="142" Count="0" />
-      <LineId Id="57" Count="1" />
-      <LineId Id="110" Count="17" />
-      <LineId Id="134" Count="1" />
-      <LineId Id="5" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemDO_V3_mod.M_Init">
-      <LineId Id="3" Count="4" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemDO_V3_mod.M_MsgInfo">
-      <LineId Id="10" Count="7" />
-      <LineId Id="20" Count="12" />
-      <LineId Id="5" Count="0" />
-      <LineId Id="36" Count="1" />
-      <LineId Id="35" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemDO_V3_mod.M_MsgWarn">
-      <LineId Id="5" Count="0" />
-      <LineId Id="32" Count="0" />
-      <LineId Id="9" Count="1" />
-      <LineId Id="12" Count="4" />
-      <LineId Id="19" Count="0" />
-      <LineId Id="17" Count="1" />
-      <LineId Id="11" Count="0" />
-      <LineId Id="35" Count="0" />
-      <LineId Id="34" Count="0" />
-      <LineId Id="36" Count="0" />
-      <LineId Id="85" Count="0" />
-      <LineId Id="84" Count="0" />
-      <LineId Id="33" Count="0" />
-      <LineId Id="46" Count="14" />
-      <LineId Id="82" Count="1" />
-      <LineId Id="61" Count="0" />
-      <LineId Id="63" Count="14" />
-      <LineId Id="81" Count="0" />
-      <LineId Id="80" Count="0" />
-      <LineId Id="89" Count="3" />
-      <LineId Id="88" Count="0" />
-      <LineId Id="93" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItemDO_V3_mod.M_OutDefinition">
-      <LineId Id="6" Count="4" />
-    </LineIds>
   </POU>
 </TcPlcObject>

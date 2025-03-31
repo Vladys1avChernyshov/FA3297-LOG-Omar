@@ -1,0 +1,815 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="OrderManager_V1" Id="{2e7a9986-5765-4a6d-b757-a378e34a3fd6}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Funktionsbaustein Auftragsstart
+==========================================================
+- errLoad: Fehler beim Auslesen
+
+:V1_231108_TB:
++ Bausteinerstellung
++ Integration Pal-Schema-Anwahl an FlexOP
+
+*(c) 2023 FPT Systems GmbH*
+==========================================================
++ hinzugefügt | * geändert | - gelöscht
+==========================================================
+*)
+
+FUNCTION_BLOCK OrderManager_V1 EXTENDS FxComponent_V2_mod
+
+VAR_IN_OUT
+	   io_stc_FlexPackDat                  :stc_FlexPackDat; 
+	   io_stc_OrderDat                     :stc_OrderDat; 
+END_VAR
+
+VAR_INPUT
+
+	   i_b_OrderAbortEnable                :BOOL;	//Auftragsabbruch freigegeben	    	
+	
+	   i_b_PdmReady                        :BOOL;			//PDM und Addin sind bereit
+	   i_b_PdmError                        :BOOL;			//Fehler bei Anwhl PDM
+	   i_str_PdmLoaded                     :STRING;		//Geladene Auftragsnummer
+
+	   i_b_FlexPackReady                   :BOOL;			//FB FlexPack und Addin sind bereit
+	   i_di_FlexPackErrorCode              :DINT;			//Fehler FlexPack
+
+	   i_str_Palettierschema               :STRING;		//Name des Pal-Schemas
+	   i_i_Palettierhoehe                  :INT;			//Palettierhöhe in Anzahl Lagen
+	   i_i_Palettentyp                     :INT;			//Palettentype
+	   i_i_ProductType                     :INT; 			//Product Type 1 = Karton; 2 = EcoPack, 3 = EcoBox
+	   i_i_Stapellasche                    :INT;		//Bei EcoPack/Box gibt es eine Eintauchtiefe die ab der 2 Lage berücksichtigt werden muss
+
+                                    		
+END_VAR
+
+VAR_OUTPUT
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_ErrorCode                      :DINT;			//Fehlercode zum aktuell anliegenden Fehler (0=OK)
+	{attribute 'OPC.UA.DA' := '1'}                                                                
+	   o_di_WarnCode                       :DINT;         //Warncode zum aktuell anliegenden Fehler (0=OK)  
+	{attribute 'OPC.UA.DA' := '1'}                                                                
+	   o_di_InfoCode                       :DINT;         //Infocode zum aktuell anliegenden Fehler (0=OK)  
+
+END_VAR
+
+VAR
+	
+	   l_b_GoToNextState                   :BOOL;
+	   l_b_Error                           :BOOL;
+
+	   l_b_ErrFlexPackLoad                 :BOOL;			//Fehler beim Laden an FlexPack
+	   l_b_ErrCheckAuftragsnummer          :BOOL;
+	   l_b_ErrCheckPalettierschema         :BOOL;
+	   l_b_ErrCheckPalettierhoehe          :BOOL;
+	   l_b_ErrCheckPalettentyp             :BOOL;
+	   l_b_ErrFlexPackNotReady             :BOOL;
+	   l_b_ErrPdmLoad                      :BOOL;
+	   l_b_ErrPdmNotReady                  :BOOL;
+
+	   l_b_WrnOrderStartActive             :BOOL;
+
+	   l_fb_TonDelClearingEnd              :TON;
+	   l_fb_TonDelClearingSetupEnd         :TON;
+	   l_fb_TonTimeOutFlexPack             :TON;
+
+	   l_fb_ErrorCode                      :FxMultiBoolToDInt_V3;
+	   l_fb_WarnCode                       :FxMultiBoolToDInt_V3;
+	   l_fb_InfoCode                       :FxMultiBoolToDInt_V3;
+	   l_fb_InfoAuftragInaktiv             :FxCompMsgInf_V2;
+	   l_fb_WrnClearingActive              :FxCompMsgWrn_V2;
+	   l_fb_WrnOrderStartActive            :FxCompMsgWrn_V2;
+	   l_fb_ErrCheckAuftragsnummer         :FxCompMsgErr_V2;
+	   l_fb_ErrCheckPalettierschema        :FxCompMsgErr_V2;
+	   l_fb_ErrCheckPalettierhoehe         :FxCompMsgErr_V2;
+	   l_fb_ErrCheckPalettentyp            :FxCompMsgErr_V2;
+	   l_fb_ErrFlexPackLoad                :FxCompMsgErr_V2;
+	   l_fb_ErrFlexPackNotReady            :FxCompMsgErr_V2;
+	   l_fb_InfoAuftragAktiv               :FxCompMsgInf_V2;
+	   l_fb_RTrig_AuftragAktiv             :R_TRIG;
+	   l_fb_InfoAuftragPausiert            :FxCompMsgInf_V2;
+	   l_fb_ErrPdmNotReady                 :FxCompMsgErr_V2;
+	   l_fb_ErrPdmLoad                     :FxCompMsgErr_V2;
+	   l_fb_WrnClearingSetupActive         :FxCompMsgWrn_V2;
+	   l_fb_WrnWaitClearingStart           :FxCompMsgWrn_V2;
+	   l_fb_WrnWaitClearingSetupStart      :FxCompMsgWrn_V2;
+	   l_fb_WrnWaitClearingHandshake       :FxCompMsgWrn_V2;
+	   l_fb_WrnWaitClearingSetupHandshake  :FxCompMsgWrn_V2;
+	   l_fb_WrnWaitOrderStartHandshake     :FxCompMsgWrn_V2;
+	   l_b_FlexOpStartPressed              :BOOL;
+	   l_b_FlexOpStopPressed               :BOOL;
+	   l_b_FlexOpClearingPressed           :BOOL;
+	   l_b_WrnOrderAborted                 :BOOL;
+	   l_i_I                               :INT;
+	   l_fb_WrnOrderAborted                :FxCompMsgWrn_V2;
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+o_stc_StatusPar.b_InitialPosition:=TRUE;
+
+A_OrderManager();
+A_MsgError();
+A_MsgWarn();
+A_MsgInfo();
+]]></ST>
+    </Implementation>
+    <Action Name="A_LoadOrderDat" Id="{d48270b4-5c3c-44e3-9cc5-34d395575fbc}">
+      <Implementation>
+        <ST><![CDATA[//Laden aller Auftragsdaten
+io_stc_OrderDat.str_Palettierschema	   := i_str_Palettierschema;
+io_stc_OrderDat.i_Palettierhoehe	      := i_i_Palettierhoehe;
+io_stc_OrderDat.i_PalettenTyp		      := i_i_Palettentyp;
+io_stc_OrderDat.i_ProductType      	   := i_i_ProductType;
+io_stc_OrderDat.i_Stapellasche         := i_i_Stapellasche;
+io_stc_OrderDat.stc_CaseDat.i_Length	:= io_stc_FlexPackDat.stc_StationPar.i_Length;
+io_stc_OrderDat.stc_CaseDat.i_Width		:= io_stc_FlexPackDat.stc_StationPar.i_Width;
+io_stc_OrderDat.stc_CaseDat.i_Height	:= io_stc_FlexPackDat.stc_StationPar.i_Height;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgError" Id="{231c78cb-0acc-4302-9cea-2722b8b3ad57}">
+      <Implementation>
+        <ST><![CDATA[//Fehler Überprüfung Auftragsnummer
+l_fb_ErrCheckAuftragsnummer(i_b_Activate:= l_b_ErrCheckAuftragsnummer);
+	
+//Fehler Überprüfung Palettierschma
+l_fb_ErrCheckPalettierschema(i_b_Activate:= l_b_ErrCheckPalettierschema);
+	
+//Fehler Überprüfung Palettierhöhe
+l_fb_ErrCheckPalettierhoehe(i_b_Activate:= l_b_ErrCheckPalettierhoehe);
+	
+//Fehler überprüfung Palettentyp
+l_fb_ErrCheckPalettentyp(i_b_Activate:= l_b_ErrCheckPalettentyp);
+
+//Fehler PDM nicht bereit
+l_fb_ErrPdmNotReady(i_b_Activate:= l_b_ErrPdmNotReady);
+
+//Fehler beim Laden PDM
+l_fb_ErrPdmLoad(i_b_Activate:= l_b_ErrPdmLoad);
+
+//Fehler FlexPack nicht bereit
+l_fb_ErrFlexPackNotReady(i_b_Activate:= l_b_ErrFlexPackNotReady);
+
+//Fehler beim Laden des Pal-Schema
+l_fb_ErrFlexPackLoad(i_b_Activate:= l_b_ErrFlexPackLoad);
+
+//Fehlermeldungen an ErrorCode
+l_fb_ErrorCode(
+	i_b_Bit0:= l_fb_ErrCheckAuftragsnummer.o_b_Active, 
+	i_b_Bit1:= l_fb_ErrCheckPalettierschema.o_b_Active, 
+	i_b_Bit2:= l_fb_ErrCheckPalettierhoehe.o_b_Active, 
+	i_b_Bit3:= l_fb_ErrCheckPalettentyp.o_b_Active, 
+	i_b_Bit4:= l_fb_ErrPdmNotReady.o_b_Active, 
+	i_b_Bit5:= l_fb_ErrPdmLoad.o_b_Active, 
+	i_b_Bit6:= l_fb_ErrFlexPackNotReady.o_b_Active, 
+	i_b_Bit7:= l_fb_ErrFlexPackLoad.o_b_Active, 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_ErrorCode);
+
+(* Kopiervorlage
+//
+fbErrXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= ,
+	ResetOnErr:= , 
+	AllowQuitInModeHand:= , 
+	//Ausgänge
+	Q=> , 
+	gvPDM_PAL1.g_b_ResetReq=> , 
+	TrgOn=> );
+*)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgInfo" Id="{f27489ab-b78a-4e7b-ac03-b90405581939}">
+      <Implementation>
+        <ST><![CDATA[//Auftrag inaktiv
+l_fb_InfoAuftragInaktiv(i_b_Activate:= l_b_ModeAuto AND NOT (io_stc_OrderDat.i_State = 10) AND NOT (io_stc_OrderDat.i_State = 11) AND (o_di_WarnCode = 0));
+
+//Auftrag aktiv, Anzeige nur kurz beim Start
+l_fb_RTrig_AuftragAktiv(CLK:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 10));
+l_fb_InfoAuftragAktiv(i_b_Activate:= l_fb_RTrig_AuftragAktiv.Q);
+
+//Auftrag pausiert
+l_fb_InfoAuftragPausiert(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 11) AND (o_di_WarnCode = 0));
+
+//Infomeldungen an ErrorCode
+l_fb_InfoCode(
+	i_b_Bit0:= l_fb_InfoAuftragInaktiv.o_b_Active, 
+	i_b_Bit1:= l_fb_InfoAuftragAktiv.o_b_Active, 
+	i_b_Bit2:= l_fb_InfoAuftragPausiert.o_b_Active, 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= ,
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_InfoCode);
+
+(* Kopiervorlage
+//
+fbInfoXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= ,
+	i_i_i_eMode:= , 
+	i_t_DurPulse:= ,
+	//Ausgänge
+	Q=> );
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgWarn" Id="{ee6dddcc-18f1-45c8-bd66-4a9027be4bda}">
+      <Implementation>
+        <ST><![CDATA[//Auftrag Start aktiv
+//<<<<<<< Updated upstream
+l_fb_WrnOrderStartActive(i_b_Activate:= l_b_ModeAuto AND l_b_WrnOrderStartActive);
+
+//Warte auf Start Leerfahren
+//todo noch anzusteuern
+l_fb_WrnWaitClearingStart(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 99),i_t_DelOn:= T#1S);
+
+//Auftrag Leerfahren aktiv
+l_fb_WrnClearingActive(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 12));
+
+//Warte auf Signalhandshake Leerfahren
+l_fb_WrnWaitClearingHandshake(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 13),i_t_DelOn:= T#1S);
+
+//Warte auf Start Leerfahren + Rüsten
+//todo noch anzusteuern
+l_fb_WrnWaitClearingSetupStart(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 99),i_t_DelOn:= T#1S);
+
+//Auftrag Leerfahren und Rüsten aktiv
+l_fb_WrnClearingSetupActive(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 14));
+
+//Warte auf Signalhandshake Leerfahren + Rüsten, Start und Ende müssen zurück gesetzt sein
+l_fb_WrnWaitClearingSetupHandshake(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 15),i_t_DelOn:= T#1S);
+
+//Warte auf Signalhandshake Order Start, Order Start muss zurück gesetzt sein
+l_fb_WrnWaitOrderStartHandshake(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 16),i_t_DelOn:= T#1S);
+
+//Auftrag abgebrochen
+l_fb_WrnOrderAborted(i_b_Activate:= l_b_ModeAuto AND l_b_WrnOrderAborted);
+//=======
+l_fb_WrnOrderStartActive(i_b_Activate:= l_b_ModeAuto AND l_b_WrnOrderStartActive);
+
+//Warte auf Start Leerfahren
+//todo noch anzusteuern
+l_fb_WrnWaitClearingStart(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 99),i_t_DelOn:= T#1S);
+
+//Auftrag Leerfahren aktiv
+l_fb_WrnClearingActive(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 12));
+
+//Warte auf Signalhandshake Leerfahren
+l_fb_WrnWaitClearingHandshake(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 13),i_t_DelOn:= T#1S);
+
+//Warte auf Start Leerfahren + Rüsten
+//todo noch anzusteuern
+l_fb_WrnWaitClearingSetupStart(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 99),i_t_DelOn:= T#1S);
+
+//Auftrag Leerfahren und Rüsten aktiv
+l_fb_WrnClearingSetupActive(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 14));
+
+//Warte auf Signalhandshake Leerfahren + Rüsten, Start und Ende müssen zurück gesetzt sein
+l_fb_WrnWaitClearingSetupHandshake(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 15),i_t_DelOn:= T#1S);
+
+//Warte auf Signalhandshake Order Start, Order Start muss zurück gesetzt sein
+l_fb_WrnWaitOrderStartHandshake(i_b_Activate:= l_b_ModeAuto AND (io_stc_OrderDat.i_State = 16),i_t_DelOn:= T#1S);
+
+//Auftrag abgebrochen
+l_fb_WrnOrderAborted(i_b_Activate:= l_b_ModeAuto AND l_b_WrnOrderAborted);
+//>>>>>>> Stashed changes
+	
+//Warnmeldungen an WarnCode
+l_fb_WarnCode(
+	i_b_Bit0:= l_fb_WrnOrderStartActive.o_b_Active, 
+	i_b_Bit1:= l_fb_WrnWaitClearingStart.o_b_Active, 
+	i_b_Bit2:= l_fb_WrnClearingActive.o_b_Active, 
+	i_b_Bit3:= l_fb_WrnWaitClearingHandshake.o_b_Active, 
+	i_b_Bit4:= l_fb_WrnWaitClearingSetupStart.o_b_Active, 
+	i_b_Bit5:= l_fb_WrnClearingSetupActive.o_b_Active,
+	i_b_Bit6:= l_fb_WrnWaitClearingSetupHandshake.o_b_Active, 
+	i_b_Bit7:= l_fb_WrnWaitOrderStartHandshake.o_b_Active, 
+	i_b_Bit8:= l_fb_WrnOrderAborted.o_b_Active, 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_WarnCode);
+
+(* Kopiervorlage	
+//
+fbWarnXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= , 
+	eMode:= , 
+	t_DurPulse:= , 
+	eSignalMode:= , 
+	//Ausgänge
+	Q=> , 
+	eSignalState=> );
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_OrderManager" Id="{fccf6a4f-e1eb-49b1-a038-a7cd17c8e18a}">
+      <Implementation>
+        <ST><![CDATA[
+
+//Freigabe Auftragsabbruch
+io_stc_OrderDat.stc_FlexOpButtons.b_AbortEnable := i_b_OrderAbortEnable AND (io_stc_OrderDat.i_State > 0);
+
+//Auftragsabbruch
+IF io_stc_OrderDat.stc_FlexOpButtons.b_AbortEnable AND io_stc_OrderDat.stc_FlexOpButtons.b_AbortPressed THEN
+	io_stc_OrderDat.i_State := 0;
+	l_b_WrnOrderAborted := TRUE;
+	io_stc_OrderDat.stc_FlexOpButtons.b_AbortPressed := FALSE;
+END_IF
+
+//Speichern und gvFlexPack.g_b_Reset FlexOp-Taster
+l_b_FlexOpStartPressed := FALSE;
+IF io_stc_OrderDat.stc_FlexOpButtons.b_StartPressed THEN
+	l_b_FlexOpStartPressed := TRUE;
+	io_stc_OrderDat.stc_FlexOpButtons.b_StartPressed := FALSE;
+END_IF
+
+l_b_FlexOpStopPressed := FALSE;
+IF io_stc_OrderDat.stc_FlexOpButtons.b_StopPressed THEN
+	l_b_FlexOpStopPressed := TRUE;
+	io_stc_OrderDat.stc_FlexOpButtons.b_StopPressed := FALSE;
+END_IF
+
+IF io_stc_OrderDat.stc_FlexOpButtons.b_ClearingPressed THEN
+	l_b_FlexOpClearingPressed := TRUE;
+	io_stc_OrderDat.stc_FlexOpButtons.b_ClearingPressed := FALSE;
+END_IF
+
+//Fehler gvFlexPack.g_b_Reset (m_AuftragsDaten.nState bleibt)
+IF l_b_Error AND l_stc_ControlPar.stc_SysInfo.b_MsgConfirm THEN
+	l_b_ErrPdmLoad := FALSE;
+	l_b_ErrPdmNotReady := FALSE;
+	l_b_ErrFlexPackNotReady := FALSE;
+	l_b_ErrFlexPackLoad := FALSE;	
+	l_b_ErrCheckAuftragsnummer := FALSE;
+	l_b_ErrCheckPalettierschema := FALSE;
+	l_b_ErrCheckPalettierhoehe := FALSE;
+	l_b_ErrCheckPalettentyp := FALSE;
+	io_stc_OrderDat.i_State := 0;
+END_IF;
+
+//Verzögerung Leerfahren beendet
+l_fb_TonDelClearingEnd(IN:= io_stc_OrderDat.b_ClearingEnd, PT:= T#500MS);
+//Verzögerung Leerfahren und Rüsten beendet
+l_fb_TonDelClearingSetupEnd(IN:= io_stc_OrderDat.b_ClearingSetupEnd, PT:= T#500MS);
+//Time-Out FlexPack
+l_fb_TonTimeOutFlexPack(IN:= (io_stc_OrderDat.i_State = 3), PT:= T#5S);
+
+//Schrittkette für Auftragslogik
+l_b_GoToNextState:=FALSE;
+CASE io_stc_OrderDat.i_State OF 
+
+	0: 	//Grundstellung -> prüfen, ob Aktion ansteht
+		(* init... *)
+		//aFlexPackDat := FlexPack.M_ResetFlexPackPar(nStation); //Funktion muss wo anders implementiert werden
+		
+		io_stc_OrderDat.str_Palettierschema 	:= '';
+		io_stc_OrderDat.i_Palettierhoehe 	:= 0;
+		io_stc_OrderDat.i_PalettenTyp 		:= 0;
+		
+		io_stc_OrderDat.str_PdmReq := '';
+
+		l_b_Error						:= FALSE;
+		l_b_WrnOrderStartActive		:= FALSE;
+		l_b_WrnOrderAborted 			:= FALSE;
+		io_stc_OrderDat.b_ReqClearing				:= FALSE;
+		io_stc_OrderDat.b_ReqClearingSetup			:= FALSE;
+		
+		io_stc_OrderDat.stc_FlexOpButtons.b_StartEnable		:= TRUE;
+		io_stc_OrderDat.stc_FlexOpButtons.b_StopEnable		:= FALSE;
+		io_stc_OrderDat.stc_FlexOpButtons.b_ClearingEnable 	:= FALSE;
+		l_b_FlexOpClearingPressed 		:= FALSE;
+		
+		//Auftragsstart 
+		IF (io_stc_OrderDat.b_OrderStart OR l_b_FlexOpStartPressed) AND NOT io_stc_OrderDat.b_ClearingStart AND NOT io_stc_OrderDat.b_ClearingEnd THEN
+			//transition
+			l_b_GoToNextState				:= TRUE;
+		END_IF;
+		
+	1: //Auftragsstart 
+		io_stc_OrderDat.stc_FlexOpButtons.b_StartEnable	:= FALSE;
+		l_b_WrnOrderStartActive		:= TRUE;
+		//transition
+		l_b_GoToNextState				:= TRUE;
+		
+	2: //Prüfung PDM vorhanden todo 
+	
+		//transition
+		l_b_GoToNextState			:= TRUE;
+
+	3: //Prüfung PDM vorhanden todo 
+		
+		//transition
+		l_b_GoToNextState			:= TRUE;
+		
+	4: //PDM bereit und aktiv	
+		IF io_stc_OrderDat.b_ConfigPdmEnabled THEN
+			IF i_b_PdmReady THEN
+				l_b_ErrCheckAuftragsnummer := (io_stc_OrderDat.str_Auftragsnummer = '');		
+				//Fehlerhafte Auftragsdaten 
+				IF l_b_ErrCheckAuftragsnummer THEN
+					l_b_Error	:= TRUE;
+				ELSE
+					io_stc_OrderDat.str_PdmReq := io_stc_OrderDat.str_Auftragsnummer;
+					//transition
+					l_b_GoToNextState:= TRUE;
+				END_IF
+				//transition		
+				l_b_GoToNextState:= TRUE;
+			ELSE
+				//PDM nicht bereit
+				l_b_ErrPdmNotReady	:= TRUE;	
+				l_b_Error				:= TRUE;
+			END_IF
+		ELSE
+			//transition
+			l_b_GoToNextState := TRUE;
+		END_IF
+
+	5: //PDM aktiv und ohne Fehler eingelesen
+		IF io_stc_OrderDat.b_ConfigPdmEnabled THEN	
+			IF i_b_PdmError THEN
+				//Fehler beim Einlesen PDM 
+				l_b_ErrPdmLoad		:= TRUE;	
+				l_b_Error				:= TRUE;
+			ELSE
+				//transition
+				l_b_GoToNextState:= (io_stc_OrderDat.str_PdmReq = i_str_PdmLoaded);
+			END_IF		
+		ELSE
+			//transition
+			l_b_GoToNextState := TRUE;
+		END_IF
+
+	6: //Auftragsdaten übernehmen, entweder aus PDM oder aus Eingangsvariablen
+		
+		//Prüfung der relevanten Auftragsdaten
+		M_CheckOrderDat(i_ref_stc_OrderDat:=io_stc_OrderDat, o_b_ReturnValue => l_b_Error);
+		
+		//Fehlerhafte Auftragsdaten 
+		IF NOT l_b_Error THEN
+			A_LoadOrderDat();
+			//transition
+			l_b_GoToNextState:= TRUE;
+		END_IF		
+		
+	7: //FlexPack aktiv und bereit	
+		IF io_stc_OrderDat.b_ConfigFlexPackEnabled THEN
+			IF NOT i_b_FlexPackReady THEN
+				l_b_ErrFlexPackNotReady 	:= TRUE;
+				l_b_Error					:= TRUE;
+			ELSE
+				//transition
+				l_b_GoToNextState			:= TRUE;
+			END_IF
+		ELSE
+			//transition
+			l_b_GoToNextState := TRUE;
+		END_IF
+		
+	8: //Produktdaten / Schema anwählen
+		IF io_stc_OrderDat.b_ConfigFlexPackEnabled THEN
+			io_stc_FlexPackDat.stc_StationPar.str_ReqPalSchemaName		:= io_stc_OrderDat.str_Palettierschema;
+			io_stc_FlexPackDat.stc_StationPar.b_ReqPalSchema 			:= TRUE;
+			IF (i_di_FlexPackErrorCode <> 0) OR l_fb_TonTimeOutFlexPack.Q THEN
+				l_b_ErrFlexPackLoad	:= TRUE;	
+				l_b_Error				:= TRUE;
+			ELSE
+				IF io_stc_FlexPackDat.stc_StationPar.b_LoadPalSchemaDone AND io_stc_FlexPackDat.stc_StationPar.b_DataValid AND (io_stc_FlexPackDat.stc_StationPar.str_ReqPalSchemaName = io_stc_OrderDat.str_Palettierschema) THEN
+					//Palettendaten zuordnen
+					A_SetPalletDat();
+					A_LoadOrderDat();	
+					//transition
+					l_b_GoToNextState	:= TRUE;
+				END_IF			
+			END_IF
+		ELSE			
+			//Palettierschema aus Variablentabelle statt direkt vom FlexOP laden
+			l_b_ErrFlexPackLoad	:= TRUE;	
+			l_b_Error				:= TRUE;
+			io_stc_FlexPackDat 		:= gvFlexPack.gc_stc_EmptyFlexPackDat;	
+			{IF defined (variable: gv_FlexPackStackingSampleList.g_a_stc_FlexPackDat)}
+			//Nur kompilieren, wenn die Variablentabelle verfügbar ist.
+			FOR l_i_I:= 1 TO gv_FlexPackStackingSampleList.gc_i_MaxNrOfStackingSamples DO
+				IF io_stc_OrderDat.str_Palettierschema = gv_FlexPackStackingSampleList.g_a_stc_FlexPackDat[l_i_I].str_Name THEN
+					//Pallettierschema gefunden
+					io_stc_FlexPackDat := gv_FlexPackStackingSampleList.g_a_stc_FlexPackDat[l_i_I];
+					l_b_ErrFlexPackLoad	:= FALSE;	
+					l_b_Error				:= FALSE;
+					EXIT;
+				END_IF
+			END_FOR
+			//Palettendaten zuordnen
+			A_SetPalletDat();
+			A_LoadOrderDat();
+		{END_IF}	
+			//transition
+			l_b_GoToNextState := NOT l_b_Error;
+		END_IF
+
+	9: //Pal-Schema erfolgreich geladen
+		IF io_stc_OrderDat.b_ConfigFlexPackEnabled THEN	
+			io_stc_FlexPackDat.stc_StationPar.str_ReqPalSchemaName		:= '';
+			io_stc_FlexPackDat.stc_StationPar.b_ReqPalSchema 			:= FALSE;	
+			//transition	
+			l_b_GoToNextState			:= TRUE;
+		ELSE
+			//transition
+			l_b_GoToNextState			:= TRUE;
+		END_IF
+
+	10: //Auftrag aktiv
+		l_b_WrnOrderStartActive			:= FALSE;
+
+		io_stc_OrderDat.stc_FlexOpButtons.b_StartEnable		:= FALSE;
+		io_stc_OrderDat.stc_FlexOpButtons.b_StopEnable		:= TRUE;
+		io_stc_OrderDat.stc_FlexOpButtons.b_ClearingEnable 	:= (io_stc_OrderDat.b_ConfigClearingEnabled OR io_stc_OrderDat.b_ConfigClearingSetupEnabled);
+		
+		//Start Leerfahren -> Auftrag beenden
+		IF ((io_stc_OrderDat.b_ClearingStart OR l_b_FlexOpClearingPressed) AND io_stc_OrderDat.b_ConfigClearingEnabled) OR ((io_stc_OrderDat.b_ClearingSetupStart OR l_b_FlexOpClearingPressed) AND io_stc_OrderDat.b_ConfigClearingSetupEnabled) THEN
+			//transition
+			io_stc_OrderDat.i_State := 12;
+		END_IF
+		
+		//Auftrag stoppen
+		IF l_b_FlexOpStopPressed THEN
+			IF (io_stc_OrderDat.b_ConfigClearingEnabled OR io_stc_OrderDat.b_ConfigClearingSetupEnabled) THEN
+				//transition
+				l_b_GoToNextState := TRUE;			
+			ELSE
+				//Leerfahren inaktiv -> Auftrag beenden
+				io_stc_OrderDat.i_State := 16;		
+			END_IF
+		END_IF
+		
+	11: //Auftrag gestoppt
+		io_stc_OrderDat.stc_FlexOpButtons.b_StartEnable		:= TRUE;
+		io_stc_OrderDat.stc_FlexOpButtons.b_StopEnable		:= FALSE;
+		io_stc_OrderDat.stc_FlexOpButtons.b_ClearingEnable 	:= (io_stc_OrderDat.b_ConfigClearingEnabled OR io_stc_OrderDat.b_ConfigClearingSetupEnabled);
+
+		//Auftrag starten
+		IF l_b_FlexOpStartPressed THEN
+			//transition
+			io_stc_OrderDat.i_State := 10;
+		END_IF
+
+		//Start Leerfahren -> Auftrag beenden
+		IF ((io_stc_OrderDat.b_ClearingStart OR l_b_FlexOpClearingPressed) AND io_stc_OrderDat.b_ConfigClearingEnabled) OR ((io_stc_OrderDat.b_ClearingSetupStart OR l_b_FlexOpClearingPressed) AND io_stc_OrderDat.b_ConfigClearingSetupEnabled) THEN
+			//transition
+			l_b_GoToNextState := TRUE;			
+		END_IF
+		
+	12: //Prüfung Leerfahren wenn aktiv	
+		io_stc_OrderDat.stc_FlexOpButtons.b_StartEnable		:= FALSE;
+		io_stc_OrderDat.stc_FlexOpButtons.b_StopEnable		:= FALSE;
+		io_stc_OrderDat.stc_FlexOpButtons.b_ClearingEnable 	:= FALSE;
+
+		IF io_stc_OrderDat.b_ConfigClearingEnabled THEN
+			IF (io_stc_OrderDat.b_ClearingStart OR l_b_FlexOpClearingPressed) THEN
+				io_stc_OrderDat.b_ReqClearing			:= TRUE;
+				//transition
+				l_b_GoToNextState		:= l_fb_TonDelClearingEnd.Q;
+			END_IF
+		ELSE
+			//transition
+			l_b_GoToNextState			:= TRUE;
+		END_IF
+	
+	13: //Prüfung Leerfahren beendet, alle Signale müssen zurück gesetzt sein
+		IF io_stc_OrderDat.b_ConfigClearingEnabled THEN
+			l_b_FlexOpClearingPressed := FALSE;
+			io_stc_OrderDat.b_ReqClearing				:= FALSE;
+			//transition
+			l_b_GoToNextState			:= NOT io_stc_OrderDat.b_ClearingStart AND NOT io_stc_OrderDat.b_ClearingEnd;
+		ELSE
+			//transition
+			l_b_GoToNextState			:= TRUE;
+		END_IF
+
+	14: //Prüfung Leerfahren und Rüsten wenn aktiv	
+		IF io_stc_OrderDat.b_ConfigClearingSetupEnabled THEN			
+			IF (io_stc_OrderDat.b_ClearingSetupStart OR l_b_FlexOpClearingPressed) THEN
+				io_stc_OrderDat.b_ReqClearingSetup	:= TRUE;
+				//transition
+				l_b_GoToNextState		:= l_fb_TonDelClearingSetupEnd.Q;
+			END_IF
+		ELSE
+			//transition
+			l_b_GoToNextState			:= TRUE;
+		END_IF
+
+	15: //Prüfung Leerfahren und Rüsten beendet, alle Signale müssen zurück gesetzt sein
+		IF io_stc_OrderDat.b_ConfigClearingSetupEnabled THEN			
+			l_b_FlexOpClearingPressed := FALSE;
+			io_stc_OrderDat.b_ReqClearingSetup		:= FALSE;
+			//transition
+			l_b_GoToNextState:= NOT io_stc_OrderDat.b_ClearingSetupStart AND NOT io_stc_OrderDat.b_ClearingSetupEnd;
+		ELSE
+			//transition
+			l_b_GoToNextState := TRUE;
+		END_IF
+
+	16: //Ende
+		//transition
+		l_b_GoToNextState := NOT io_stc_OrderDat.b_OrderStart;
+
+	17: //Ende und Abschluss	
+		io_stc_OrderDat.i_State := 0;
+
+END_CASE
+
+
+IF l_b_GoToNextState THEN
+	io_stc_OrderDat.i_State := io_stc_OrderDat.i_State + 1;
+END_IF
+l_b_GoToNextState := FALSE;
+
+
+
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SetPalletDat" Id="{c9830192-515f-4d5f-82de-3b35b9b96ea0}">
+      <Implementation>
+        <ST><![CDATA[//Zurücksetzen der Struktur gvOrder.gp_a_aPalletDat
+io_stc_OrderDat.stc_PalletDat.i_Length := -1;
+io_stc_OrderDat.stc_PalletDat.i_Width  := -1;
+io_stc_OrderDat.stc_PalletDat.i_Height := -1;
+
+CASE io_stc_OrderDat.i_PalettenTyp OF
+	99:	
+		//Einwegpalette
+		io_stc_OrderDat.stc_PalletDat.i_Length := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeEinweg].i_Length;
+		io_stc_OrderDat.stc_PalletDat.i_Width  := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeEinweg].i_Width;
+		io_stc_OrderDat.stc_PalletDat.i_Height := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeEinweg].i_Height;
+
+	101,102,103:	
+		//EURO-Palette
+		io_stc_OrderDat.stc_PalletDat.i_Length := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeEuro].i_Length;
+		io_stc_OrderDat.stc_PalletDat.i_Width  := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeEuro].i_Width;
+		io_stc_OrderDat.stc_PalletDat.i_Height := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeEuro].i_Height;
+	
+	201,202:	
+		//Kunststoff-Palette
+		io_stc_OrderDat.stc_PalletDat.i_Length := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeKunst].i_Length;
+		io_stc_OrderDat.stc_PalletDat.i_Width  := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeKunst].i_Width;
+		io_stc_OrderDat.stc_PalletDat.i_Height := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeKunst].i_Height;
+	
+	301:	
+		//Industrie-Palette
+		io_stc_OrderDat.stc_PalletDat.i_Length := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeIndu].i_Length;
+		io_stc_OrderDat.stc_PalletDat.i_Width  := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeIndu].i_Width;
+		io_stc_OrderDat.stc_PalletDat.i_Height := gvFlexPack.gp_a_stc_FlexPackPalletTypes[gvFlexPack.gc_i_PaltypeIndu].i_Height;
+	
+END_CASE
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_CheckOrderDat" Id="{f7c0b757-6a99-4a17-b56d-45ce16779804}">
+      <Declaration><![CDATA[METHOD M_CheckOrderDat: BOOL
+VAR_INPUT
+	   i_ref_stc_OrderDat                  :REFERENCE TO stc_OrderDat;
+END_VAR
+VAR_OUTPUT
+	    o_b_ReturnValue                     :BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Prüfung Auftragsdaten
+l_b_ErrCheckAuftragsnummer	:= (i_ref_stc_OrderDat.str_Auftragsnummer = '');		
+
+//Prüfung nur, wenn auch ein Pal-Schema anzuwählen ist
+IF i_ref_stc_OrderDat.b_ConfigCheckOrderDat THEN
+	//Parameter frei wählbar
+	l_b_ErrCheckPalettierschema	:= (i_str_Palettierschema = '');			
+	l_b_ErrCheckPalettierhoehe	:= (i_i_Palettierhoehe = 0);
+	l_b_ErrCheckPalettentyp		:= (i_i_Palettentyp = 0);
+END_IF			
+
+o_b_ReturnValue := l_b_ErrCheckAuftragsnummer OR l_b_ErrCheckPalettierschema OR l_b_ErrCheckPalettierhoehe OR l_b_ErrCheckPalettentyp;
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="OrderManager_V1">
+      <LineId Id="3" Count="8" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="OrderManager_V1.A_LoadOrderDat">
+      <LineId Id="2" Count="7" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="OrderManager_V1.A_MsgError">
+      <LineId Id="2" Count="74" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="OrderManager_V1.A_MsgInfo">
+      <LineId Id="2" Count="57" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="OrderManager_V1.A_MsgWarn">
+      <LineId Id="2" Count="108" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="OrderManager_V1.A_OrderManager">
+      <LineId Id="2" Count="322" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="OrderManager_V1.A_SetPalletDat">
+      <LineId Id="2" Count="31" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="OrderManager_V1.M_CheckOrderDat">
+      <LineId Id="3" Count="11" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

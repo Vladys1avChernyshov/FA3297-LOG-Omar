@@ -55,7 +55,6 @@ VAR
 	//Fehlermeldungen FB Instanzen
 	 l_fb_WrnProtectiveDoorIsClosed        			:FxIWithBmkAndObservation;
 	 l_fb_ErrMushroomPushButton_EmergencyStop       :FxIWithBmkAndObservation;
-	 l_fb_ErrProtectiveDoorIsLocked     			:FxIWithBmkAndObservation;
 	 l_fb_WrnOperatorIsInsideProtectionArea      	:FxIWithBmkAndObservation;
 	 l_fb_WrnProtectiveDoorIsLocked     			:FxIWithBmkAndObservation;
 	 l_fb_WrnOperationModeSwitch_AutomaticSelection :FxIWithBmkAndObservation;
@@ -84,6 +83,7 @@ VAR
 	l_b_LockProtectiveDoor				:BOOL;						//Schutztür verriegeln 
 	
 	l_fb_OperationModeSwitch_ManualSelection		:FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
+	l_fb_OperationModeSwitch_AutomaticSelection     :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
     l_fb_PushButton_MachineOn                       :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
     l_fb_PushButton_StartModule1                    :FxIWithBmk;    //Zustandsüberwachung mit Meldungsausgabe
     l_fb_PushButton_StartModule2                    :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
@@ -124,9 +124,9 @@ M_OutDefinition();
 (* -----------------------------------------------------*)					
 (* Signalaufbereitung A-Pult *)
 (* -----------------------------------------------------*)
-	l_b_APultModeAuto := l_fb_WrnOperationModeSwitch_AutomaticSelection.o_b_Signal AND NOT l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
-	l_b_APultModeHand:= NOT l_fb_WrnOperationModeSwitch_AutomaticSelection.o_b_Signal AND l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
-	l_b_APultModeInit := NOT l_fb_WrnOperationModeSwitch_AutomaticSelection.o_b_Signal AND NOT l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
+	l_b_APultModeAuto := l_fb_OperationModeSwitch_AutomaticSelection.o_b_Signal AND NOT l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
+	l_b_APultModeHand:= NOT l_fb_OperationModeSwitch_AutomaticSelection.o_b_Signal AND l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
+	l_b_APultModeInit := NOT l_fb_OperationModeSwitch_AutomaticSelection.o_b_Signal AND NOT l_fb_OperationModeSwitch_ManualSelection.o_b_Signal;
 						
 
 ]]></ST>
@@ -164,10 +164,8 @@ l_fb_RTrigUnlockProtectiveDoor(CLK:= NOT l_fb_WrnProtectiveDoorIsClosed.o_b_Sign
 
 IF l_fb_RTrigUnlockProtectiveDoor.Q THEN
 	l_b_LockProtectiveDoor := FALSE;
-ELSIF l_fb_WrnOperatorIsInsideProtectionArea.o_b_Signal 
-		AND l_fb_WrnProtectiveDoorIsClosed.o_b_Signal 
-		AND (l_fb_PushButton_StartModule1.o_b_Signal OR l_fb_PushButton_StartModule2.o_b_Signal OR l_fb_PushButton_StartModule3.o_b_Signal) THEN
-		l_b_LockProtectiveDoor := TRUE;
+ELSIF l_fb_WrnOperatorIsInsideProtectionArea.o_b_Signal AND l_fb_WrnProtectiveDoorIsClosed.o_b_Signal AND (l_fb_PushButton_StartModule1.o_b_Signal OR l_fb_PushButton_StartModule2.o_b_Signal OR l_fb_PushButton_StartModule3.o_b_Signal) THEN
+	l_b_LockProtectiveDoor := TRUE;
 END_IF
 
 				
@@ -194,28 +192,7 @@ l_fb_ErrMushroomPushButton_EmergencyStop(
 	//i_t_TimeOut			:= T#2S,
 	);
 
-l_fb_ErrProtectiveDoorIsLocked(
-	i_di_MessageNr			:= 5054,
-	i_ref_b_Signal			:= i_ref_b_ProtectiveDoorIsLocked,
-	io_stc_MsgControl		:= o_stc_MessageControl,
-	i_t_TimeOut				:= T#500MS,
-	i_b_ShowErrorMessages	:= l_fb_WrnProtectiveDoorIsClosed.o_b_Signal AND ( SUPER^.l_fb_ControlParToVar.o_b_ModeAuto OR SUPER^.l_fb_ControlParToVar.o_b_AutoReset),
-	i_str_WildCard			:= F_BuildWcString(
-												i_str_Wildcard1	:= 'AND',
-												i_str_Wildcard2	:= l_fb_WrnProtectiveDoorIsClosed.o_str_BMK ,
-												i_str_Wildcard3	:= 'AND NOT',
-												i_str_Wildcard4	:= l_fb_ErrProtectiveDoorIsLocked.o_str_BMK,
-												i_str_Wildcard5	:= '',
-												i_str_Wildcard6	:= '',
-												i_str_Wildcard7	:= '',
-												i_str_Wildcard8	:= ''),
-	//Optionale Parameter
-	//i_e_MessageType		:= e_MessageType.e_Error,
-	//i_b_RequestReset		:= FALSE,
-	//i_b_AckInHandMode		:= FALSE,
-	//i_di_MessageNr		:= lc_di_MessageNr,
-	//i_t_TimeOut			:= T#2S,
-	);
+
 
 
 
@@ -463,11 +440,11 @@ l_fb_LockProtectiveDoor(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_APultCommonLogic.A_Items">
-      <LineId Id="2" Count="38" />
+      <LineId Id="2" Count="36" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_APultCommonLogic.A_MsgErr">
-      <LineId Id="2" Count="52" />
+      <LineId Id="2" Count="31" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_APultCommonLogic.A_MsgInf">

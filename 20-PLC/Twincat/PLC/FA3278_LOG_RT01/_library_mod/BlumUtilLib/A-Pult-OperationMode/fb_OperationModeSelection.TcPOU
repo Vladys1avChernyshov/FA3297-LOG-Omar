@@ -78,7 +78,7 @@ VAR_OUTPUT
 	 o_b_CentralMessageConfirmRequest                           :BOOL;	//Anforderung von diesem Modul an andere Bereiche den Fehler zu quttieren (Impuls 200ms)		
 	                                                            
 END_VAR                                                         
-VAR	                                                            
+VAR	                               
 	 l_i_StepCounter                                            :INT;
 	 l_b_ManualSelection                                        :BOOL:=FALSE;		(* ODER-Verknüpfung über alle Wahlschalter "Hand" *)
 	 l_i_IdxManualSelection                                     :INT:=-1;			(* Index vom A-Pult welches als erstes den Tippbetrieb aktiviert hat *)
@@ -89,6 +89,7 @@ VAR
 			                                                    
 	(* Sammelinformation zum Ansteuern der FPT Baugruppe *)     
 	 l_b_StartReset                                             :BOOL;				(* Reset auslösen (GRST starten) *)
+	 l_b_resetRequestPending									:BOOL;				(* Reset wird gerade ausgelöst, ist aber noch nicht aktiv *)
 	 l_b_StartAuto                                              :BOOL;				(* Startanforderung für die Baupruppe *)
 	 l_b_RequestStartAuto                                       :BOOL;				(* Bleibt solange gesetzt, bis die Baugruppe in den AutomatikModus gewechelt hat *)
 	 l_b_requestStartAutoAfterSuccessfullReset					:BOOL;				(* Wird gesetzt um nach dem Reset direkt in den AutomatikModus zu wechseln *)
@@ -114,6 +115,7 @@ VAR
 	 l_fb_TpCentralResetReq                                     :TP:=(pt:=T#200MS); (* Impuls für "i_b_CentralResetRequest" *)
 	 l_fb_TpCentralMessageConfirmReq                            :TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralMessageConfirmRequest" *)
 	 l_fb_TonResetCentralStartReq								:TON:=(pt:=T#3S);	(* Externe Anforderung Automatikbetrieb aktivieren. für 3s speichern um evtl. Schutz quittieren zu können *)
+	 l_fb_TonTimeoutResetRequestPending							:TON:=(pt:=T#3S);	(* Resetanforderung ist aktiv. Nach Ablauf der Zeit wird der Status gelöscht. Reset wurd nicht angenommen *)
 END_VAR                                                         
 VAR CONSTANT                                                    
 	 lc_i_ConfigErrorMsgNr                                      :INT:=31099;
@@ -173,12 +175,13 @@ FOR l_i_x := 0 TO 6 DO
 		l_a_fb_APult_moduleLogic[l_i_x].i_b_Pulse2Hz 			:= i_b_Pulse2Hz;
 		l_a_fb_APult_moduleLogic[l_i_x].i_stc_GroupState		:= l_stc_GroupState;
 		
-		l_a_fb_APult_moduleLogic[l_i_x].i_b_stopAutomatic 	:= FALSE;
-		IF (l_i_IdxModeAutoResetStepping > -1 AND l_i_IdxModeAutoResetStepping <> l_i_x) OR l_i_IdxManualSelection > -1 THEN
+
+		IF (l_i_IdxModeAutoResetStepping > -1 AND l_i_IdxModeAutoResetStepping <> l_i_x) OR l_i_IdxManualSelection > -1 THEN			
+			l_a_fb_APult_moduleLogic[l_i_x](i_b_stopAutomatic := FALSE);
 			IF l_a_fb_APult_moduleLogic[l_i_x].o_b_automatic THEN
 				// Hat ein A-Pult den Tippbetrieb in der GRST-Fahrt aktiviert, muss die Anforderung zum Wechseln in den Automatikbetrieb bei allen anderen beendet werden.
 				l_i_IdxStoppedAutomatic := l_i_x;
-				l_a_fb_APult_moduleLogic[l_i_x].i_b_stopAutomatic := TRUE;
+				l_a_fb_APult_moduleLogic[l_i_x].i_b_stopAutomatic 	:= TRUE;
 			END_IF
 		END_IF
 		
@@ -265,7 +268,7 @@ IF NOT l_b_ManualSelection THEN
 END_IF
 //-------------------------------------------------------------------------------------------------------------
 //Bei allen A-Pulten wurde der Automatikbetrieb gestoppt. Info löschen.
-IF l_i_IdxStoppedAutomatic = -1 THEN
+IF l_i_IdxStoppedAutomatic = -1 AND NOT l_b_startReset AND NOT l_b_resetRequestPending THEN
 	l_i_IdxModeAutoResetStepping := -1;
 END_IF
 //-------------------------------------------------------------------------------------------------------------
@@ -273,26 +276,36 @@ END_IF
 IF NOT l_b_automaticSelection THEN
 	(* Ein Wahlschalter steht nicht auf "Automatik" *)
 	l_b_requestStartAutoAfterSuccessfullReset := FALSE;
-ELSIF l_stc_GroupState.State.bit_ModeAutoResetActive THEN
-	(* Anforderung zum Starten des Automatikbetriebs nach erfolgreichem Reset setzen *)
-	l_b_requestStartAutoAfterSuccessfullReset := TRUE;
 ELSIF l_stc_GroupState.State.bit_ModeAutoActive THEN
 	(* Automatikbetrieb ist aktiv *)
 	l_b_requestStartAutoAfterSuccessfullReset := FALSE;
+ELSIF NOT l_b_automatic THEN
+	(* Automatikbetrieb ist aktiv *)
+	l_b_requestStartAutoAfterSuccessfullReset := FALSE;
+ELSIF l_stc_GroupState.State.bit_ModeAutoResetActive THEN
+	(* Anforderung zum Starten des Automatikbetriebs nach erfolgreichem Reset setzen *)
+	l_b_requestStartAutoAfterSuccessfullReset := TRUE;
 END_IF
 
-IF _i_currModuleNumbTaskA = 0 THEN 
-	//Grundstellung ist angefahren und auch die FPT Baugruppe selbst hat den Reset abgeschlossen.
-	l_fb_RTrig_requestStartAutoAfterSuccessfullReset(clk:=l_b_requestStartAutoAfterSuccessfullReset
-														AND _ModulInternal[_i_currModuleNumbTaskA].InitialHandlingReady 
-														AND NOT i_ref_fb_GroupManagment.o_b_GroupResetReq);
-END_IF
+
 //-------------------------------------------------------------------------------------------------------------
 //Reset darf nur ausgelöst werden, wenn kein anderes A-Pult auf Handbetrieb steht
 l_b_startReset := NOT l_b_manualSelection AND l_b_startReset;
 //-------------------------------------------------------------------------------------------------------------
 //Automatik darf nur gestartet werden, wenn alle A-Pulte auf Automatikbetrieb gestellt sind.
-l_b_startAuto	:= l_b_automaticSelection AND (l_b_startAuto OR l_fb_RTrig_requestStartAutoAfterSuccessfullReset.Q);]]></ST>
+IF l_b_automaticSelection THEN
+	IF  _i_currModuleNumbTaskA > 0 THEN 
+	//Grundstellung ist angefahren und auch die FPT Baugruppe selbst hat den Reset abgeschlossen.
+		IF l_b_requestStartAutoAfterSuccessfullReset
+		AND _ModulInternal[_i_currModuleNumbTaskA].InitialHandlingReady 
+		AND NOT i_ref_fb_GroupManagment.o_b_GroupResetReq THEN	
+			//Automatikbetrieb starten nach erfolgreicher GRST Fahrt	
+			l_b_startAuto := TRUE;
+		END_IF
+	END_IF
+ELSE
+	l_b_startAuto := FALSE;
+END_IF]]></ST>
       </Implementation>
     </Action>
     <Action Name="a_groupMangament" Id="{6f364cb6-2924-4733-a0f6-f400991fb228}">
@@ -304,7 +317,7 @@ l_fb_TonResetCentralStartReq(IN:=l_b_CentralAutoStartReq);
 l_fb_RTrigCentralAutomaticStopReq(clk:=i_b_CentralAutomaticStopRequest);
 l_fb_RTrigCentralResetReq(clk:=i_b_CentralResetRequest);
 l_fb_RTrigCentralMessageConfirmReq(clk:=i_b_CentralMessageConfirmRequest);
-
+l_fb_TonTimeoutResetRequestPending(IN:= l_b_resetRequestPending);
 //----------------------------------------------------------------------
 IF l_fb_RTrigCentralAutomaticStartReq.Q THEN
 	l_b_CentralAutoStartReq :=TRUE;
@@ -312,6 +325,7 @@ END_IF
 IF l_fb_TonResetCentralStartReq.Q THEN
 	l_b_CentralAutoStartReq :=FALSE;	
 END_IF
+
 
 
 (* Automatikbetrieb starten -> FPT Baugruppe - ModeAutoActive starten *)
@@ -359,7 +373,13 @@ END_IF
 (* GRST anfahren -> FPT Baugruppe - ModeAutoResetActive anfordern *)
 IF l_b_StartReset THEN
 	i_ref_fb_GroupManagment.m_AutoReset();
+	l_b_resetRequestPending := TRUE;
 	l_fb_TpCentralResetReq.IN:= TRUE;
+END_IF
+IF l_stc_GroupState.State.bit_ModeAutoResetActive THEN
+	l_b_resetRequestPending := FALSE;
+ELSIF l_fb_TonTimeoutResetRequestPending.Q THEN
+	l_b_resetRequestPending := FALSE;
 END_IF
 (* externe Anforderung von anderen Baugruppen an diese Baugruppe *)
 IF l_fb_RTrigCentralResetReq.q THEN
@@ -419,7 +439,7 @@ _modulInternal[_i_currModuleNumbTaskA].Automatic		:= l_b_Automatic;//l_b_automat
 _ModulInternal[_i_currModuleNumbTaskA].ProgramStop 		:= l_stc_GroupState.State.bit_GroupError;
 _ModulInternal[_i_currModuleNumbTaskA].NoEmergencyStop 	:= p_APP_Zelle.l_fb_CellManagement.i_b_NothaltOK;
 _ModulInternal[_i_currModuleNumbTaskA].b_manualDialled 	:= l_b_ManualSelection;
-//_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := gvSYS.g_b_SysPeriEnable;		ToDo VCv: anpassen
+_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := gvSYS.g_b_SysPeriEnable;
 _modulInternal[_i_currModuleNumbTaskA].Start_direct 	:= l_b_StartDirect;
 ]]></ST>
       </Implementation>
@@ -476,32 +496,5 @@ END_CASE]]></ST>
         <ST><![CDATA[l_i_StepCounter:=l_i_StepCounter+1;]]></ST>
       </Implementation>
     </Action>
-    <LineIds Name="fb_OperationModeSelection">
-      <LineId Id="3" Count="28" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_OperationModeSelection.a_APult_moduleLogic">
-      <LineId Id="2" Count="138" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_OperationModeSelection.a_groupMangament">
-      <LineId Id="2" Count="90" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_OperationModeSelection.a_init">
-      <LineId Id="2" Count="10" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_OperationModeSelection.a_modulInternal">
-      <LineId Id="2" Count="11" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_OperationModeSelection.a_ResetSSW">
-      <LineId Id="2" Count="41" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_OperationModeSelection.aa_NextStep">
-      <LineId Id="1" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>

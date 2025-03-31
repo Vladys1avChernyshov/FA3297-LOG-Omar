@@ -1,0 +1,812 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FlexPack_V1" Id="{1c1a4229-2649-4e30-91b2-0d7eb4e041da}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FlexPack_V1 EXTENDS FxComponent_V2_mod
+
+VAR_IN_OUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   io_b_ResetFlexPack              :BOOL;			//Reset aller FlexPack-Daten
+
+	   io_a_stc_FlexPackDat            :ARRAY [1..gvOrder.gc_i_MaxStation] OF stc_FlexPackDat; 
+END_VAR
+
+VAR_INPUT
+	   i_b_Active                      :BOOL;			//FlexPack und Pal-Schemaanwahl aktiv
+END_VAR
+
+VAR_OUTPUT
+
+	   o_i_State                       :INT;			//Status Auftragssteuerung
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_ErrorCode                  :DINT;			//Fehlercode zum aktuell anliegenden Fehler (0=OK)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_WarnCode                   :DINT;			//Warncode zum aktuell anliegenden Fehler (0=OK)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_InfoCode                   :DINT;			//Infocode zum aktuell anliegenden Fehler (0=OK)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_ErrDetails                :STRING;
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_ReqPalSchemaActive          :BOOL;			//Laden eines Pal-Schema aktiv
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ReqPalSchemaStation         :INT;			//Station an der aktuell ein Pal-Schema geladen wird
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_ReadyForLoad                :BOOL;			//FB und AddIn bereit zum Laden 
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_StationLast                 :INT;			//Letzte Station an der ein Pal-Schema geladen wurde
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_PalSchemaLast             :STRING;		//Letztes geladenes Pal-Schema
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_DurationLoad                :INT;			//Zeitdauer für das Laden eines Pal-Schemas
+
+	   o_a_stc_PalletType              :ARRAY [1..gvFlexPack.gc_i_MaxPallets] OF stc_PalletType;
+
+	   o_b_WrnAddInNotReady            :BOOL;			//AddIn nicht bereit
+	   o_b_WrnFlexPackNotReady         :BOOL;			//FlexPack nicht bereit
+	
+END_VAR
+
+VAR
+	   l_stc_LoadFlexPackDat           :stc_FlexPackDat; //Aktuell geladene Daten aus FlexPack
+
+	   l_b_LoadPalSchemaDone           :BOOL;			//Laden des angeforderten Pal-Schemas beendet
+	   l_b_ReqPalSchema                :BOOL;			//Anforderung zum Laden eines Pal-Schemas
+
+	   l_fb_PalSchemaParser            :FxPAL_SchemaTelegramParser_V1;
+	   l_i_I                           :INT;
+	   l_i_Layer                       :INT;
+	
+	   l_fb_ErrorCode                  :FxMultiBoolToDInt_V3;
+	   l_fb_WarnCode                   :FxMultiBoolToDInt_V3;
+	   l_fb_InfoCode                   :FxMultiBoolToDInt_V3;
+	   l_str_ReqPalSchemaName          :STRING;
+	   l_b_ParserReady                 :BOOL;
+	   l_b_GoToNextState               :BOOL;
+	   l_fb_WrnAddInNotReady           :FxCompMsgWrn_V2;
+	   l_i_ErrorCode                   :INT;
+	   l_fb_WrnFlexPackNotReady        :FxCompMsgWrn_V2;
+	   l_fb_ErrInComponent             :FxCompMsgErr_V2;
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf BasisklasseA_FlexPack();
+o_stc_StatusPar.b_InitialPosition:=TRUE;
+
+A_CommAddIn();
+A_FlexPack();
+A_PalletType();
+A_MsgError();
+A_MsgWarn();
+A_MsgInfo();
+]]></ST>
+    </Implementation>
+    <Action Name="A_CommAddIn" Id="{7a0fd618-d25f-416b-acf4-edff07ddf935}">
+      <Implementation>
+        <NWL>
+          <XmlArchive>
+            <Data>
+              <o xml:space="preserve" t="NWLImplementationObject">
+                <v n="NetworkListComment">""</v>
+                <v n="DefaultViewMode">"Fbd"</v>
+                <l2 n="NetworkList" cet="Network">
+                  <o>
+                    <v n="ILActive">false</v>
+                    <v n="FBDValid">false</v>
+                    <v n="ILValid">false</v>
+                    <l2 n="ILLines" />
+                    <v n="Comment">""</v>
+                    <v n="Title">"Palschemaparser"</v>
+                    <v n="Label">""</v>
+                    <v n="OutCommented">false</v>
+                    <l2 n="NetworkItems" cet="BoxTreeBox">
+                      <o>
+                        <v n="BoxType">"FxPAL_SchemaTelegramParser_V1"</v>
+                        <o n="Instance" t="Operand">
+                          <v n="Operand">"l_fb_PalSchemaParser"</v>
+                          <v n="Type">"FxPAL_SchemaTelegramParser_V1"</v>
+                          <v n="Comment">""</v>
+                          <v n="SymbolComment">""</v>
+                          <v n="Address">""</v>
+                          <o n="Flags" t="Flags">
+                            <v n="Flags">0</v>
+                            <v n="Fixed">false</v>
+                            <v n="Extensible">false</v>
+                          </o>
+                          <v n="LValue">false</v>
+                          <v n="Boolean">false</v>
+                          <v n="IsInstance">true</v>
+                          <v n="Id">93L</v>
+                        </o>
+                        <o n="OutputItems" t="OutputItemList">
+                          <l2 n="OutputItems" cet="Operand">
+                            <n />
+                            <o>
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">72L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">"l_b_ParserReady"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">73L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">"l_i_ErrorCode"</v>
+                              <v n="Type">"INT"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">74L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">"o_str_ErrDetails"</v>
+                              <v n="Type">"STRING"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">75L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">"o_i_DurationLoad"</v>
+                              <v n="Type">"INT"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">76L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">"l_b_LoadPalSchemaDone"</v>
+                              <v n="Type">"BOOL"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">77L</v>
+                            </o>
+                            <o>
+                              <v n="Operand">"l_stc_LoadFlexPackDat"</v>
+                              <v n="Type">"FLEXPACK_DAT"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">true</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">78L</v>
+                            </o>
+                          </l2>
+                        </o>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">true</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <n n="InputFlags" />
+                        <l2 n="InputItems">
+                          <o t="BoxTreeOperand">
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">80L</v>
+                            </o>
+                            <v n="Id">79L</v>
+                          </o>
+                          <o t="BoxTreeOperand">
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">82L</v>
+                            </o>
+                            <v n="Id">81L</v>
+                          </o>
+                          <o t="BoxTreeOperand">
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">""</v>
+                              <n n="Type" />
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">84L</v>
+                            </o>
+                            <v n="Id">83L</v>
+                          </o>
+                          <o t="BoxTreeBox">
+                            <v n="BoxType">"AND"</v>
+                            <o n="Instance" t="Operand">
+                              <n n="Operand" />
+                              <v n="Type">""</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">true</v>
+                              <v n="Id">89L</v>
+                            </o>
+                            <o n="OutputItems" t="OutputItemList">
+                              <l2 n="OutputItems">
+                                <n />
+                              </l2>
+                            </o>
+                            <o n="Flags" t="Flags">
+                              <v n="Flags">0</v>
+                              <v n="Fixed">false</v>
+                              <v n="Extensible">false</v>
+                            </o>
+                            <l2 n="InputFlags" cet="Flags">
+                              <o>
+                                <v n="Flags">1</v>
+                                <v n="Fixed">true</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <o>
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                            </l2>
+                            <l2 n="InputItems" cet="BoxTreeOperand">
+                              <o>
+                                <o n="Operand" t="Operand">
+                                  <v n="Operand">"l_stc_ControlPar.stc_SysInfo.b_MsgConfirm"</v>
+                                  <v n="Type">"BOOL"</v>
+                                  <v n="Comment">""</v>
+                                  <v n="SymbolComment">""</v>
+                                  <v n="Address">""</v>
+                                  <o n="Flags" t="Flags">
+                                    <v n="Flags">0</v>
+                                    <v n="Fixed">false</v>
+                                    <v n="Extensible">false</v>
+                                  </o>
+                                  <v n="LValue">false</v>
+                                  <v n="Boolean">false</v>
+                                  <v n="IsInstance">false</v>
+                                  <v n="Id">86L</v>
+                                </o>
+                                <v n="Id">85L</v>
+                              </o>
+                              <o>
+                                <o n="Operand" t="Operand">
+                                  <v n="Operand">"l_b_ReqPalSchema"</v>
+                                  <v n="Type">"BOOL"</v>
+                                  <v n="Comment">""</v>
+                                  <v n="SymbolComment">""</v>
+                                  <v n="Address">""</v>
+                                  <o n="Flags" t="Flags">
+                                    <v n="Flags">0</v>
+                                    <v n="Fixed">false</v>
+                                    <v n="Extensible">false</v>
+                                  </o>
+                                  <v n="LValue">false</v>
+                                  <v n="Boolean">false</v>
+                                  <v n="IsInstance">false</v>
+                                  <v n="Id">92L</v>
+                                </o>
+                                <v n="Id">91L</v>
+                              </o>
+                            </l2>
+                            <o n="InputParam" t="ParamList">
+                              <l2 n="Names" />
+                              <l2 n="Types" />
+                            </o>
+                            <o n="OutputParam" t="ParamList">
+                              <l2 n="Names" cet="String">
+                                <v></v>
+                              </l2>
+                              <l2 n="Types" cet="String">
+                                <v>BOOL</v>
+                              </l2>
+                            </o>
+                            <v n="CallType" t="Operator">And</v>
+                            <v n="EN">false</v>
+                            <v n="ENO">false</v>
+                            <n n="STSnippet" />
+                            <v n="ContainsExtensibleInputs">false</v>
+                            <v n="ProvidesSTSnippet">false</v>
+                            <v n="Id">90L</v>
+                          </o>
+                          <o t="BoxTreeOperand">
+                            <o n="Operand" t="Operand">
+                              <v n="Operand">"l_str_ReqPalSchemaName"</v>
+                              <v n="Type">"STRING"</v>
+                              <v n="Comment">""</v>
+                              <v n="SymbolComment">""</v>
+                              <v n="Address">""</v>
+                              <o n="Flags" t="Flags">
+                                <v n="Flags">0</v>
+                                <v n="Fixed">false</v>
+                                <v n="Extensible">false</v>
+                              </o>
+                              <v n="LValue">false</v>
+                              <v n="Boolean">false</v>
+                              <v n="IsInstance">false</v>
+                              <v n="Id">88L</v>
+                            </o>
+                            <v n="Id">87L</v>
+                          </o>
+                        </l2>
+                        <o n="InputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>i_a_str_AddIn_ComData</v>
+                            <v>i_str_AddIn_FlexOPStatus</v>
+                            <v>i_i_AddIn_ErrorCode</v>
+                            <v>i_b_Start</v>
+                            <v>i_str_ReqSchema</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>ARRAY [0..29] OF STRING</v>
+                            <v>STRING</v>
+                            <v>INT</v>
+                            <v>BOOL</v>
+                            <v>STRING</v>
+                          </l2>
+                        </o>
+                        <o n="OutputParam" t="ParamList">
+                          <l2 n="Names" cet="String">
+                            <v>o_str_AddIn_ComReqSchemaName</v>
+                            <v>o_stc_AddIn_State</v>
+                            <v>o_b_ParserReady</v>
+                            <v>o_i_ErrCode</v>
+                            <v>o_str_ErrDetails</v>
+                            <v>o_i_Duration</v>
+                            <v>o_b_LoadDone</v>
+                            <v>o_stc_DataLoaded</v>
+                          </l2>
+                          <l2 n="Types" cet="String">
+                            <v>STRING</v>
+                            <v>E_FxILTelegramState</v>
+                            <v>BOOL</v>
+                            <v>INT</v>
+                            <v>STRING</v>
+                            <v>INT</v>
+                            <v>BOOL</v>
+                            <v>FLEXPACK_DAT</v>
+                          </l2>
+                        </o>
+                        <v n="CallType" t="Operator">FunctionBlock</v>
+                        <v n="EN">false</v>
+                        <v n="ENO">false</v>
+                        <n n="STSnippet" />
+                        <v n="ContainsExtensibleInputs">false</v>
+                        <v n="ProvidesSTSnippet">false</v>
+                        <v n="Id">94L</v>
+                      </o>
+                    </l2>
+                    <l2 n="Connectors" />
+                    <v n="Id">40L</v>
+                  </o>
+                </l2>
+                <v n="BranchCounter">0</v>
+                <v n="ValidIds">true</v>
+              </o>
+            </Data>
+            <TypeList>
+              <Type n="Boolean">System.Boolean</Type>
+              <Type n="BoxTreeBox">{acfc6f68-8e3a-4af5-bf81-3dd512095a46}</Type>
+              <Type n="BoxTreeOperand">{9de7f100-1b87-424c-a62e-45b0cfc85ed2}</Type>
+              <Type n="Flags">{668066f2-6069-46b3-8962-8db8d13d7db2}</Type>
+              <Type n="Int32">System.Int32</Type>
+              <Type n="Int64">System.Int64</Type>
+              <Type n="Network">{d9a99d73-b633-47db-b876-a752acb25871}</Type>
+              <Type n="NWLImplementationObject">{25e509de-33d4-4447-93f8-c9e4ea381c8b}</Type>
+              <Type n="Operand">{c9b2f165-48a2-4a45-8326-3952d8a3d708}</Type>
+              <Type n="Operator">{bffb3c53-f105-4e85-aba2-e30df579d75f}</Type>
+              <Type n="OutputItemList">{f40d3e09-c02c-4522-a88c-dac23558cfc4}</Type>
+              <Type n="ParamList">{71496971-9e0c-4677-a832-b9583b571130}</Type>
+              <Type n="String">System.String</Type>
+            </TypeList>
+          </XmlArchive>
+        </NWL>
+      </Implementation>
+    </Action>
+    <Action Name="A_FlexPack" Id="{d90b59c1-73f9-4a00-8b38-ce90d18f26bd}">
+      <Implementation>
+        <ST><![CDATA[//Reset FlexPack
+IF io_b_ResetFlexPack THEN
+	o_i_State					:= 0;
+	o_b_ReqPalSchemaActive 		:= FALSE;
+	o_i_ReqPalSchemaStation	:= 0;
+	l_b_ReqPalSchema 			:= FALSE;			
+	io_b_ResetFlexPack 			:= FALSE;
+END_IF
+
+//Prüfung, ob FB und AddIn bereit sind
+o_b_ReadyForLoad := i_b_Active AND l_b_ParserReady AND NOT l_b_LoadPalSchemaDone AND NOT l_b_ReqPalSchema AND NOT o_b_ReqPalSchemaActive AND (o_di_ErrorCode = 0); 
+
+//Prüfung, ob eine Anforderung zum Laden eines Pal-Schema ansteht
+IF o_b_ReadyForLoad AND NOT o_b_ReqPalSchemaActive THEN
+	FOR l_i_I := 1 TO gvOrder.gc_i_MaxStation
+		DO
+			//Anforderung übernehmen und Laden aktivieren
+			IF io_a_stc_FlexPackDat[l_i_I].stc_StationPar.b_ReqPalSchema THEN
+				o_i_ReqPalSchemaStation := l_i_I;
+				l_str_ReqPalSchemaName := io_a_stc_FlexPackDat[l_i_I].stc_StationPar.str_ReqPalSchemaName;
+				o_b_ReqPalSchemaActive := TRUE;
+			END_IF
+	END_FOR
+END_IF
+
+l_b_GoToNextState:=FALSE;
+CASE o_i_State OF 
+	0:
+		//Init
+		//Warten Auf Anforderung
+		IF o_b_ReqPalSchemaActive AND (o_i_ReqPalSchemaStation > 0) THEN
+			l_b_GoToNextState := TRUE;
+		END_IF
+	1:
+		//Laden der Daten, Aktualisierung Stati io_a_stc_FlexPackDat
+		//Reset FlexPack-Daten
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation] := gvFlexPack.gc_stc_EmptyFlexPackDat;
+				
+		//StationPar in Modus "Wechsel" setzen
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_Changed	:= TRUE;
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_Active	:= FALSE;
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_DataValid := FALSE;
+		
+		o_i_StationLast 		:= o_i_ReqPalSchemaStation;
+		o_str_PalSchemaLast 		:= l_str_ReqPalSchemaName;
+
+		l_b_GoToNextState 	:= TRUE;	
+	2:
+		//Prüfung AddIn bereit
+		l_b_GoToNextState := l_b_ParserReady;
+	3:
+		//Anforderung zum Laden an AddIn und warten auf Feedback vom AddIn		
+		l_b_ReqPalSchema 	:= TRUE;
+		l_b_GoToNextState := l_b_LoadPalSchemaDone;	
+	4:
+		//Übernahme der Pal-Schema-Daten und StationPar in Modus "Daten bereit" setzen
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation] 								:= l_stc_LoadFlexPackDat;
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_Changed	 		:= FALSE;
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_Active	 		:= TRUE;
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_DataValid 		:= TRUE;	
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_LoadPalSchemaDone	:= TRUE;
+		l_b_ReqPalSchema 	:= FALSE;
+		l_b_GoToNextState := TRUE;
+	5:
+		//Handshake mit OrderManager
+		l_b_GoToNextState := NOT io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_ReqPalSchema;	
+	6:
+		//Reset interne Variablen und Ende
+		io_a_stc_FlexPackDat[o_i_ReqPalSchemaStation].stc_StationPar.b_LoadPalSchemaDone := FALSE;
+		o_b_ReqPalSchemaActive 		:= FALSE;
+		o_i_ReqPalSchemaStation	:= 0;
+		l_b_ReqPalSchema 			:= FALSE;		
+		l_b_GoToNextState 		:= TRUE;
+	7:
+		//Ende
+		o_i_State	:= 0;
+
+END_CASE
+
+IF l_b_GoToNextState THEN
+	o_i_State := o_i_State + 1;
+END_IF
+l_b_GoToNextState := FALSE;
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgError" Id="{06207245-8c24-4b58-a85d-e0d4b0d1f2ec}">
+      <Implementation>
+        <ST><![CDATA[
+// CompMsg Baustein um Funktionsgruppe in den Fehlerzustand zu setzen. TODO: Für das o_StatusPar der Group erweitern und ErrorCode vereinzeln
+l_fb_ErrInComponent(i_b_Activate:= (l_i_ErrorCode <> 0),i_t_DelOn:= T#200MS); 
+
+//Fehlermeldungen an ErrorCode
+l_fb_ErrorCode(
+	i_b_Bit0:= (l_i_ErrorCode = 1), 
+	i_b_Bit1:= (l_i_ErrorCode = 2), 
+	i_b_Bit2:= (l_i_ErrorCode = 3), 
+	i_b_Bit3:= (l_i_ErrorCode = 4), 
+	i_b_Bit4:= (l_i_ErrorCode = 5), 
+	i_b_Bit5:= (l_i_ErrorCode = 6), 
+	i_b_Bit6:= (l_i_ErrorCode = 7), 
+	i_b_Bit7:= (l_i_ErrorCode = 8), 
+	i_b_Bit8:= (l_i_ErrorCode = 9), 
+	i_b_Bit9:= (l_i_ErrorCode = 10), 
+	i_b_Bit10:= (l_i_ErrorCode = 11), 
+	i_b_Bit11:= (l_i_ErrorCode = 12), 
+	i_b_Bit12:= (l_i_ErrorCode = 13), 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_ErrorCode);
+
+(* Kopiervorlage
+//
+fbErrXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= ,
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= , 
+	//Ausgänge
+	Q=> , 
+	gvPDM_PAL1.g_b_ResetReq=> , 
+	TrgOn=> );
+*)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgInfo" Id="{9124a7b5-94b2-4f78-99ce-08ce9a076861}">
+      <Implementation>
+        <ST><![CDATA[
+//Infomeldungen an InfoCode
+l_fb_InfoCode(
+	i_b_Bit0:= , 
+	i_b_Bit1:= , 
+	i_b_Bit2:= , 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= ,
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_InfoCode);
+
+(* Kopiervorlage
+//
+fbInfoXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= ,
+	eMode:= , 
+	nDurPulse:= ,
+	//Ausgänge
+	Q=> );
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgWarn" Id="{6b532a9c-10ba-4b68-8ffb-0078aa49cad7}">
+      <Implementation>
+        <ST><![CDATA[//AddIn aktiv aber nicht bereit
+l_fb_WrnAddInNotReady(i_b_Activate:= (i_b_Active AND l_b_ModeAuto AND NOT l_b_ParserReady),i_t_DelOn:= T#2S);
+
+//FlexPack aktiv aber nicht bereit
+l_fb_WrnFlexPackNotReady(i_b_Activate:= (i_b_Active AND l_b_ModeAuto AND NOT o_b_ReadyForLoad),i_t_DelOn:= T#2S);
+	
+//Warnmeldungen an WarnCode
+l_fb_WarnCode(
+	i_b_Bit0:= l_fb_WrnAddInNotReady.o_b_Active, 
+	i_b_Bit1:= l_fb_WrnFlexPackNotReady.o_b_Active, 
+	i_b_Bit2:= , 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= ,
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_WarnCode);
+
+(* Kopiervorlage
+//
+fbWarnXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= , 
+	i_i_eMode:= , 
+	i_t_DurPulse:= , 
+	i_i_eSignalMode:= , 
+	//Ausgänge
+	Q=> , 
+	eSignalState=> );
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_PalletType" Id="{0fb48cf3-bf6f-4259-ad50-3e4f9a2f9534}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//FlexPPack-Palettentypen
+//EURO-Palette
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeEuro].i_Width 	:= 800;
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeEuro].i_Length	:= 1200;
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeEuro].i_Height	:= 145;
+//Industrie-Palette
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeIndu].i_Width 	:= 1000;
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeIndu].i_Length	:= 1200;
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeIndu].i_Height	:= 150;
+//Einweg-EURO-Palette
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeEinweg].i_Width 	:= 755;
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeEinweg].i_Length	:= 1200;
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeEinweg].i_Height	:= 145;
+//Kunststoff-EURO-Palette
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeKunst].i_Width 	:= 800;
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeKunst].i_Length	:= 1200;
+o_a_stc_PalletType[gvFlexPack.gc_i_PaltypeKunst].i_Height	:= 160;
+]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="FlexPack_V1">
+      <LineId Id="3" Count="10" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FlexPack_V1.A_FlexPack">
+      <LineId Id="2" Count="84" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FlexPack_V1.A_MsgError">
+      <LineId Id="2" Count="54" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FlexPack_V1.A_MsgInfo">
+      <LineId Id="2" Count="48" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FlexPack_V1.A_MsgWarn">
+      <LineId Id="2" Count="55" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FlexPack_V1.A_PalletType">
+      <LineId Id="2" Count="17" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

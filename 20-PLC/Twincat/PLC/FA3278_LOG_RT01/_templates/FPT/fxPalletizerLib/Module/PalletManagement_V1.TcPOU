@@ -1,0 +1,1201 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="PalletManagement_V1" Id="{13bbaeeb-6c80-4805-b9bf-505d3da845c2}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+Funktionsbaustein PalletManagement
+==========================================================
+
+:V1_240404_TB:
++ Bausteinerstellung
+
+*(c) 2024 FPT Systems GmbH*
+==========================================================
++ hinzugefügt | * geändert | - gelöscht
+==========================================================
+*)
+
+FUNCTION_BLOCK PalletManagement_V1 EXTENDS FxComponent_V2_mod
+
+VAR_IN_OUT
+	   io_stc_PalDat                       :stc_RcPalDat;
+	   io_stc_OrderDat                     :stc_OrderDat;
+	   io_stc_SearchDat                    :stc_SearchDat;		//SearchDat für Höhensuchfahrt
+END_VAR
+
+VAR_INPUT
+	   i_stc_FlexPackDat                   :stc_FlexPackDat; 
+	   i_str_Mode                          :STRING;	//Modus der Verwaltung unnd Zählweise
+
+	   i_b_ManPalChangeReq                 :BOOL;		//Manueller Palettenwechsel angefordert
+	   i_b_PalletChangeEnd                 :BOOL;		//Palettenwechsel beendet
+
+	   i_b_ResetCounter                    :BOOL;		//Puls Reset für alle Zähler
+	   i_b_TrgCounterItem                  :BOOL;		//Puls für Zähler
+	
+	   i_stc_UserOffsetPlacePosCase        :stc_PosOffsetDat;	//Positionsoffsets für Absetzposition Zwischenlage aus Bedienereigabe
+	   i_stc_UserOffsetPlacePosZl          :stc_PosOffsetDat;	//Positionsoffsets für Absetzposition Zwischenlage aus Bedienereigabe
+	
+	   i_b_SlipSheetActive                 :BOOL;				//Zwischenlage legen aktiv
+END_VAR
+
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_ErrorCode                      :DINT;			//Fehlercode zum aktuell anliegenden Fehler (0=OK)
+	{attribute 'OPC.UA.DA' := '1'}                                                            
+	   o_di_WarnCode                       :DINT;         //Warncode zum aktuell anliegenden Fehler (0=OK)  
+	{attribute 'OPC.UA.DA' := '1'}                                                            
+	   o_di_InfoCode                       :DINT;         //Infocode zum aktuell anliegenden Fehler (0=OK)  
+                                            
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_Ready                           :BOOL;			//Station bereit
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_OrderActive                     :BOOL;			//Auftrag aktiv
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_DataValid                       :BOOL;			//Daten gültig
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_b_ReqPalletChange                 :BOOL;			//Anforderung Palettenwechsel
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ActLayerType                    :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ActPlaceIndex                   :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_CountItems                      :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_CountLayers                     :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_CountGroup                      :INT;
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ActPalletHeight                 :INT;				//Aktuelle Palettenhöhe incl. Ladungsträger
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ActGrids                        :INT;				//Aktuelle Raster
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_r_PickPosDiffX                    :REAL;				//Differenz der Abholposition im Raster zur realen Abholposition
+	
+	   o_stc_PosPlaceCase                  :stc_PosPlaceDat;	//Positionsoffsets für die Absetzposition Packobjekt
+ 	   o_stc_PosPlaceSlipSheet             :stc_PosPlaceDat;	//Positionsoffsets für die Ablageposition Zwischenlage
+
+END_VAR
+
+VAR_OUTPUT PERSISTENT
+	//Persistent da in der Methode Berechnet. kein Zyklischer aufruf bei Externem auslöser.
+	   op_stc_PosPickCase                  :stc_PosPickDat;		//Positionsoffsets für die Abholposition Packobjekt
+	{attribute 'OPC.UA.DA' := '1'}
+	   op_stc_ToolTrans                    :stc_PosOffsetDat;	//Daten zur Tooltransformation für die Absetzposition
+END_VAR
+
+VAR
+	   l_fb_RTrigCounterItem               :R_TRIG;
+	   l_fb_RTrigResetCounter              :R_TRIG;
+	   l_i_I                               :INT;
+	   l_b_ReqPalChangeHeigth              :BOOL;
+	   l_i_AnzLagen                        :INT;
+	   l_stc_NextPlaceCase                 :stc_PosPlaceDat;
+	   l_ptr_stc_PalDat                    :POINTER TO stc_RcPalDat;
+	   l_ptr_stc_OrderDat                  :POINTER TO stc_OrderDat;
+	   l_ptr_stc_SearchDat                 :POINTER TO stc_SearchDat;		
+	   l_b_ErrLayerType                    :BOOL;		//Fehler Daten Lagentyp
+	   l_b_ErrParam3                       :BOOL;		//Fehler Daten Parameter 3
+	   l_b_ErrMaxGrids                     :BOOL;		//Maximal mögliche Anzahl der Rasterpositionen überschritten
+	   l_b_ErrApproachPickPos              :BOOL;		//Fehler bei Angabe Approach zur Abholposition
+	   l_b_ErrApproach                     :BOOL;		//Fehler bei Angabe Approach zur Palette
+	   l_b_ErrOrientation                  :BOOL;		//Fehler bei Angabe Orientierung 
+	
+	   l_r_PickPosOffsX                    :REAL;		//Positionsoffset in X-Richtung für die Abholposition
+	   l_r_PickPosOffsY                    :REAL;		//Positionsoffset in Y-Richtung für die Abholposition
+	
+	   l_r_DiffPoInGripper                 :REAL;		//Differenz zwischen Greiferbreite und PO-Länge im Greifer ohne Überhänge
+	
+	   l_i_OffsStopTcpA                    :INT;		//Entnahmeseite A, Distanz (Teachpos) TCP zu Paketanschlag
+	   l_i_OffsStopTcpB                    :INT;		//Entnahmeseite B, Distanz (Teachpos) TCP zu Paketanschlag
+	   l_i_MaxGrids                        :INT; 		//Maximale Anzahl an Raster die übergegriffen werden dürfen falls Störkontur vorhanden
+	   l_r_GridsReal                       :REAL;		//Zur berechnung der Tatsächlichen Grids notwendig 
+	   l_i_GridsInt                        :INT;		//Zur berechnung der Tatsächlichen Grids notwendig 
+	   l_b_PoSideB                         :BOOL;		//PO-Ausrichtung ist in Entnahmepos. auf Seite B (z.B.wegen unterschiedlichem Anbau des Puschers)
+
+	
+	   l_r_Overhang                        :REAL;		//Überhang Paket im Greifer
+
+	   l_fb_InfoReqPalletChange            :FxCompMsgInf_V2;
+
+	   l_fb_WrnDataNotValidPickCase        :FxCompMsgWrn_V2;
+	   l_fb_WrnDataNotValidPlaceCase       :FxCompMsgWrn_V2;
+	   l_fb_WrnDataNotValidPlaceSlipsheet  :FxCompMsgWrn_V2;
+
+	   l_fb_ErrLayerType                   :FxCompMsgErr_V2;
+	   l_fb_ErrParam3                      :FxCompMsgErr_V2;
+	   l_fb_ErrMaxGrids                    :FxCompMsgErr_V2;
+	   l_fb_ErrApproachPickPos             :FxCompMsgErr_V2;
+	   l_fb_ErrApproach                    :FxCompMsgErr_V2;
+	   l_fb_ErrOrientation                 :FxCompMsgErr_V2;
+
+	   l_fb_ErrorCode                      :FxMultiBoolToDInt_V3;
+	   l_fb_WarnCode                       :FxMultiBoolToDInt_V3;
+	   l_fb_InfoCode                       :FxMultiBoolToDInt_V3;
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+o_stc_StatusPar.b_InitialPosition:=TRUE;
+
+//Referenzen aktualiseren (Notwendig für Zugriff in Methoden)
+l_ptr_stc_PalDat := ADR(io_stc_PalDat);
+l_ptr_stc_OrderDat := ADR(io_stc_OrderDat);
+l_ptr_stc_SearchDat := ADR(io_stc_SearchDat);
+
+A_PalletManagement();
+A_MsgError();
+A_MsgWarn();
+A_MsgInfo();
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_Counter" Id="{7fe70d42-f154-4e73-8b28-7bee1bf0ff4b}">
+      <Implementation>
+        <ST><![CDATA[//Trigger gvFlexPack.g_b_Reset Teil- und Lagenzähler
+l_fb_RTrigResetCounter(CLK:= i_b_ResetCounter);
+
+//Trigger Zähler Packstücke
+l_fb_RTrigCounterItem(CLK:= i_b_TrgCounterItem);
+
+//Reset bei Auftragsende (Palettenwechsel wird hier über das Auftragsmanagement angestartet) //TODOOOOOOOO !! Palettenwechael zwingend notwendig prüfen.
+IF (io_stc_OrderDat.i_State < 10) THEN
+	M_ResetCounter();
+END_IF
+
+//Reset Teil- und Lagenzähler bei Palettenwechsel
+IF l_fb_RTrigResetCounter.Q OR (i_b_PalletChangeEnd AND o_b_ReqPalletChange) THEN
+	M_ResetCounter();
+	o_b_ReqPalletChange := FALSE;
+END_IF
+
+IF o_b_OrderActive AND o_b_Ready THEN
+
+	//Palettierung
+	IF (i_str_Mode = gvOrder.gc_str_ModePal) THEN
+		
+		//Zähler Packstücke
+		IF l_fb_RTrigCounterItem.Q THEN
+			//bei Zwischenlagen direkt die Lage hochzählen
+			IF o_i_ActLayerType = 3 THEN
+				io_stc_PalDat.i_CountLayers := io_stc_PalDat.i_CountLayers + 1;
+			ELSE			
+				io_stc_PalDat.i_CountItems := io_stc_PalDat.i_CountItems + 1;	
+				io_stc_PalDat.i_CountItemsPal := io_stc_PalDat.i_CountItemsPal + 1;
+				
+				//Aktualisierung Lagenzähler
+				IF (io_stc_PalDat.i_CountItems >= io_stc_PalDat.i_NumItems) THEN
+					io_stc_PalDat.i_CountItems := 0;    
+					io_stc_PalDat.i_CountGroup := 0;    
+					io_stc_PalDat.i_CountLayers := io_stc_PalDat.i_CountLayers + 1;
+				END_IF;
+			END_IF;
+		END_IF;
+		
+		//Anforderung Palettenwechsel
+		IF (io_stc_PalDat.i_CountLayers >= io_stc_PalDat.i_NumLayers) OR l_b_ReqPalChangeHeigth OR i_b_ManPalChangeReq THEN
+			l_b_ReqPalChangeHeigth 	:= FALSE;
+			o_b_ReqPalletChange 		:= TRUE;
+		END_IF
+	END_IF;
+	
+	//Depalettierung
+	IF (i_str_Mode = gvOrder.gc_str_ModeDepal) THEN	
+	
+		//Zähler Packstücke
+		IF l_fb_RTrigCounterItem.Q THEN
+			io_stc_PalDat.i_CountItems := io_stc_PalDat.i_CountItems - 1;	
+		END_IF;
+	
+		//Aktualisierung Lagenzähler
+		IF (io_stc_PalDat.i_CountItems <= 0) THEN
+			io_stc_PalDat.i_CountItems := io_stc_PalDat.i_NumItems;    
+			io_stc_PalDat.i_CountGroup := io_stc_PalDat.i_NumItems;    
+			io_stc_PalDat.i_CountLayers := io_stc_PalDat.i_CountLayers - 1;
+		END_IF
+
+		//Anforderung Palettenwechsel
+		IF (io_stc_PalDat.i_CountLayers <= 0) OR i_b_ManPalChangeReq THEN
+			o_b_ReqPalletChange := TRUE;
+		END_IF
+	END_IF	
+END_IF
+
+//Aktualisierung Ausgabe
+o_i_CountItems		:= io_stc_PalDat.i_CountItems;
+o_i_CountLayers	:= io_stc_PalDat.i_CountLayers;
+o_i_CountGroup		:= io_stc_PalDat.i_CountGroup;
+
+
+	
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgError" Id="{7117fe6a-676e-4b8c-b8e9-48847273f3df}">
+      <Implementation>
+        <ST><![CDATA[//Fehler Lagentyp
+l_fb_ErrLayerType(i_b_Activate:= l_b_ErrLayerType);
+	
+//Fehler Parameter 3
+l_fb_ErrParam3(i_b_Activate:= l_b_ErrParam3);
+	
+//Fehler maximal zulässige Raster überschritten
+l_fb_ErrMaxGrids(i_b_Activate:= l_b_ErrMaxGrids);
+	
+//Fehler Index Anfahrrichtung Abholposition
+l_fb_ErrApproachPickPos(i_b_Activate:= l_b_ErrApproachPickPos);
+
+//Fehler Index Anfahrrichtung Palette
+l_fb_ErrApproach(i_b_Activate:= l_b_ErrApproach);
+
+//Fehler Index Oriantierung auf Palette
+l_fb_ErrOrientation(i_b_Activate:= l_b_ErrOrientation);
+
+
+//Fehlermeldungen an ErrorCode
+l_fb_ErrorCode(
+	i_b_Bit0:= l_fb_ErrLayerType.o_b_Active, 
+	i_b_Bit1:= l_fb_ErrParam3.o_b_Active, 
+	i_b_Bit2:= l_fb_ErrMaxGrids.o_b_Active, 
+	i_b_Bit3:= l_fb_ErrApproachPickPos.o_b_Active, 
+	i_b_Bit4:= l_fb_ErrApproach.o_b_Active, 
+	i_b_Bit5:= l_fb_ErrOrientation.o_b_Active, 
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_ErrorCode);
+
+(* Kopiervorlage
+//
+fbErrXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= ,
+	i_b_i_b_i_b_i_b_i_b_i_b_ResetOnErr:= , 
+	i_b_i_b_i_b_i_b_i_b_i_b_AllowQuitInModeHand:= , 
+	//Ausgänge
+	Q=> , 
+	gvPDM_PAL1.g_b_ResetReq=> , 
+	TrgOn=> );
+*)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgInfo" Id="{258f3eb5-0370-44e3-9126-5ca727115b0a}">
+      <Implementation>
+        <ST><![CDATA[//Anforderung Palettenwechsel
+l_fb_InfoReqPalletChange(i_b_Activate:= o_b_ReqPalletChange);
+
+//Infomeldungen an InfoCode
+l_fb_InfoCode(
+	i_b_Bit0:= l_fb_InfoReqPalletChange.o_b_Active, 
+	i_b_Bit1:= , 
+	i_b_Bit2:= , 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= ,
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_InfoCode);
+
+(* Kopiervorlage
+//
+fbInfoXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= ,
+	i_eMode:= , 
+	i_t_DurPulse:= ,
+	//Ausgänge
+	Q=> );
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_MsgWarn" Id="{73a01d1a-bce6-4b9e-9242-f2bbd9344f13}">
+      <Implementation>
+        <ST><![CDATA[//Daten Abholposition Case nicht gültig
+l_fb_WrnDataNotValidPickCase(
+	i_b_Activate:= NOT op_stc_PosPickCase.b_DataValid,
+	i_b_Disable:= NOT o_b_OrderActive,
+	i_t_DelOn:= T#5S);
+
+//Daten Absetzposition Case auf Palette nicht gültig
+l_fb_WrnDataNotValidPlaceCase(
+	i_b_Activate:= NOT o_stc_PosPlaceCase.b_DataValid,
+	i_b_Disable:= NOT o_b_OrderActive,
+	i_t_DelOn:= T#5S);
+
+//Daten Absetzposition Zwischenlage nicht gültig
+l_fb_WrnDataNotValidPlaceSlipsheet(
+	i_b_Activate:= NOT o_stc_PosPlaceSlipSheet.b_DataValid,
+	i_b_Disable:= NOT o_b_OrderActive,
+	i_t_DelOn:= T#5S);
+
+	
+//Warnmeldungen an WarnCode
+l_fb_WarnCode(
+	i_b_Bit0:= l_fb_WrnDataNotValidPickCase.o_b_Active, 
+	i_b_Bit1:= l_fb_WrnDataNotValidPlaceCase.o_b_Active, 
+	i_b_Bit2:= l_fb_WrnDataNotValidPlaceSlipsheet.o_b_Active, 
+	i_b_Bit3:= , 
+	i_b_Bit4:= , 
+	i_b_Bit5:= ,
+	i_b_Bit6:= , 
+	i_b_Bit7:= , 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> o_di_WarnCode);
+
+(* Kopiervorlage
+//
+fbWarnXXXX(
+	//Eingänge
+	In:= , 
+	Inactive:= , 
+	nDelOn:= , 
+	nDelOff:= , 
+	i_i_i_eMode:= , 
+	i_t_DurPulse:= , 
+	i_i_i_eSignalMode:= , 
+	//Ausgänge
+	Q=> , 
+	eSignalState=> );
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_PalDat" Id="{de5ef5a1-ad24-4d25-a5fe-3878cb208048}">
+      <Implementation>
+        <ST><![CDATA[
+//Init
+l_b_ErrLayerType := FALSE;
+
+//Layer Index an LayerCounter anpassen
+io_stc_PalDat.i_LayerIndex := io_stc_PalDat.i_CountLayers;
+IF (i_str_Mode = gvOrder.gc_str_ModePal) THEN
+	io_stc_PalDat.i_LayerIndex := io_stc_PalDat.i_LayerIndex + 1;
+END_IF
+
+//Reset Parmeter
+o_i_ActLayerType := -1;
+op_stc_PosPickCase.b_DataValid := FALSE;
+o_stc_PosPlaceCase.b_DataValid := FALSE;
+o_stc_PosPlaceSlipSheet.b_DataValid := FALSE;
+
+//Gültiger gvPAL1.g_i_LayerIndex 
+CASE i_stc_FlexPackDat.a_stc_Layer[io_stc_PalDat.i_LayerIndex].i_LayerType OF
+	1,2,3:
+	
+		//Layer Typ
+		o_i_ActLayerType 		:= i_stc_FlexPackDat.a_stc_Layer[io_stc_PalDat.i_LayerIndex].i_LayerType;
+		//Anzahl Blöcke pro Lage 
+		io_stc_PalDat.i_NumItems 	:= i_stc_FlexPackDat.a_stc_LayerTypePar[o_i_ActLayerType].i_ItemCount;	
+		//Anzahl Lagen pro Palette
+		io_stc_PalDat.i_NumLayers := i_stc_FlexPackDat.stc_StationPar.i_LayerCount;
+	
+		//Zwischenlagen
+		IF (o_i_ActLayerType = 3) AND NOT i_b_SlipSheetActive THEN
+			//keine Zwischenlagen aktiviert, dann nächste Lage abarbeiten
+			io_stc_PalDat.i_CountLayers	:= io_stc_PalDat.i_CountLayers + 1; 
+			io_stc_PalDat.i_LayerIndex	:= io_stc_PalDat.i_CountLayers;
+			io_stc_PalDat.i_LayerIndex	:= io_stc_PalDat.i_LayerIndex + 1;
+		
+			o_i_ActLayerType := i_stc_FlexPackDat.a_stc_Layer[io_stc_PalDat.i_LayerIndex].i_LayerType;
+		END_IF
+
+		//PlaceIndex (abhängig von Palettierrichtung)
+		o_i_ActPlaceIndex := io_stc_PalDat.i_CountItems;
+		IF (i_str_Mode = gvOrder.gc_str_ModePal) THEN
+			o_i_ActPlaceIndex := o_i_ActPlaceIndex + 1;
+		END_IF;
+
+
+		//Ermittlung Palettenhöhe
+		l_i_AnzLagen := 0;
+		FOR l_i_I := 1 TO io_stc_PalDat.i_CountLayers DO
+			//nicht bei Zwischenlagen
+			IF (i_stc_FlexPackDat.a_stc_Layer[l_i_I].i_LayerType <> 3) THEN
+				l_i_AnzLagen := l_i_AnzLagen + 1;
+			END_IF
+		END_FOR
+
+		IF (l_i_AnzLagen > 0) THEN
+			
+			o_i_ActPalletHeight := io_stc_OrderDat.stc_PalletDat.i_Height + (io_stc_OrderDat.stc_CaseDat.i_Height * l_i_AnzLagen);
+
+			//Anforderung Palettenwechsel wenn maximale Palettenhöhe erreicht ist
+			IF (o_i_ActPalletHeight > io_stc_OrderDat.i_Palettierhoehe) THEN
+				l_b_ReqPalChangeHeigth := TRUE;
+			END_IF
+		ELSE
+			o_i_ActPalletHeight := io_stc_OrderDat.stc_PalletDat.i_Height;
+		END_IF
+
+	0,-1://Palette voll
+		IF  NOT o_b_ReqPalletChange THEN
+			l_b_ErrLayerType := TRUE;	
+		END_IF;
+	
+ELSE
+	l_b_ErrLayerType := TRUE;	
+END_CASE
+
+(*	;LayerType
+	o_i_ActLayerType = g_Layer[unit,g_PalDat[Unit].LayerIndex].nLayerType
+
+	;Enable Zwischenlagen ? 
+	IF (o_i_ActLayerType == 3) AND (NOT g_ZLDat[Unit].bEnable) THEN
+		g_PalDat[Unit].CountLayers =  g_PalDat[Unit].CountLayers + 1    
+		g_PalDat[Unit].LayerIndex = g_PalDat[Unit].CountLayers
+		g_PalDat[Unit].LayerIndex = g_PalDat[Unit].LayerIndex + 1
+		o_i_ActLayerType = g_Layer[unit,g_PalDat[Unit].LayerIndex].nLayerType
+		IF (g_PalDat[Unit].CountItems <> 0) THEN
+			fx_Assert(FALSE,FALSE)
+		ENDIF
+	ENDIF*)
+
+(*	;PlaceIndex (abhängig von Palettierrichtung)
+	o_i_ActPlaceIndex = g_PalDat[Unit].CountItems
+	o_i_ActPlaceIndex = o_i_ActPlaceIndex + 1	
+	IF (Unit == 2) THEN
+		o_i_ActPlaceIndex = g_PalDat[Unit].CountItems
+	ENDIF
+		
+	;Anzahl Lagen pro Palette
+	g_PalDat[Unit].NumLayers = g_StationPar[unit].nLayerCount
+	
+	;Anzahl Blöcke pro Lage 
+	g_PalDat[Unit].NumItems = g_LayerTypePar[unit,o_i_ActLayerType].nItemCount
+*)
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_PalletManagement" Id="{83413282-8f5b-419a-b79d-0ddf8d23de8e}">
+      <Implementation>
+        <ST><![CDATA[//Init
+l_b_ErrParam3 := FALSE;
+l_b_ErrLayerType := FALSE;
+l_b_ErrMaxGrids := FALSE;
+l_b_ErrApproachPickPos := FALSE;
+l_b_ErrApproach := FALSE;
+l_b_ErrOrientation := FALSE;
+
+//Auftrag aktiv
+o_b_OrderActive := (io_stc_OrderDat.i_State >= 10);
+
+//Station bereit
+o_b_Ready := NOT o_b_ReqPalletChange AND NOT i_b_PalletChangeEnd;
+
+//Einlesen der Daten nur wenn diese auch verfügbar und valide sind
+o_b_DataValid := (i_stc_FlexPackDat.stc_StationPar.b_DataValid AND i_stc_FlexPackDat.stc_StationPar.b_Active) OR NOT io_stc_OrderDat.b_ConfigFlexPackEnabled;
+
+A_Counter();
+
+//Positionsberechnung wenn Auftrag aktiv ist und alle Daten gültig sind
+IF o_b_OrderActive AND o_b_DataValid AND NOT i_b_PalletChangeEnd THEN
+	//Aufbereitung der io_PalDat Signale
+	A_PalDat();
+	IF o_i_ActLayerType >= 0 THEN //Wenn PAL voll dann ist der o_i_ActLayerType - 1 => Page Fault in der Abfrage
+		//Pick Zyklus offset Berechnung
+		//Auswahl GFT
+		M_LoadGftParam(io_stc_OrderDat.stc_StationDat.i_Station);
+
+		IF NOT i_b_ExtCmdActive THEN
+			M_PickPosCase(i_i_PickSide := i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].i_Param3);
+		END_IF
+		
+		//Place Zyklus offset Berechnung
+		a_PlacePosCase();
+	END_IF
+	//Zwischenlage offset Berechnung
+	a_PlacePosZl();
+
+END_IF
+
+//Aktualisierung StationPar
+//OrderDat.StationDat.Ready			:= o_b_Ready;
+//OrderDat.StationDat.OrderActive		:= o_b_OrderActive;
+//OrderDat.StationDat.DataValid		:= o_b_DataValid;
+//OrderDat.StationDat.ReqPalletChange	:= o_b_ReqPalletChange;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_PlacePosCase" Id="{4e8c6770-9dbe-4d69-b67e-79475e1ba1e3}">
+      <Implementation>
+        <ST><![CDATA[//Übernahme der aktuellen Absetzposition
+o_stc_PosPlaceCase.stc_PosOffset.r_X := i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].r_X;
+o_stc_PosPlaceCase.stc_PosOffset.r_Y := i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].r_Y;
+o_stc_PosPlaceCase.usi_Approach		:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].usi_Approach;
+o_stc_PosPlaceCase.usi_Orientation	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].usi_Ori;
+o_stc_PosPlaceCase.i_Param1 	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].i_Param1;
+o_stc_PosPlaceCase.i_Param2 	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].i_Param2;
+o_stc_PosPlaceCase.i_Param3 	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].i_Param3;
+
+
+//Position der E1 Achse übergeben,
+IF gvConfigPalGripper.gc_r_E1Max < io_stc_OrderDat.stc_CaseDat.i_Width THEN 
+	o_stc_PosPlaceCase.stc_PosOffset.r_E1 := gvConfigPalGripper.gc_r_E1Max;
+ELSE 
+	o_stc_PosPlaceCase.stc_PosOffset.r_E1 := io_stc_OrderDat.stc_CaseDat.i_Width ;
+END_IF
+
+//Übernahme der Useroffsets
+o_stc_PosPlaceCase.stc_PosOffset.r_X := o_stc_PosPlaceCase.stc_PosOffset.r_X + i_stc_UserOffsetPlacePosCase.r_X;
+o_stc_PosPlaceCase.stc_PosOffset.r_Y := o_stc_PosPlaceCase.stc_PosOffset.r_Y + i_stc_UserOffsetPlacePosCase.r_Y;
+
+//Approach und Orientation nur bei Layertype 1 und 2 prüfen
+IF (o_i_ActLayerType = 1)  OR (o_i_ActLayerType = 2) THEN
+	//Fehlerprüfung gvM70_i1_ROB.g_di_Approach
+	CASE o_stc_PosPlaceCase.usi_Approach OF
+		2,4,6,8,9:
+			l_b_ErrApproach := FALSE;	
+	ELSE
+		l_b_ErrApproach := TRUE;	
+	END_CASE
+	
+	//Fehlerprüfung Oriantation
+	CASE o_stc_PosPlaceCase.usi_Orientation OF
+		1,2,3,4:
+			l_b_ErrOrientation := FALSE;	
+	ELSE
+		l_b_ErrOrientation := TRUE;	
+	END_CASE;
+
+END_IF;
+
+(* MRl: Tooltransformation im KRL machen, Verfahrbewegung und Zielkoordinaten einfacher Nachvollziehbar
+//Kalkulation aus der Tooltransformation
+CASE o_PosPlaceCase.nOrientation OF
+	1:
+		o_PosPlaceCase.sPosOffset.nX := o_PosPlaceCase.sPosOffset.nX + op_ToolTrans.nY;
+		o_PosPlaceCase.sPosOffset.nY := o_PosPlaceCase.sPosOffset.nY - op_ToolTrans.nX;
+	2:
+		o_PosPlaceCase.sPosOffset.nX := o_PosPlaceCase.sPosOffset.nX - op_ToolTrans.nX;
+		o_PosPlaceCase.sPosOffset.nY := o_PosPlaceCase.sPosOffset.nY + op_ToolTrans.nY;
+	3:
+		o_PosPlaceCase.sPosOffset.nX := o_PosPlaceCase.sPosOffset.nX + op_ToolTrans.nY;
+		o_PosPlaceCase.sPosOffset.nY := o_PosPlaceCase.sPosOffset.nY + op_ToolTrans.nX;
+	4:
+		o_PosPlaceCase.sPosOffset.nX := o_PosPlaceCase.sPosOffset.nX + op_ToolTrans.nX;
+		o_PosPlaceCase.sPosOffset.nY := o_PosPlaceCase.sPosOffset.nY + op_ToolTrans.nY;
+ELSE
+	l_b_ErrOrientation := TRUE;	
+END_CASE
+*)
+//Kalkulation Z-Position
+o_stc_PosPlaceCase.stc_PosOffset.r_Z := 0;
+FOR l_i_I := 1 TO io_stc_PalDat.i_LayerIndex -1 DO
+		IF (l_i_I <= io_stc_PalDat.i_LayerIndex) THEN
+		//nicht bei Zwischenlagen
+		IF i_stc_FlexPackDat.a_stc_Layer[l_i_I].i_LayerType <> 3 THEN
+				IF  io_stc_OrderDat.i_ProductType = 3 THEN 
+					o_stc_PosPlaceCase.stc_PosOffset.r_Z := o_stc_PosPlaceCase.stc_PosOffset.r_Z + io_stc_OrderDat.stc_CaseDat.i_Height - io_stc_OrderDat.i_Stapellasche; 
+				ELSE 
+					o_stc_PosPlaceCase.stc_PosOffset.r_Z := o_stc_PosPlaceCase.stc_PosOffset.r_Z + io_stc_OrderDat.stc_CaseDat.i_Height;
+				END_IF
+			END_IF
+	END_IF
+END_FOR
+
+
+
+//TODO: wirklich benötigt ? io_OrderDat.CaseDat
+IF io_stc_SearchDat.b_Valid THEN
+	o_stc_PosPlaceCase.stc_PosOffset.r_Z := o_stc_PosPlaceCase.stc_PosOffset.r_Z + io_stc_OrderDat.stc_PalletDat.i_Height + i_stc_UserOffsetPlacePosCase.r_Z + io_stc_SearchDat.r_HoehenDiff;
+ELSE
+	o_stc_PosPlaceCase.stc_PosOffset.r_Z := o_stc_PosPlaceCase.stc_PosOffset.r_Z + io_stc_OrderDat.stc_PalletDat.i_Height + i_stc_UserOffsetPlacePosCase.r_Z;
+END_IF;
+
+//Daten gültig
+IF NOT l_b_ErrApproach AND NOT l_b_ErrOrientation THEN
+	o_stc_PosPlaceCase.b_DataValid := TRUE;
+END_IF
+
+
+(*		;-------------------------------------
+		;Palettierung
+		CASE #ZU_PP,#PLACE_PO
+
+			IF g_PlaceDat[1].Param3 == 1 THEN
+				IF g_PlaceDat[1].OriType == 4 THEN
+					g_PlaceDat[1].OriType = 2
+				ELSE
+					IF g_PlaceDat[1].OriType == 3 THEN
+						g_PlaceDat[1].OriType = 1
+					ENDIF
+				ENDIF
+			ENDIF
+			IF (g_PlaceDat[1].OriType == 3) OR (g_PlaceDat[1].OriType == 4) THEN
+				fx_Assert(FALSE,FALSE)
+			ENDIF
+			
+			;Etikettierpos Seite 1/2 abhängig von Param3 aus PalSchema
+			IF g_PlaceDat[1].Param3 == 1 THEN
+				g_sCycleWorkPar.nEtikettSeite = 1
+			ELSE
+				g_sCycleWorkPar.nEtikettSeite = 2
+			ENDIF
+				
+		
+			g_PosPlace = POS_PAL_ORI[g_sCycleWorkPar.nPlacePos,g_PlaceDat[g_sCycleWorkPar.nPlacePos].OriType]
+			;Packschemadaten
+			g_PosPlace.x = g_PlaceDat[g_sCycleWorkPar.nPlacePos].XPos
+			g_PosPlace.y = g_PlaceDat[g_sCycleWorkPar.nPlacePos].YPos
+			g_PosPlace.z = g_PlaceDat[g_sCycleWorkPar.nPlacePos].ZPos
+
+			;Anpassung der Absetzposition ab 2. Lage für Stapelboxen
+			IF ((g_PalDat[g_sCycleWorkPar.nPlacePos].CountLayers) >= 1) THEN
+				SWITCH g_sCycleWorkPar.eProductType
+			
+					CASE #KARTON
+						;Keine Apassungen
+												
+					CASE #ECO_BOX
+						;haariger Arbeitsraum, Offset limitieren
+						IF (g_AuftragsDat[1].YKorr > 10) THEN
+							g_AuftragsDat[1].YKorr = 10
+						ENDIF
+						IF (g_AuftragsDat[1].YKorr < 10) THEN
+							g_AuftragsDat[1].YKorr = -10
+						ENDIF
+						;Feinjustage Absetzposition in Y-Dir (leichteres Eintauchen der Stapellaschen)					
+						g_PosPlace.y = g_PosPlace.y + g_AuftragsDat[1].YKorr
+									
+					DEFAULT
+						fx_Assert(FALSE,FALSE)
+				ENDSWITCH
+			ENDIF
+			    
+			g_PosPlace.e1= g_PosPick.E1
+
+    		g_PosPrePlace[1] = g_PosPlace		
+    		g_PosPrePlace[1].x = g_PosPrePlace[1].x + gc_AppDat[g_sCycleWorkPar.nPlacePos].xApp
+    		g_PosPrePlace[1].y = g_PosPrePlace[1].y + gc_AppDat[g_sCycleWorkPar.nPlacePos].yApp
+    		g_PosPrePlace[1] = BASE_DATA[g_nBasePlace]:g_PosPrePlace[1]	;Transf.in Weltkoord.
+    		g_PosPrePlace[1].z = g_PosUF[g_sCycleWorkPar.nPlacePos].Place
+
+			;dynamische Überfahrpunkte X/Y (im Bereich RobotSockel)
+			;zur Berechnung des Überfahrpunktes ins Greifertool zurücktransformieren
+			g_FrmAR = g_FrmCheck
+			g_FrmAR.x = -g_FrmAR.x
+			g_FrmAR.y = -g_FrmAR.y
+			g_PosAR= g_PosPlace
+			g_PosAR= g_PosAR:g_FrmAR	
+
+			IF (g_PosAR.X < 300.0) OR ((g_PosAR.X < 400.0) AND (g_PosAR.Y < 0.0)) THEN	;g_PosAR = g_PosPlace ins Greifertool zurücktransformiert
+				g_PosPrePlace[1].X = POS_SP_PAL[1,1].X	;Robot in Überfahrposition wegen Transfer PP1 -> ZU1
+				g_PosPrePlace[1].Y = POS_SP_PAL[1,1].Y	;Robot in Überfahrposition wegen Transfer PP1 -> ZU1
+			ENDIF
+
+    		g_PosPrePlace[2] = g_PosPlace		
+    		g_PosPrePlace[2].x = g_PosPrePlace[2].x + gc_AppDat[g_sCycleWorkPar.nPlacePos].xApp
+    		g_PosPrePlace[2].y = g_PosPrePlace[2].y + gc_AppDat[g_sCycleWorkPar.nPlacePos].yApp
+    		g_PosPrePlace[2] = BASE_DATA[g_nBasePlace]:g_PosPrePlace[2]		;Transf.in Weltkoord.
+    		g_PosPrePlace[2].z = g_PosPrePlace[2].z + gc_AppDat[g_sCycleWorkPar.nPlacePos].zApp + g_PicDat[g_sCycleWorkPar.nPlacePos].BlockHoehe
+
+    		g_PosPrePlace[3] = g_PosPlace		
+    		g_PosPrePlace[3].x = g_PosPrePlace[3].x + gc_AppDat[g_sCycleWorkPar.nPlacePos].xApp
+    		g_PosPrePlace[3].y = g_PosPrePlace[3].y + gc_AppDat[g_sCycleWorkPar.nPlacePos].yApp
+    		g_PosPrePlace[3] = BASE_DATA[g_nBasePlace]:g_PosPrePlace[3]		;Transf.in Weltkoord.
+    		g_PosPrePlace[3].z = g_PosPrePlace[3].z + g_PicDat[g_sCycleWorkPar.nPlacePos].BlockHoehe		
+
+    		g_PosPrePlace[4] = g_PosPlace		
+    		g_PosPrePlace[4] = BASE_DATA[g_nBasePlace]:g_PosPrePlace[4]		;Transf.in Weltkoord.
+    		g_PosPrePlace[4].z = g_PosPrePlace[4].z + gc_AppDat[g_sCycleWorkPar.nPlacePos].zApp 		
+
+	    			
+			g_PosAfterPlace[1] = g_PosPlace		
+			SWITCH g_PlaceDat[g_sCycleWorkPar.nPlacePos].OriType
+				CASE 1	
+					g_PosAfterPlace[1].y = g_PosAfterPlace[1].y - gc_MoveDiff.rFreifahren		
+				CASE 2	
+					g_PosAfterPlace[1].x = g_PosAfterPlace[1].x - gc_MoveDiff.rFreifahren
+				DEFAULT
+					fx_Assert(FALSE,FALSE)
+			ENDSWITCH
+    		    
+			g_PosAfterPlace[1].e1 = gc_GrDat.E1Min
+			g_PosAfterPlace[1] = BASE_DATA[g_nBasePlace]:g_PosAfterPlace[1]	;Transf.in Weltkoord.
+
+			g_PosAfterPlace[2] = g_PosAfterPlace[1]
+			SWITCH g_PlaceDat[g_sCycleWorkPar.nPlacePos].OriType
+				CASE 1	
+				    g_PosAfterPlace[2].y = g_PosAfterPlace[2].y + gc_AppDat[g_sCycleWorkPar.nPlacePos].yApp
+				    ;im Randbereich in X-Dir verfahren >>>>>>>>>> test
+				    IF g_PosPlace.X > 600.0 THEN
+				    	g_PosAfterPlace[2].x = g_PosAfterPlace[2].x - 100.0
+					ENDIF
+				CASE 2	
+				    g_PosAfterPlace[2].x = g_PosAfterPlace[2].x + gc_AppDat[g_sCycleWorkPar.nPlacePos].xApp
+       			DEFAULT
+					fx_Assert(FALSE,FALSE)
+			ENDSWITCH
+    
+			g_PosAfterPlace[2].z = g_PosAfterPlace[2].z + gc_AppDat[g_sCycleWorkPar.nPlacePos].zApp + g_PicDat[g_sCycleWorkPar.nPlacePos].BlockHoehe
+			IF (g_PosAfterPlace[2].z > POS_Home.z) THEN
+				g_PosAfterPlace[2].z = POS_Home.z
+			ENDIF
+
+			;Überberfahrposition3
+			g_PosAfterPlace[3] = g_PosAfterPlace[2]
+			g_PosAfterPlace[3].Z = g_PosUF[g_sCycleWorkPar.nPlacePos].Place
+
+			;dynamische Überfahrpunkte X/Y (im Bereich RobotSockel)
+			IF (g_PosAR.X < 300.0) OR ((g_PosAR.X < 400.0) AND (g_PosAR.Y < 0.0)) THEN	;g_PosAR = g_PosPlace ins Greifertool zurücktransformiert
+				g_PosAfterPlace[3].X = POS_SP_PAL[1,1].X	;Robot in Überfahrposition wegen Transfer PP1 -> ZU1
+				g_PosAfterPlace[3].Y = POS_SP_PAL[1,1].Y	;Robot in Überfahrposition wegen Transfer PP1 -> ZU1
+			ENDIF
+
+		DEFAULT
+			fx_Assert (FALSE,FALSE)
+	ENDSWITCH
+END
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_PlacePosZL" Id="{21cd19e9-7222-48e8-80df-8ae44923957f}">
+      <Implementation>
+        <ST><![CDATA[//Positionberechnung für die Absetzposition von Zwischenlagen auf Palette
+
+//Mittig auf Palette
+//sPosPlaceSlipSheet.sPosOffset.nX := (gvOrder.gp_a_aOrderDat.PalletDat.nWidth / 2) + i_UserOffsetPlacePosZl.nX;
+//sPosPlaceSlipSheet.sPosOffset.nY := (gvOrder.gp_a_aOrderDat.PalletDat.nLength / 2) + i_UserOffsetPlacePosZl.nY;
+//PosPlaceSlipSheet.PosOffset.nZ := io_OrderDat.PalletDat.nHeight + o_PosPlaceCase.PosOffset.nZ + i_UserOffsetPlacePosZl.nZ;
+o_stc_PosPlaceSlipSheet.stc_PosOffset.r_Z := o_stc_PosPlaceCase.stc_PosOffset.r_Z + i_stc_UserOffsetPlacePosZl.r_Z;
+
+//Daten gültig
+o_stc_PosPlaceSlipSheet.b_DataValid := TRUE;
+
+(*
+    SWITCH g_eCycle
+        
+		;-------------------------------------
+        ;Warteposition
+        CASE #WAITCYCLE
+
+		;-------------------------------------
+		;Zwischenlage
+        CASE #ZL_PP,#PLACE_ZL
+		    ;Ablegeposition		
+    		g_PosPlace    = POS_PAL_ZL[g_sCycleWorkPar.nPlacePos,g_sCycleWorkPar.nPickPosZl]
+	        g_PosPlace.z  = g_PlaceDat[g_sCycleWorkPar.nPlacePos].ZPos
+			g_PosPlace.E1 = gc_GrDat.E1Min
+	        
+	        ;before place 
+	        g_PosPrePlace[1]   = g_PosPlace
+			g_PosPrePlace[1]   = BASE_DATA[g_nBasePlace]:g_PosPrePlace[1]
+	        g_PosPrePlace[1].z = g_PosPrePlace[1].z + 100
+
+	        ;after place1
+	        g_PosAfterPlace[1]   = g_PosPlace
+			g_PosAfterPlace[1]   = BASE_DATA[g_nBasePlace]:g_PosAfterPlace[1]
+	        g_PosAfterPlace[1].z = g_PosAfterPlace[1].z + 100
+	        
+	        ;after place2
+	        g_PosAfterPlace[2]   = POS_HOME
+		    
+
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_LoadGftParam" Id="{1bee3250-d379-4b30-890a-25a53ec2aeef}">
+      <Declaration><![CDATA[METHOD M_LoadGftParam : BOOL
+VAR_INPUT
+	          i_i_PickStation:INT; //Aktuelle GFT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Übernahme der aktuelle GFT-Parameter
+CASE i_i_PickStation OF
+	1: //GFT 1
+		l_i_OffsStopTcpA := gvConfigGFT1.gp_i_OffsStopTcpA;
+		l_i_OffsStopTcpB := gvConfigGFT1.gp_i_OffsStopTcpB;
+		l_i_MaxGrids := gvConfigGFT1.gp_i_MaxGrids;
+		l_b_PoSideB	:= gvConfigGFT1.gp_b_PoSideB;
+	2: //GFT 2
+		l_i_OffsStopTcpA := gvConfigGFT2.gp_i_OffsStopTcpA;
+		l_i_OffsStopTcpB := gvConfigGFT2.gp_i_OffsStopTcpB;
+		l_i_MaxGrids := gvConfigGFT2.gp_i_MaxGrids;
+		l_b_PoSideB	:= gvConfigGFT2.gp_b_PoSideB;
+	ELSE
+		l_i_OffsStopTcpA := 0;
+		l_i_OffsStopTcpB := 0;
+		l_i_MaxGrids := 0;
+		l_b_PoSideB	:= FALSE;
+		// TODO: Fehler ausgeben
+END_CASE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_LoadPlaceCase" Id="{8be0e2b4-361b-4eac-bb3f-924c1c4d0d92}">
+      <Declaration><![CDATA[METHOD PUBLIC M_LoadPlaceCase : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Parameter überprüfen der nächsten Position im Packschema
+l_stc_NextPlaceCase.stc_PosOffset.r_X 	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].r_X;
+l_stc_NextPlaceCase.stc_PosOffset.r_Y 	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].r_Y;
+l_stc_NextPlaceCase.usi_Approach		:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].usi_Approach;
+l_stc_NextPlaceCase.usi_Orientation	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].usi_Ori;
+
+//Parameter überprüfen der nächsten Position im Packschema
+l_stc_NextPlaceCase.i_Param1 	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].i_Param1;
+l_stc_NextPlaceCase.i_Param2 	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].i_Param2;
+l_stc_NextPlaceCase.i_Param3 	:= i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].i_Param3;
+
+M_LoadPlaceCase := TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_PickPosCase" Id="{a6f4bd57-787f-4b75-b7ce-298e294ec254}">
+      <Declaration><![CDATA[METHOD M_PickPosCase : BOOL
+VAR_INPUT
+	                   i_i_PickSide:INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Align/Anlageseite berechnen
+CASE i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].usi_Ori OF 
+	1,3: //Orientierung längs
+		CASE i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].usi_Approach OF
+			2:	op_stc_PosPickCase.i_Align := 2;
+			4:	op_stc_PosPickCase.i_Align := 1;
+			6:	op_stc_PosPickCase.i_Align := 2;
+			8:	op_stc_PosPickCase.i_Align := 1;
+			9:	// TODO_TEMPLATE anpassen: Für erstes Packstück anpassen wenn Einschränkungen oder Kollisionsgefahr bestehen	
+				IF (io_stc_OrderDat.stc_StationDat.i_Station = 1) THEN 
+					op_stc_PosPickCase.i_Align := 2;
+				ELSE 
+					op_stc_PosPickCase.i_Align := 1;
+				END_IF
+		END_CASE
+	2,4: //Orientierung quer
+		CASE i_stc_FlexPackDat.a_stc_PlacePos[o_i_ActLayerType,o_i_ActPlaceIndex].usi_Approach OF
+			2:	op_stc_PosPickCase.i_Align := 1;
+			4:	op_stc_PosPickCase.i_Align := 2;
+			6:	op_stc_PosPickCase.i_Align := 1;
+			8:	op_stc_PosPickCase.i_Align := 2;
+			9:	// TODO_TEMPLATE anpassen: Für erstes Packstück anpassen wenn Einschränkungen oder Kollisionsgefahr bestehen	
+				IF (io_stc_OrderDat.stc_StationDat.i_Station = 1) THEN 
+					op_stc_PosPickCase.i_Align := 1;
+				ELSE 
+					op_stc_PosPickCase.i_Align := 2;
+				END_IF
+		END_CASE
+ELSE 
+	//TODO Fehler ausgeben
+END_CASE	
+
+//Init l_r_nPickPosOffsY
+l_r_PickPosOffsY := 0.0;
+
+//Entnahmeseite an der GFT
+CASE i_i_PickSide OF
+
+	0:	//Abholung Seite B
+		op_stc_PosPickCase.i_ApproachPickPos := 2;
+		
+		CASE op_stc_PosPickCase.i_Align OF
+			1:	//linksbündig im Greifer
+				l_r_PickPosOffsX := -(io_stc_OrderDat.stc_CaseDat.i_Length / 2) + ((gvConfigPalGripper.gc_r_Width / 2)-(io_stc_OrderDat.stc_CaseDat.i_Length / 2));
+				l_r_GridsReal := (ABS(l_r_PickPosOffsX) / gvConfigPalGripper.gc_r_Grid);
+				l_i_GridsInt := REAL_TO_INT(l_r_GridsReal);
+				
+				IF l_i_GridsInt > l_r_GridsReal THEN 
+					o_i_ActGrids := l_i_GridsInt - 1;
+				ELSE
+					o_i_ActGrids := l_i_GridsInt;
+				END_IF
+			2:	//rechtsbündig im Greifer
+				l_r_PickPosOffsX := -(gvConfigPalGripper.gc_r_Width / 2);
+				l_r_GridsReal := (ABS(l_r_PickPosOffsX) / gvConfigPalGripper.gc_r_Grid);
+				l_i_GridsInt := REAL_TO_INT(l_r_GridsReal);
+				
+				IF l_i_GridsInt < l_r_GridsReal THEN
+					o_i_ActGrids := l_i_GridsInt + 1;
+				ELSE
+					o_i_ActGrids := l_i_GridsInt;
+				END_IF
+		END_CASE;
+		
+		//Paketbreite berücksichtigen
+		IF NOT l_b_PoSideB THEN
+			l_r_PickPosOffsY := - io_stc_OrderDat.stc_CaseDat.i_Width;
+		END_IF;
+		
+	1:	//Abholung Seite A
+		op_stc_PosPickCase.i_ApproachPickPos := 1;
+		
+		CASE op_stc_PosPickCase.i_Align OF
+			1:	//linksbündig im Greifer
+				l_r_PickPosOffsX := -(gvConfigPalGripper.gc_r_Width / 2);
+				l_r_GridsReal := (ABS(l_r_PickPosOffsX) / gvConfigPalGripper.gc_r_Grid);
+				l_i_GridsInt := REAL_TO_INT(l_r_GridsReal);
+				
+				IF l_i_GridsInt < l_r_GridsReal THEN
+					o_i_ActGrids := l_i_GridsInt + 1;
+				ELSE
+					o_i_ActGrids := l_i_GridsInt;
+				END_IF;
+				
+			2:	//rechtsbündig im Greifer
+				l_r_PickPosOffsX := -(io_stc_OrderDat.stc_CaseDat.i_Length / 2) + ((gvConfigPalGripper.gc_r_Width / 2)-(io_stc_OrderDat.stc_CaseDat.i_Length / 2));
+				l_r_GridsReal := (ABS(l_r_PickPosOffsX) / gvConfigPalGripper.gc_r_Grid);
+				l_i_GridsInt := REAL_TO_INT(l_r_GridsReal);
+				
+				IF l_i_GridsInt > l_r_GridsReal THEN
+					o_i_ActGrids := l_i_GridsInt - 1;
+				ELSE
+					o_i_ActGrids := l_i_GridsInt;
+				END_IF;
+		END_CASE;
+		//Paketbreite berücksichtigen
+		IF l_b_PoSideB THEN
+			l_r_PickPosOffsY := io_stc_OrderDat.stc_CaseDat.i_Width;
+		END_IF;
+	ELSE
+	l_b_ErrParam3 := TRUE;
+END_CASE
+
+//Prüfung ob ermittelte Rasterposition möglich ist (Greiferausschnitte an Rollbahn vorhanden)
+IF o_i_ActGrids > l_i_MaxGrids THEN
+	o_i_ActGrids := 0;
+	op_stc_PosPickCase.stc_PosOffset.r_X := 0;
+	o_r_PickPosDiffX :=  0;
+	l_b_ErrMaxGrids := TRUE;
+END_IF;
+
+//OffsX berechnen nach Raster
+op_stc_PosPickCase.stc_PosOffset.r_X := -(o_i_ActGrids * gvConfigPalGripper.gc_r_Grid);
+o_r_PickPosDiffX := ABS(l_r_PickPosOffsX - op_stc_PosPickCase.stc_PosOffset.r_X);	//Differenz zwischen PickPos ohne Raster zu PickPos mit Raster
+CASE op_stc_PosPickCase.i_ApproachPickPos OF 
+	1:	//Abholen Seite A
+		l_r_Overhang := o_r_PickPosDiffX + (l_i_OffsStopTcpA);	//Überhang des Pakets = der Differenz der Abholpositionen
+	2:	//Abholen Seite B
+		l_r_Overhang := o_r_PickPosDiffX + (l_i_OffsStopTcpB);	//Überhang des Pakets = der Differenz der Abholpositionen	
+END_CASE
+
+IF l_r_Overhang < gvConfigPalGripper.gc_r_MinOverhang THEN
+	op_stc_PosPickCase.stc_PosOffset.r_X := op_stc_PosPickCase.stc_PosOffset.r_X - gvConfigPalGripper.gc_r_Grid;
+	o_i_ActGrids := ABS(REAL_TO_INT(op_stc_PosPickCase.stc_PosOffset.r_X) / REAL_TO_INT(gvConfigPalGripper.gc_r_Grid));
+	o_r_PickPosDiffX := o_r_PickPosDiffX + gvConfigPalGripper.gc_r_Grid;
+	CASE op_stc_PosPickCase.i_ApproachPickPos OF 
+	1:	//Abholen Seite A
+		l_r_Overhang := o_r_PickPosDiffX + (l_i_OffsStopTcpA);	//Überhang des Pakets = der Differenz der Abholpositionen
+	2:	//Abholen Seite B
+		l_r_Overhang := o_r_PickPosDiffX + (l_i_OffsStopTcpB);	//Überhang des Pakets = der Differenz der Abholpositionen	
+END_CASE
+END_IF
+
+//Aufbereitung der Daten für die Tooltransformation
+op_stc_ToolTrans.r_X := 0;
+op_stc_ToolTrans.r_Y := 0;
+
+//Differenz zwischen Greiferbreite und PO-Länge im Greifer ohne Überhänge
+l_r_DiffPoInGripper := (gvConfigPalGripper.gc_r_Width / 2) - (io_stc_OrderDat.stc_CaseDat.i_Length / 2);
+
+CASE op_stc_PosPickCase.i_ApproachPickPos OF
+	
+	1: //Abholung Seite A
+		CASE op_stc_PosPickCase.i_Align OF
+		
+			1:	//linksbündig im Greifer
+				op_stc_ToolTrans.r_Y := -(l_r_DiffPoInGripper + o_r_PickPosDiffX - (l_i_OffsStopTcpA));
+		
+			2:	//rechtsbündig im Greifer
+				op_stc_ToolTrans.r_Y := l_r_DiffPoInGripper + o_r_PickPosDiffX + (l_i_OffsStopTcpA);
+		END_CASE
+		
+	2: //Abholung Seite B
+		CASE op_stc_PosPickCase.i_Align OF
+		
+			1:	//linksbündig im Greifer
+				op_stc_ToolTrans.r_Y := -(l_r_DiffPoInGripper + o_r_PickPosDiffX +( l_i_OffsStopTcpB));
+		
+			2:	//rechtsbündig im Greifer
+				op_stc_ToolTrans.r_Y := l_r_DiffPoInGripper + o_r_PickPosDiffX - (l_i_OffsStopTcpB);
+		END_CASE
+ELSE
+	l_b_ErrApproachPickPos := TRUE;
+END_CASE
+
+//Packetmitte -> halbe Packetbreite
+op_stc_ToolTrans.r_X := (io_stc_OrderDat.stc_CaseDat.i_Width / 2);
+
+//Position in Y übergeben
+op_stc_PosPickCase.stc_PosOffset.r_Y := l_r_PickPosOffsY;
+
+//Position der E1 Achse übergeben,
+IF gvConfigPalGripper.gc_r_E1Max < io_stc_OrderDat.stc_CaseDat.i_Width THEN 
+	op_stc_PosPickCase.stc_PosOffset.r_E1 := gvConfigPalGripper.gc_r_E1Max;
+ELSE 
+	op_stc_PosPickCase.stc_PosOffset.r_E1 := io_stc_OrderDat.stc_CaseDat.i_Width;
+END_IF
+
+//Daten gültig
+IF NOT l_b_ErrParam3 AND NOT l_b_ErrMaxGrids AND NOT l_b_ErrApproachPickPos THEN
+	op_stc_PosPickCase.b_DataValid := TRUE;
+END_IF
+
+M_PickPosCase := TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ResetCounter" Id="{bb930e25-c5d2-497d-821b-b1b968e98627}">
+      <Declaration><![CDATA[METHOD M_ResetCounter : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Reset Zähler Palettierung
+IF (i_str_Mode = gvOrder.gc_str_ModePal) THEN
+	l_ptr_stc_PalDat^.i_CountItems	 	:= 0;
+	l_ptr_stc_PalDat^.i_CountLayers		:= 0;
+	l_ptr_stc_PalDat^.i_CountGroup		:= 0;
+	l_ptr_stc_PalDat^.i_CountItemsPal	:= 0;
+	l_ptr_stc_SearchDat^.b_Valid								:= FALSE;
+END_IF
+
+//Reset Zähler Depalettierung
+IF (i_str_Mode = gvOrder.gc_str_ModeDepal) THEN
+	l_ptr_stc_PalDat^.i_CountItems 	:= l_ptr_stc_PalDat^.i_NumItems;
+	l_ptr_stc_PalDat^.i_CountLayers	:= l_ptr_stc_PalDat^.i_NumLayers;
+	l_ptr_stc_PalDat^.i_CountGroup	:= l_ptr_stc_PalDat^.i_NumItems;
+	l_ptr_stc_SearchDat^.b_Valid							:= FALSE;
+END_IF
+
+o_i_ActLayerType := 0;
+o_i_ActPlaceIndex := 0;
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="PalletManagement_V1">
+      <LineId Id="3" Count="14" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.A_Counter">
+      <LineId Id="2" Count="76" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.A_MsgError">
+      <LineId Id="2" Count="69" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.A_MsgInfo">
+      <LineId Id="2" Count="50" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.A_MsgWarn">
+      <LineId Id="2" Count="68" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.A_PalDat">
+      <LineId Id="2" Count="100" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.A_PalletManagement">
+      <LineId Id="2" Count="43" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.A_PlacePosCase">
+      <LineId Id="2" Count="227" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.A_PlacePosZL">
+      <LineId Id="2" Count="39" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.M_LoadGftParam">
+      <LineId Id="3" Count="18" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.M_LoadPlaceCase">
+      <LineId Id="3" Count="10" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.M_PickPosCase">
+      <LineId Id="3" Count="182" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="PalletManagement_V1.M_ResetCounter">
+      <LineId Id="3" Count="18" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

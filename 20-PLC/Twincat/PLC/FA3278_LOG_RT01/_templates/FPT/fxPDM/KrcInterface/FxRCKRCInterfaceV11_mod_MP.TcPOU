@@ -1,0 +1,901 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxRCKRCInterfaceV11_mod_MP" Id="{1ad10e92-5db7-4526-b2ea-76a710cf56aa}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FxRCKRCInterfaceV11_mod_MP EXTENDS FxComponent_V2_mod
+
+//RHL: Aus Multiprog raus genommen durch Umstrukturierung der Auto Extern Schnittstelle 
+
+
+VAR_IN_OUT 
+	   io_i_UiOvPro                      :INT;		//Programm Override von FlexOP (UI)
+	   io_b_T1QuittErr                   :BOOL; //FlexOP setzt diese Variable, wenn ein kritischer Fehler aufgetreten ist, der in T1 quittiert werden muss
+	   io_b_AxisCoolErr                  :BOOL; //FlexOP setzt diese Variable, wenn ein Fehler aufgetreten ist, bei dem die Bremsen gekühlt werden müssen
+END_VAR
+
+VAR_INPUT		
+	   i_b_AutoStart                     :BOOL;
+	   i_b_AutoReset                     :BOOL;
+	   i_b_AeProgNumberReq               :BOOL; 	//AutomatikExtern-Signal: Anforderung der Programmnummer
+	   i_b_AeApplicationRun              :BOOL;     //AutomatikExtern-Signal: Applikation/Programm angewählt
+	   i_b_AePeriReady                   :BOOL;     //AutomatikExtern-Signal: Antriebe eingeschaltet und bereit; ACHTUNG bei KRC4 muss dieses Signal mit USER_SAF verknüpft sein
+	   i_b_AeAlarmStopOk                 :BOOL;     //AutomatikExtern-Signal: Not-Aus OK
+	   i_b_AeUserSafetyOk                :BOOL;     //AutomatikExtern-Signal: Bedienerschutzkreis geschlossen oder Zustimmtaste betätigt
+	   i_b_AeT1                          :BOOL;     //AutomatikExtern-Signal: Schlüsselschalter in T1
+	   i_b_AeT2                          :BOOL;     //AutomatikExtern-Signal: Schlüsselschalter in T2
+	   i_b_AeAut                         :BOOL;     //AutomatikExtern-Signal: Schlüsselschalter in Automatik
+	   i_b_AeExtern                      :BOOL;     //AutomatikExtern-Signal: Schlüsselschalter in Extern
+	   i_b_AeOnPath                      :BOOL;     //AutomatikExtern-Signal: Roboter auf programmierter Bahn -> False=Reset erforderlich
+	   i_b_AeInHome                      :BOOL;     //AutomatikExtern-Signal: Roboter in Position $Home
+	   i_b_AeRcReady                     :BOOL;     //AutomatikExtern-Signal: Steuerung bereit
+	   i_b_AeRobAdjusted                 :BOOL;     //AutomatikExtern-Signal: Roboter justiert
+	   i_b_AeStopMessageKrc              :BOOL;     //AutomatikExtern-Signal: KRC meldet einen Fehler, ggfs. quittierung erforderlich
+	   i_b_AeCollisionAlarm              :BOOL;     //AutomatikExtern-Signal: Kollision erkannt
+	   i_b_AeBrakeTestWork               :BOOL;     //AutomatikExtern-Signal: Bremsentest aktiv, erforderlich bei SafeRobot -> während des Bremsentest ist ON_PATH false
+	   i_b_AeAccumulatorNok              :BOOL;     //Akkuspannung beim Ausschalten zu schwach 
+	   i_b_AeRobStopped                  :BOOL;     //Roboter ist gestoppt 
+	   i_b_AeAlarmStopSmartPad           :BOOL;     //AutomatikExtern-Signal: Not-Halt-Taster SmartPad betätigt
+	   i_b_Error                         :BOOL;     //Anschluss des Funktionsgruppen-Fehlerzustandes um den Roboter zu stoppen (MOVE_ENABLE)
+	   i_b_LockAutoActive                :BOOL;     //Roboter in der Schlüsselschalterstellung "AUT" sperren
+	   i_b_DrivesOn                      :BOOL;     //Antriebe einschalten mit steigender Flanke
+	   i_b_DrivesOff                     :BOOL;     //Antriebe ausschalten mit steigender Flanke
+	   i_b_UserSafeOnlyInf               :BOOL;     //Bedienerschutzkreisverletzung löst keinen Fehler aus
+	   i_i_PrgNoAuto                     :INT;     //Programmnummer für das Automatikprogramm. Im Normalfall: 6
+	   i_t_TimeoutRobotStart             :TIME;     //Timeout zum Starten des Verfahrprogramms
+	   i_t_DelAxisCoolDownOk             :TIME;     //Bremsenkühlzeit z.B. nach "Sollgeschwindigkeit A4"
+	   i_b_ExtBrakeOpen                  :BOOL;		//externe Bremse offen (z.B. bei Portal an Z-Achse)
+	   i_i_RcOvPro                       :INT;		//Programm Override von KRL
+	   i_by_SubmitCycleCount             :BYTE;		//Programmstate Byte0
+	   i_by_ProStateR                    :BYTE;		//Programmstate Byte1
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_ErrorCode                    :DINT;         	//FehlerCode
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_WarnCode                     :DINT;         	//
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_di_InfoCode                     :DINT;         	//
+	   o_b_WaitMsgActive                 :BOOL;         	//
+	   o_by_CurrentPrgNo                 :BYTE;         	//Aktuelle Programmnummer
+	   o_b_UserSafetyNok                 :BOOL;         	//
+	   o_by_StateInitPos                 :BYTE;         	//Status für Handfunktion "Grundstellungsfahrt"
+	   o_b_AutoCycleActive               :BOOL;         	//
+	   o_b_RcResetReq                    :BOOL;         	//
+	   o_b_AeProgNumberB0                :BOOL;         	//Programmnummer - Automatik-Extern
+	   o_b_AeProgNumberB1                :BOOL;         	//Programmnummer - Automatik-Extern
+	   o_b_AeProgNumberB2                :BOOL;         	//Programmnummer - Automatik-Extern
+	   o_b_AeProgNumberB3                :BOOL;         	//Programmnummer - Automatik-Extern
+	   o_b_AeProgNumberB4                :BOOL;         	//Programmnummer - Automatik-Extern
+	   o_b_AeProgNumberB5                :BOOL;         	//Programmnummer - Automatik-Extern
+	   o_b_AeProgNumberB6                :BOOL;         	//Programmnummer - Automatik-Extern
+	   o_b_AeProgNumberB7                :BOOL;         	//Programmnummer - Automatik-Extern
+	   o_b_AeProgNumberValid             :BOOL;         	//Anforderung Programmnummer lesen  - Automatik-Extern
+	   o_b_AeExtStart                    :BOOL;         	//Programm starten oder fortsetzen -  Automatik-Extern
+	   o_b_AeMoveEnable                  :BOOL;         	//Fahrfreigabe: Programmausfuehrung und Handbetrieb moeglich      Automatik-Extern
+	   o_b_AeMsgConfirm                  :BOOL;         	//Quittieren der Fehlermeldung  - Automatik-Extern
+	   o_b_AeDrivesOn                    :BOOL;         	//Roboterantriebe einschalten -  Automatik-Extern
+	   o_b_AeDrivesOff                   :BOOL;         	//Roboterantriebe ausschaltten  - Automatik-Extern
+	   o_b_PrgReset                      :BOOL;         	//Anwahl des Cell-Programms über den Submit-Interpreter
+	   o_b_ResetNotHalt                  :BOOL;         	//Quittierung Not-Halt an externes Gerät
+	   o_b_PrgExecute                    :BOOL;         	//Programmbearbeitung aktiv $PRO_STATE==3
+	   o_b_PeriEnable                    :BOOL;         	//Antriebe eingschaltet und Schutzkreis geschlossen
+	   o_b_RcRun                         :BOOL;         	//Robotersteuerung eingeschaltet (Schlüsselschaterstellung 20s gültig)
+	   o_b_Prog1Active                   :BOOL;         	//Handverfahrprogramm aktiv
+	   o_b_Prog2Active                   :BOOL;         	//Handverfahrprogramm aktiv
+	   o_b_Prog3Active                   :BOOL;         	//Handverfahrprogramm aktiv
+	   o_b_Prog4Active                   :BOOL;         	//Handverfahrprogramm aktiv
+	   o_b_Prog5Active                   :BOOL;         	//Handverfahrprogramm aktiv
+	   o_i_RcOvPro                       :INT;				//Programm Override
+END_VAR
+
+VAR
+	   l_fb_FxCmdToAutoCycle             :FxCmdToAutoCycle_V3;		// Verwalteung ControlPar                        
+	   l_fb_ByteToMultiBoolPrgNr         :FxByteToMultiBool_V2;  	//                                                                                       
+	   l_fb_HandFuncSelFuncHandResetOn   :FxHandFuncSelFunc_V4;  	//                      
+	   l_fb_PulseT200ms                  :FxPulse_V2;  				//                       
+	   l_fb_State2DirInitPos             :FxState2Dir_V2;  			//   
+                                                                                                                                                                        
+	   l_fb_TofModeAutoActive            :TOF;  					//                                                                                                                                                                           
+	   l_fb_TonRcRun                     :TON;  					//                                                                                                                                                                       
+	   l_fb_TonRcResetReq                :TON;  					//                                                                                      
+	   l_fb_TonAutoReset                 :TON;  					//                                                                                      
+	   l_fb_TonResWrnAxisCoolDown        :TON;  					//        
+      l_fb_TonPrgNrValid                :TON;
+	   l_fb_TonMoveEnableStart           :TON;
+      l_fb_TonMoveEnableReset           :TON;   
+	   l_fb_TonMsgConfirm                :TON;          
+	   l_fb_TonMsgConfMoveEnable         :TON;                                                                                                                                                                                                                                                   
+	   l_fb_TpAxisCoolErr                :TP;  						//	
+	   l_fb_TpStartImHandbetrieb         :TP; 
+	   l_fb_TpPrgReset                   :TP;
+	   l_fb_TpMsgConfirm                 :TP;
+	   l_fb_TpMsgConfirmHand             :TP; 
+	   l_fb_TpMsgConfMoveEnable          :TP;
+	   l_fb_TpResetMoveEnable            :TP;
+	
+	   l_fb_FTrigAxisCoolingActive       :F_TRIG;
+	   l_fb_FTrigHandResetOn             :F_TRIG;
+	   l_fb_FTrigModeAutoActive          :F_TRIG;
+	   l_fb_FTrigHandSelectPrg           :F_TRIG;
+	   l_fb_FTrigAutoReset               :F_TRIG;	  
+	   l_fb_RTrigMsgConfMoveEnable       :R_TRIG;	       
+	   l_fb_RTrigAutoReset               :R_TRIG;   	
+	   l_fb_RTrigStartReq                :R_TRIG;
+	
+	//Msg Bausteine und Variablen 
+	   l_fb_ErrRobStart                  :FxCompMsgErr_V2;
+	   l_fb_ErrExtConfMsg                :FxCompMsgErr_V2;
+	   l_fb_ErrAlarmStop                 :FxCompMsgErr_V2;
+	   l_fb_ErrT1QuitAlarmStop           :FxCompMsgErr_V2;
+	   l_fb_ErrUserSafty                 :FxCompMsgErr_V2;
+	   l_fb_ErrCollision                 :FxCompMsgErr_V2;
+	   l_fb_ErrT1QuitErr                 :FxCompMsgErr_V2;
+	   l_fb_ErrAxisCoolingOk             :FxCompMsgErr_V2;
+	   l_fb_ErrAutoLock                  :FxCompMsgErr_V2;
+	
+	   l_fb_WrnExtStart                  :FxCompMsgWrn_V2;	
+	   l_fb_WrnHandStart                 :FxCompMsgWrn_V2;
+	   l_fb_WrnSupStopped                :FxCompMsgWrn_V2;
+	   l_fb_WrnLastBufNok                :FxCompMsgWrn_V2;
+	   l_fb_WrnNotHaltSmartPad           :FxCompMsgWrn_V2;
+	   l_fb_WrnExtBrakeNok               :FxCompMsgWrn_V2;
+	   l_fb_WrnAxisCoolingAktiv          :FxCompMsgWrn_V2;
+	   l_fb_WrnRobNotAdjusted            :FxCompMsgWrn_V2;
+	
+	   l_fb_InfOffTrack                  :FxCompMsgInf_V2;
+	
+	//Generierung Meldungscodes
+	   l_fb_MultiBoolToDIntInfo          :FxMultiBoolToDInt_v3;
+	   l_fb_MultiBoolToDIntWarn          :FxMultiBoolToDInt_V3;
+	   l_fb_MultiBoolToDIntError         :FxMultiBoolToDInt_V3;
+		
+	//loakle Merker Variablen
+	
+	   l_b_AutoStart                     :BOOL;  					//                                                                                                                                                                                                                                                               
+	   l_b_HandResetOn                   :BOOL;  					//                                                                                      
+	   l_b_AutoReset                     :BOOL;  					//      
+	   l_b_AutoResetEntprellt            :BOOL;                                                                                                                                                                     
+	   l_b_InfHandStartDisable           :BOOL;  					//                                                                                      
+	   l_b_HandStartEnable               :BOOL;  					//                                                                                      
+	   l_b_HandSelectPrg                 :BOOL;  					//                                                                                                                                                                                                                                                           
+	   l_b_AlarmStop                     :BOOL;  					//                                                                                      
+	   l_b_ResetReq                      :BOOL;  					//                                                                                      
+	   l_b_StartReq                      :BOOL;  					//                                                                                      
+	   l_b_MsgConfSfc                    :BOOL;  					//                                                                                      
+	   l_b_PrgResetSfc                   :BOOL;  					//                                                                                      
+	   l_b_ExtStartSfc                   :BOOL;  					//                                                                                      
+	   l_b_SfcReset                      :BOOL;  					//     
+	   l_b_ErrRobStartIn                 :BOOL;       				//Merker zum erzeugen des Fehlers                                        
+	   l_b_Dummy                         :BOOL;  					//  
+	   l_b_GotoNextState                 :BOOL;						//Variable für die Automatikschrittkette, Weiterschaltbedingung/Transition erfüllt
+	   l_b_AutoActive                    :BOOL;						//Baugruppe Automatik Aktiv                                                                                                                                                                                                                                          
+	   l_by_PrgNo                        :BYTE;  					//                                                                                      
+	   l_by_ProState                     :BYTE;  					//        
+	   l_b_RcRun                         :BOOL;						//Steuerung hochgefahren und betriebsbereit   
+	   l_b_AxisCoolErr                   :BOOL;						//                                                                   
+	   l_i_OvProLast                     :INT;						//gespeicherter Wert um eine Veränderung zu erkennen
+	   l_i_StateOvPro                    :INT;						//Schrittkette OvPro ändern
+	   l_i_State                         :INT;						//Schrittkette Auto/Reset
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_AutoExtern();
+A_General();
+A_ModeAuto();
+A_ModeHand();
+A_Msg();
+SFC_Auto();
+SFC_Reset();]]></ST>
+    </Implementation>
+    <Action Name="A_AutoExtern" Id="{85c35484-496d-44ee-aaa6-345041cc9b0d}">
+      <Implementation>
+        <ST><![CDATA[
+
+//Programmgesteuerter Stop des Verfahrprogramms
+l_fb_FTrigHandResetOn(CLK:= l_b_HandResetOn);
+l_fb_FTrigModeAutoActive(CLK:= l_b_ModeAutoActive);
+l_fb_FTrigHandSelectPrg(CLK:= l_b_HandSelectPrg);
+l_fb_FTrigAutoReset(CLK:= l_b_AutoReset);
+
+l_fb_TpResetMoveEnable(IN:= l_fb_FTrigHandResetOn.Q OR l_fb_FTrigModeAutoActive.Q OR l_fb_FTrigHandSelectPrg.Q OR l_fb_FTrigAutoReset.Q, PT:= T#200MS);
+IF l_fb_ErrAutoLock.o_b_Active OR i_b_Error OR NOT l_b_OpModeValid OR NOT i_b_ExtBrakeOpen OR l_fb_TpResetMoveEnable.Q THEN
+	o_b_AeMoveEnable := FALSE;
+ELSE
+	o_b_AeMoveEnable := TRUE;
+END_IF;
+
+
+//Meldungsquittierung
+l_fb_TonMsgConfMoveEnable(IN:= o_b_AeMoveEnable, PT:= T#330MS);
+l_fb_RTrigMsgConfMoveEnable(CLK:= l_fb_TonMsgConfMoveEnable.Q);
+l_fb_TpMsgConfMoveEnable(IN:= l_fb_RTrigMsgConfMoveEnable.Q, PT:= T#100MS);
+l_fb_TonMsgConfirm(IN:= o_b_AeMsgConfirm, PT:= T#200MS);
+l_fb_TpMsgConfirm(IN:= l_fb_TonMsgConfirm.Q, PT:= T#100MS);
+l_fb_TpMsgConfirmHand(IN:= (l_b_HandSelectPrg OR l_b_HandResetOn) AND i_b_AeStopMessageKrc, PT:= T#100MS);
+
+o_b_AeMsgConfirm := i_b_AeAlarmStopOk 
+				AND i_b_AeUserSafetyOk 
+				AND (l_b_MsgConfirm 
+					OR l_fb_TpMsgConfMoveEnable.Q 
+					OR ((l_b_ModeAutoActive OR l_b_AutoReset) AND o_b_AeMoveEnable AND i_b_AeStopMessageKrc AND l_b_MsgConfSfc AND NOT l_fb_TpMsgConfirm.Q)
+					OR l_fb_TpMsgConfirmHand.Q);
+					
+//Reset Anforderung
+l_fb_RTrigAutoReset(CLK:= l_b_AutoReset, Q=> l_b_ResetReq);
+
+//Programm-gvFlexPack.g_b_Reset
+l_fb_TpPrgReset(IN:=((l_b_HandSelectPrg OR l_b_HandResetOn) AND NOT i_b_AeStopMessageKrc), PT:= T#100MS);
+o_b_PrgReset := l_fb_TpPrgReset.Q OR (l_b_AutoReset AND o_b_AeMoveEnable AND i_b_AeExtern AND NOT o_b_PrgExecute AND l_b_PrgResetSfc);
+
+//Start Anforderung
+l_fb_RTrigStartReq(CLK:= i_b_AeExtern AND l_b_AutoStart AND NOT o_b_RcResetReq AND o_b_AeMoveEnable AND NOT l_b_AutoReset, Q=> l_b_StartReq);
+
+//Roboter starten EXT_Start
+l_b_InfHandStartDisable := NOT l_b_HandStartEnable OR o_b_RcResetReq;
+l_fb_TpStartImHandbetrieb(IN:= l_b_HandSelectPrg AND NOT l_b_InfHandStartDisable AND NOT o_b_PrgReset AND NOT i_b_AeStopMessageKrc, PT:= T#500MS); //Start im HAndbetrieb
+l_fb_PulseT200ms(i_t_Time:= T#200MS);
+//Automatik Start
+o_b_AeExtStart := l_fb_TpStartImHandbetrieb.Q OR (l_b_ModeAutoActive AND o_b_AeMoveEnable AND i_b_AeExtern AND NOT o_b_PrgExecute AND l_b_ExtStartSfc AND l_fb_PulseT200ms.o_b_Out);
+	
+//Start- und gvFlexPack.g_b_Reset- Schrittkette zurücksetzen
+l_b_SfcReset := o_stc_StatusPar.b_Error OR NOT i_b_AeExtern OR NOT o_b_AeMoveEnable;
+
+//Gültige Programmnummer gesetzt
+l_fb_TonPrgNrValid(IN:= i_b_AeProgNumberReq, PT:= T#500MS);
+o_b_AeProgNumberValid := i_b_AeExtern AND l_fb_TonPrgNrValid.Q AND NOT (l_by_PrgNo = 0) AND NOT l_b_HandResetOn;
+
+IF o_b_AeProgNumberValid THEN
+	o_by_CurrentPrgNo := l_by_PrgNo;
+END_IF;
+
+IF l_b_HandResetOn THEN
+	o_by_CurrentPrgNo := 0;
+END_IF;
+
+//Programmnummer-Anwahl
+l_fb_ByteToMultiBoolPrgNr(
+	i_by_Byte:= l_by_PrgNo, 
+	o_b_Bit0=> o_b_AeProgNumberB0, 
+	o_b_Bit1=> o_b_AeProgNumberB1, 
+	o_b_Bit2=> o_b_AeProgNumberB2, 
+	o_b_Bit3=> o_b_AeProgNumberB3, 
+	o_b_Bit4=> o_b_AeProgNumberB4, 
+	o_b_Bit5=> o_b_AeProgNumberB5, 
+	o_b_Bit6=> o_b_AeProgNumberB6, 
+	o_b_Bit7=> o_b_AeProgNumberB7);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_General" Id="{6a023ef6-0af9-46b5-978a-bb5b898389c2}">
+      <Implementation>
+        <ST><![CDATA[
+//AutoStart und i_b_AutoReset auf ControlPar schreiben
+l_stc_ControlPar.stc_CmdAuto.b_Start := i_b_AutoStart;
+l_stc_ControlPar.stc_CmdAuto.b_Reset := i_b_AutoReset;
+
+//
+l_fb_FxCmdToAutoCycle(
+	//Eingänge
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	i_b_ModeSingle:= , 
+	i_b_CmdCycleStep:= , 
+	i_b_CmdAutoStop:= , 
+	i_b_CmdResetStop:= , 
+	i_b_Disable:= , 
+	//Ausgänge
+	o_b_AutoActive=> l_b_AutoActive , 
+	o_b_AutoCycleActive=> o_stc_StatusPar.b_AutoCycleActive, 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive, 
+	o_b_TrgAutoCycle=> , 
+	o_b_TrgAutoCycleStart=> , 
+	o_b_TrgAutoCycleStop=> , 
+	o_b_TrgReset=> , 
+	o_b_TrgResetStart=> , 
+	o_b_TrgResetStop=> );
+
+
+//AutoReset Signal entprellen
+l_fb_TofModeAutoActive(IN:= l_b_ModeAutoActive, PT:=T#200MS);
+l_fb_TonAutoReset.IN := l_stc_ControlPar.stc_CmdAuto.b_Reset AND NOT l_fb_TofModeAutoActive.Q;
+l_fb_TonAutoReset(PT:= T#500MS, Q=>l_b_AutoReset);
+
+//Weiterleitung AutoCycle Activ 
+o_stc_StatusPar.b_AutoCycleActive := i_b_AeApplicationRun;
+o_b_AutoCycleActive := o_stc_StatusPar.b_AutoCycleActive;
+
+//Abfrage Rob in Initial Pos 
+//StatusPar.InitialPosition:= i_b_AE_InHome AND i_b_AE_ProgNumberReq;
+
+//--------------------------------------
+//Programm Override Check PLATZHALTER 
+//nOverrideProg
+//-------------------------------------
+
+//Abfrage Peri enable 
+o_b_PeriEnable:= i_b_AePeriReady AND i_b_AeUserSafetyOk;
+
+//Steuerung bereit?
+//m_dummy := i_b_AE_RcReady;
+
+//Steuerung hochgefahren und betriebsbereit
+l_fb_TonRcRun(IN:= i_b_AeT1 OR i_b_AeT2 OR i_b_AeAut OR i_b_AeExtern, PT:= T#20S);
+IF l_fb_TonRcRun.Q THEN
+	l_b_RcRun := TRUE;
+END_IF;
+
+//Antriebe einschalten
+o_b_AeDrivesOn := i_b_AeExtern AND NOT o_b_PeriEnable AND o_b_AeDrivesOff AND i_b_DrivesOn;
+
+//Antriebe ausschalten, nur zulässig wenn Roboter sich nicht bewegt
+o_b_AeDrivesOff := NOT (i_b_DrivesOff AND i_b_AeRobStopped);
+
+//Zustands-Meldungen
+l_fb_State2DirInitPos(i_b_Dir1:= o_stc_StatusPar.b_InitialPosition, i_b_Dir2:= l_b_HandResetOn AND NOT o_stc_StatusPar.b_InitialPosition, o_by_State=>o_by_StateInitPos);
+
+//Signalisierung On_PATH
+l_fb_TonRcResetReq(IN:= NOT(i_b_AeOnPath OR i_b_AeBrakeTestWork), PT:= T#300MS, Q=> o_b_RcResetReq);
+
+//Auswertung Bedienerschutzkreis in Auto-Extern
+o_b_UserSafetyNok := l_fb_ErrUserSafty.o_b_Active;
+
+//Quittierung Not-Halt für externe Geräte
+o_b_ResetNotHalt := NOT i_b_AeAlarmStopOk AND l_b_MsgConfirm;
+
+//Meldungsquittierung in T1 erforderlich
+IF (i_b_AeT1 OR i_b_AeT2) AND l_b_MsgConfirm THEN
+	io_b_T1QuittErr := FALSE;
+END_IF;
+
+//MoveEnable in Startschrittkette SFC_Auto
+l_fb_TonMoveEnableStart(IN:= o_b_AeMoveEnable AND (l_i_State = 10), PT:= T#300MS);
+
+//MoveEnable in Resetschrittkette SFC_Reset
+l_fb_TonMoveEnableReset(IN:= o_b_AeMoveEnable AND (l_i_State = 1000), PT:= T#300MS);
+
+//Übernahme Override
+CASE l_i_StateOvPro OF
+	0: //Init
+		//aus FlexOP
+		IF (i_i_RcOvPro <> io_i_UiOvPro) AND (i_i_RcOvPro = o_i_RcOvPro) THEN 
+			l_i_StateOvPro := 10;
+		END_IF;
+		//aus KRL
+		IF (i_i_RcOvPro <> io_i_UiOvPro) AND (i_i_RcOvPro <> l_i_OvProLast) THEN 
+			l_i_StateOvPro := 20;
+		END_IF;
+		
+	10://aus FlexOP
+		o_i_RcOvPro := io_i_UiOvPro;
+		IF o_i_RcOvPro = i_i_RcOvPro THEN
+			l_i_StateOvPro :=11; 
+		END_IF;
+	11://OvPro speichern
+		l_i_OvProLast := io_i_UiOvPro;
+		l_i_StateOvPro := 0;
+		
+	20://aus KRL
+		io_i_UiOvPro := i_i_RcOvPro;
+		IF i_i_RcOvPro = io_i_UiOvPro THEN
+			l_i_StateOvPro := 21;
+		END_IF;
+	21://OvPro speichern
+		l_i_OvProLast := i_i_RcOvPro;
+		o_i_RcOvPro := i_i_RcOvPro;
+		l_i_StateOvPro := 0;
+END_CASE;
+
+
+//Programm Execute
+o_b_PrgExecute := (i_by_ProStateR = 3);
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ModeAuto" Id="{b16d8a61-3cc0-4845-a78c-082e5a4f3c44}">
+      <Implementation>
+        <ST><![CDATA[(*Programmnummer im Automatikbetrieb:
+Wenn angegeben, dann immer diese Programmnummer anwählen*)
+
+IF l_b_ModeAuto AND NOT l_b_AutoReset AND (i_i_PrgNoAuto > 0) THEN
+	l_by_PrgNo := INT_TO_BYTE(i_i_PrgNoAuto);
+END_IF;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ModeHand" Id="{e92d7870-85e4-4e12-917e-10053621069d}">
+      <Implementation>
+        <ST><![CDATA[//Grundstellungsfahrt
+l_fb_HandFuncSelFuncHandResetOn(
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_i_FuncNoCompare:= 1, 
+	i_b_IgnoreHandActive:= , 
+	o_b_Action0=> l_b_HandResetOn, 
+	o_b_Action1=> , 
+	o_b_Action2=> , 
+	o_b_Action3=> );
+	
+//HandSelectPrg fehlt noch in TC3]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Msg" Id="{5b79044e-7972-469b-918c-f8c9517a3913}">
+      <Implementation>
+        <ST><![CDATA[//------------------------------------------------------------
+//Errormeldungen
+//------------------------------------------------------------
+
+//Automatik Blockiert
+l_fb_ErrAutoLock(
+	//Eingänge
+	i_b_Activate:= i_b_LockAutoActive AND i_b_AeAut, 
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= , 
+	//Augänge
+	o_b_Active=> , 
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+
+//Merker speichern generieren für ErrRobStart
+IF (l_b_ResetReq OR l_b_StartReq) AND i_b_AeExtern THEN 
+	l_b_ErrRobStartIn:= TRUE; 
+END_IF
+IF o_b_PrgExecute OR l_b_MsgConfirm OR l_fb_ErrExtConfMsg.o_b_Active THEN 
+	l_b_ErrRobStartIn := FALSE;
+END_IF 
+
+//Roboter lässt sich nicht starten
+l_fb_ErrRobStart(
+	//Eingänge
+	i_b_Activate:= l_b_ErrRobStartIn, 
+	i_b_Disable:= , 
+	i_t_DelOn:= i_t_TimeoutRobotStart, 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= , 
+	//Augänge
+	o_b_Active=> , 
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+	
+//Kuka Meldung kann nicht Quittiert werden
+l_fb_ErrExtConfMsg(
+	//Eingänge
+	i_b_Activate:= l_b_MsgConfSfc, 
+	i_b_Disable:= , 
+	i_t_DelOn:= T#2S, 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= , 
+	//Augänge
+	o_b_Active=> , 
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+	
+//Not-Aus Gedrückt
+l_fb_ErrAlarmStop(
+	//Eingänge
+	i_b_Activate:= o_b_RcRun AND NOT i_b_AeAlarmStopOk, 
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= TRUE, 
+	i_b_AllowQuitInModeHand:= , 
+	//Augänge
+	o_b_Active=> , 
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+
+//Not-Aus Gedrückt in T1 Quittierpflichtig
+l_fb_ErrT1QuitAlarmStop(
+	//Eingänge
+	i_b_Activate:= l_fb_ErrAlarmStop.o_b_Active AND NOT (i_b_AeT1 OR i_b_AeT2), 
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= TRUE, 
+	i_b_AllowQuitInModeHand:= , 
+	//Augänge
+	o_b_Active=> , 
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+//Bedienerschutzverletzung
+l_fb_ErrUserSafty(
+	//Eingänge
+	i_b_Activate:= NOT i_b_AeUserSafetyOk AND l_b_RcRun AND (i_b_AeAut OR i_b_AeExtern) AND NOT i_b_UserSafeOnlyInf, 
+	i_b_Disable:= , 
+	i_t_DelOn:= T#200MS, 
+	i_t_DelOff:= ,
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= ,
+	//Ausgänge 
+	o_b_Active=> , 	 
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+//Kollisionsüberwachung, Momentenüberschreitung
+l_fb_ErrCollision(
+	//Eingänge
+	i_b_Activate:= i_b_AeCollisionAlarm, 
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= , 
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= , 
+	//Ausgänge
+	o_b_Active=> , 
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+
+//Kühlzeit abgelaufen
+l_fb_FTrigAxisCoolingActive(CLK:= l_fb_WrnAxisCoolingAktiv.o_b_Active);
+l_fb_ErrAxisCoolingOk(
+	//Eingänge
+	i_b_Activate:= l_fb_FTrigAxisCoolingActive.Q, 
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= ,
+	i_b_ResetOnErr:= , 
+	i_b_AllowQuitInModeHand:= ,
+	//Ausgänge 
+	o_b_Active=> , 	 
+	o_b_ResetReq=> , 
+	o_b_TrgOn=> );
+	
+//------------------------------------------------------------
+//Warnmeldungen
+//------------------------------------------------------------
+
+//Versuch ein Programm zu starten, wenn nicht in Aut_Extern
+l_fb_WrnExtStart(
+	//Eingänge
+	i_b_Activate:= (l_b_HandSelectPrg OR l_b_HandResetOn) AND NOT i_b_AeExtern, 
+	i_b_Disable:= , 
+	i_t_DelOn:= T#3S, 
+	i_t_DelOff:= , 
+	i_stc_Mode:= , 
+	i_t_DurPulse:= , 
+	i_stc_SignalMode:= , 
+	//Ausgänge
+	o_b_Active=> , 
+	o_stc_SignalState=> );
+	
+//Handstart verriegelt
+l_fb_WrnHandStart(
+	//Eingänge
+	i_b_Activate:= l_b_HandSelectPrg AND l_b_InfHandStartDisable, 
+	i_b_Disable:= , 
+	i_t_DelOn:= T#3S, 
+	i_t_DelOff:= , 
+	i_stc_Mode:= , 
+	i_t_DurPulse:= , 
+	i_stc_SignalMode:= , 
+	//Ausgänge
+	o_b_Active=> , 
+	o_stc_SignalState=> );
+	
+//Submit-Interpreter nicht gestartet
+(*
+l_fbWrnSupStopped(
+	//Eingänge
+	i_b_In:= , 
+	i_b_Inactive:= , 
+	i_t_DelOn:= T#3S, 
+	i_t_DelOff:= , 
+	i_eMode:= , 
+	i_t_DurPulse:= , 
+	i_eSignalMode:= , 
+	//Ausgänge
+	o_b_Q=> , 
+	o_eSignalState=> );
+*)
+//Roboter ist nicht justiert
+l_fb_WrnRobNotAdjusted(
+	//Eingänge
+	i_b_Activate:= l_b_OpModeValid AND NOT i_b_AeRobAdjusted, 
+	i_b_Disable:= , 
+	i_t_DelOn:= T#3S, 
+	i_t_DelOff:= , 
+	i_stc_Mode:= , 
+	i_t_DurPulse:= , 
+	i_stc_SignalMode:= , 
+	//Ausgänge
+	o_b_Active=> , 
+	o_stc_SignalState=> );
+	
+//Kühlzeit aktiv
+l_fb_TpAxisCoolErr(IN:= io_b_AxisCoolErr, PT:= T#200MS);
+IF l_fb_TpAxisCoolErr.Q THEN
+	l_b_AxisCoolErr := TRUE;
+END_IF
+l_fb_TonResWrnAxisCoolDown(IN:= l_fb_WrnAxisCoolingAktiv.o_b_Active, PT:= i_t_DelAxisCoolDownOk);
+IF l_fb_TonResWrnAxisCoolDown.Q THEN
+	l_b_AxisCoolErr := FALSE;
+END_IF;
+
+l_fb_WrnAxisCoolingAktiv(
+	//Eingänge
+	i_b_Activate:= l_b_AxisCoolErr, 
+	i_b_Disable:= , 
+	i_t_DelOn:= T#3S, 
+	i_t_DelOff:= , 	 
+	i_stc_Mode:= , 
+	i_t_DurPulse:= , 
+	i_stc_SignalMode:= ,
+	//Ausgänge 
+	o_b_Active=> ,
+	o_stc_SignalState=> );
+
+//Akkuspannung beim Ausschalten zu schwach
+l_fb_WrnLastBufNok(
+	//Eingänge
+	i_b_Activate:= i_b_AeAccumulatorNok AND l_b_OpModeValid, 
+	i_b_Disable:= , 
+	i_t_DelOn:= T#3S, 
+	i_t_DelOff:= ,  
+	i_stc_Mode:= , 
+	i_t_DurPulse:= , 
+	i_stc_SignalMode:= , 
+	//Ausgänge
+	o_b_Active=> ,
+	o_stc_SignalState=> );
+	
+//externe Zusatzbremse nicht gelüftet
+l_fb_WrnExtBrakeNok(
+	//Eingänge
+	i_b_Activate:= i_b_AeUserSafetyOk AND NOT i_b_ExtBrakeOpen, 
+	i_b_Disable:= , 
+	i_t_DelOn:= T#3S, 
+	i_t_DelOff:= , 
+	i_stc_Mode:= , 
+	i_t_DurPulse:= , 
+	i_stc_SignalMode:= , 
+	//Ausgänge
+	o_b_Active=> , 
+	o_stc_SignalState=> );
+
+//------------------------------------------------------------
+//Infomeldungen
+//------------------------------------------------------------
+
+//Roboter nicht ON_PATH
+l_fb_InfOffTrack(
+	i_b_Activate:= NOT i_b_AeOnPath AND l_b_ModeAuto, 
+	i_b_Disable:= , 
+	i_t_DelOn:= , 
+	i_t_DelOff:= ,
+	i_stc_Mode:= , 
+	i_t_DurPulse:=, 
+	o_b_Active=> );
+	
+
+//------------------------------------------------------------
+//Fehlercodes erstellen
+//------------------------------------------------------------
+
+//Errorcode
+l_fb_MultiBoolToDIntError(
+	i_b_Bit0:= l_fb_ErrAutoLock.o_b_Active, 
+	i_b_Bit1:= l_fb_ErrRobStart.o_b_Active, 
+	i_b_Bit2:= l_fb_ErrExtConfMsg.o_b_Active, 
+	i_b_Bit3:= l_fb_ErrAlarmStop.o_b_Active, 
+	i_b_Bit4:= l_fb_ErrUserSafty.o_b_Active, 
+	i_b_Bit5:= l_fb_ErrCollision.o_b_Active, 
+	i_b_Bit6:= l_fb_ErrT1QuitErr.o_b_Active, 
+	i_b_Bit7:= l_fb_ErrAxisCoolingOk.o_b_Active, 
+	i_b_Bit8:= , 
+	i_b_Bit9:= , 
+	i_b_Bit10:= , 
+	i_b_Bit11:= , 
+	i_b_Bit12:= , 
+	i_b_Bit13:= , 
+	i_b_Bit14:= , 
+	i_b_Bit15:= , 
+	i_b_Bit16:= , 
+	i_b_Bit17:= , 
+	i_b_Bit18:= , 
+	i_b_Bit19:= , 
+	i_b_Bit20:= , 
+	i_b_Bit21:= , 
+	i_b_Bit22:= , 
+	i_b_Bit23:= , 
+	i_b_Bit24:= , 
+	i_b_Bit25:= , 
+	i_b_Bit26:= , 
+	i_b_Bit27:= , 
+	i_b_Bit28:= , 
+	i_b_Bit29:= , 
+	i_b_Bit30:= , 
+	i_b_Bit31:= , 
+	o_di_Dint=> );
+//Warncode
+l_fb_MultiBoolToDIntWarn(
+	i_b_Bit0:= l_fb_WrnExtStart.o_b_Active, 
+	i_b_Bit1:= l_fb_WrnHandStart.o_b_Active, 
+	i_b_Bit2:= l_fb_WrnSupStopped.o_b_Active, 
+	i_b_Bit3:= l_fb_WrnRobNotAdjusted.o_b_Active, 
+	i_b_Bit4:= l_fb_WrnAxisCoolingAktiv.o_b_Active, 
+	i_b_Bit5:= l_fb_WrnLastBufNok.o_b_Active, 
+	i_b_Bit6:= l_fb_WrnNotHaltSmartPad.o_b_Active, 
+	i_b_Bit7:= l_fb_WrnExtBrakeNok.o_b_Active, 
+	i_b_Bit8:= , 
+	o_di_Dint=> o_di_WarnCode);
+//InfoCode
+l_fb_MultiBoolToDIntInfo(
+	i_b_Bit0:= l_fb_InfOffTrack.o_b_Active, 
+	i_b_Bit1:= , 
+	o_di_Dint=> o_di_InfoCode);
+	
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="SFC_Auto" Id="{3dab3dc1-a71f-455d-92f8-500aef584438}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+
+	//init... 
+
+	
+//----------------------------------------------------------
+//ST-Schrittkette für Automatikablauf
+l_b_GotoNextState:=FALSE;
+CASE l_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung -> prüfen, ob Aktion ansteht
+		IF l_b_StartReq THEN
+			l_i_State := 10;
+		END_IF;
+		
+	10://Warten auf MoveEnable
+		l_b_GotoNextState := l_fb_TonMoveEnableStart.Q;
+	
+	11: //Set MsgConfirm
+		l_b_MsgConfSfc := TRUE;
+		l_b_GotoNextState := NOT i_b_AeStopMessageKrc;
+		
+	12: //Set o_b_PrgReset
+		l_b_MsgConfSfc := FALSE;
+		l_b_ExtStartSfc := TRUE;
+		l_b_GotoNextState := o_b_PrgExecute;
+		
+	13: //Ende
+		l_b_ExtStartSfc := FALSE;
+		l_i_State := 0;
+		
+	
+END_CASE;
+
+
+IF l_b_GotoNextState THEN
+	l_i_State:=l_i_State+1;
+END_IF;
+l_b_GotoNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="SFC_Reset" Id="{5d57517c-b6b2-4e6b-af94-032700604f40}">
+      <Implementation>
+        <ST><![CDATA[IF l_b_SfcReset THEN
+	l_b_MsgConfSfc	:= FALSE;
+	l_b_PrgResetSfc	:= FALSE;
+	l_b_ExtStartSfc	:= FALSE;	
+END_IF;
+
+//----------------------------------------------------------
+//Grundstellungsfahrt/Automatik-gvFlexPack.g_b_Reset
+//übergeordnete Überwachungen
+IF l_fb_FxCmdToAutoCycle.o_b_TrgReset THEN
+	//	l_i_State:=1000; //starte Grundstellungsablauf
+	o_stc_StatusPar.b_InitialPosition := TRUE;
+END_IF
+IF NOT l_fb_FxCmdToAutoCycle.o_b_ResetActive AND (l_i_State>1000) THEN
+//	l_i_State:=0; // Schrittkette zurücksetzen
+END_IF
+
+
+//----------------------------------------------------------
+//ST-Schrittkette für Grundstellungsablauf
+l_b_GotoNextState:=FALSE;
+CASE l_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung->nothing to do...	
+	
+	//------------------------------------------------------
+	1000: //Resetstart erkannt
+		//ruecksetzen.....
+		o_stc_StatusPar.b_InitialPosition := FALSE; //Reset aktiv
+		l_b_GotoNextState:= l_fb_TonMoveEnableReset.Q;
+
+	1001: //Set MsgConfirm
+		l_b_MsgConfSfc := TRUE;
+		l_b_GotoNextState := NOT i_b_AeStopMessageKrc;
+		
+	1002: //Set o_b_PrgReset
+		l_b_MsgConfSfc := FALSE;
+		l_b_PrgResetSfc := TRUE;
+		l_b_GotoNextState := o_b_PrgExecute;
+		
+	1003: //Ende
+		l_b_PrgResetSfc := FALSE;
+		l_i_State:=1099;
+
+	//------------------------------------------------------
+	1099: //Reset-End - warten, bis Schrittkette zurückgesetzt wird
+		o_stc_StatusPar.b_InitialPosition := TRUE;
+		
+END_CASE
+IF l_b_GotoNextState THEN
+	l_i_State:=l_i_State+1;
+END_IF
+l_b_GotoNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="FxRCKRCInterfaceV11_mod_MP">
+      <LineId Id="3" Count="9" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxRCKRCInterfaceV11_mod_MP.A_AutoExtern">
+      <LineId Id="2" Count="100" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxRCKRCInterfaceV11_mod_MP.A_General">
+      <LineId Id="2" Count="122" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxRCKRCInterfaceV11_mod_MP.A_ModeAuto">
+      <LineId Id="2" Count="4" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxRCKRCInterfaceV11_mod_MP.A_ModeHand">
+      <LineId Id="2" Count="9" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxRCKRCInterfaceV11_mod_MP.A_Msg">
+      <LineId Id="2" Count="310" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxRCKRCInterfaceV11_mod_MP.SFC_Auto">
+      <LineId Id="2" Count="37" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxRCKRCInterfaceV11_mod_MP.SFC_Reset">
+      <LineId Id="2" Count="51" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

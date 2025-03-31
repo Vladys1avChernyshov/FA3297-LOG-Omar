@@ -79,8 +79,8 @@ VAR_INPUT
 	 i_ref_b_ConveyorSensor1Occupied :REFERENCE TO BOOL;		//Sensor Förderer Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
 	{attribute 'OPC.UA.DA' := '1'}
 	 i_ref_b_ConveyorSensor2Occupied :REFERENCE TO BOOL;		//Sensor Förderer Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
-	 i_ref_b_LiftUp                  :REFERENCE TO BOOL;		//Sensor Hub ausgefahren
-	 i_ref_b_LiftDn                  :REFERENCE TO BOOL;		//Sensor Hub eingefahren
+	 i_ref_b_LiftInPosUp             :REFERENCE TO BOOL;		//Sensor Hub ausgefahren
+	 i_ref_b_LiftInPosDn             :REFERENCE TO BOOL;		//Sensor Hub eingefahren
 	 i_ref_b_LiftOut                 :REFERENCE TO BOOL;		//Ansteuerung Ventil Hub ausfahren
 	 i_ref_b_LiftIn                  :REFERENCE TO BOOL;		//Ansteuerung Ventil Hub einfahren	
 	
@@ -95,6 +95,10 @@ VAR_INPUT PERSISTENT
 	 ip_t_MinTransportTime           :TIME := T#500MS;	//Minimale Transportzeit, darf nicht unterschritten werden  
 	{attribute 'OPC.UA.DA' := '1'}
 	 ip_t_TimeOutLift                :TIME := T#10S;	//Timeout Zeit für den Hub betrifft aus- und einfahren
+	{attribute 'OPC.UA.DA' := '1'}			  
+	 ip_t_TimeOutCyclicMonitoring 	 :TIME := T#30MS;	//Timeout Zyklische Überwachung
+	{attribute 'OPC.UA.DA' := '1'}			  	
+	 ip_t_DelayCyclicMonitoring		 :TIME := T#500MS;	//Verzögerung Zyklische Überwachung
 	{attribute 'OPC.UA.DA' := '1'}
 	 ip_t_DelLiftInPos               :TIME := T#200MS;  // Verzögerungszeit Hub
 	{attribute 'OPC.UA.DA' := '1'}
@@ -160,33 +164,18 @@ VAR
 	{attribute 'OPC.UA.DA'  := '1'}
 	 l_fb_LiftMot                    :FxCompItemConveyor_V4_mod;
 
-	//Meldungen
-	 l_fb_ErrHasDataNoPalletP1       :FxCompMsgErr_V2;
-	 l_fb_ErrHasPalletNoDataP1       :FxCompMsgErr_V2;
-	//fberrHasDataNoPalletP2		: FxCompMsgErr_V2;
-	//fberrHasPalletNoDataP2		: FxCompMsgErr_V2;
-	 l_fb_ErrMinTransportTime        :FxCompMsgErr_V2;
-	 l_fb_ErrConfigBw                :FxCompMsgErr_V2;
-	 l_fb_ErrTransportTime           :FxCompMsgErr_V2;
-	 l_fb_ErrTimeOutHubMotOut        :FxCompMsgErr_V2;
-	 l_fb_ErrTimeOutHubMotIn         :FxCompMsgErr_V2;
-	 l_fb_ErrTimeOutHubMotInOut      :FxCompMsgErr_V2;
-
-	 l_fb_TonSensor1                 :TON;		//entprellen Sensor 1
-	 l_fb_TonSensor2                 :TON;		//entprellen Sensor 2
-	 l_fb_TonMinTransTime            :FxSTon;		//minimale Transportzeit von Platz zu Platz
+	 l_fb_STonMinTransTime            :FxSTon;		//minimale Transportzeit von Platz zu Platz
 	 l_fb_TonPalAlign                :TON;		//ausrichten einer Palette
 	 l_fb_TonLiftIn                  :TON;		//Hub einfahren Inpos
 	 l_fb_TonLiftOut                 :TON;		//Hub ausfahren Inpos
 	 l_fb_TofConveyorEmpty           :TOF;		//entprellen Förderer leer
 	 l_fb_TpCorrDataP1               :TP;		//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur Platz 1
+	 l_fb_FTrigPlaceOccupide		 :F_TRIG;	//Fallende Flanke Platz belegt
 
 	// Lokale kopien der Eingangsreferenzen
 	// Für lokale Verwendung
 	l_b_ConveyorSensor1Occupied		:BOOL;		//Sensor Förderer Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
 	l_b_ConveyorSensor2Occupied		:BOOL;		//Sensor Förderer Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
-	l_b_LiftUp   	              		:BOOL;		//Sensor Hub ausgefahren
-	l_b_LiftDn                  		:BOOL;		//Sensor Hub eingefahren
 	
 	//lokale Variablen
 	{attribute 'OPC.UA.DA'  := '1'}
@@ -227,6 +216,25 @@ VAR
 	l_stc_ItemInfDrive2	: stc_FxCompItemInfo;	// Item Info Antrieb 2 Förderer
 	{attribute 'OPC.UA.DA' := '1'}
 	l_stc_ItemInfLift	: stc_FxCompItemInfo;	// Item Info Hub Zylinder/Motor
+
+	// Messages
+	// --- Info ---
+	// --- Warnungen ---
+	// --- Errors ---
+	l_fb_MsgErrHasDataNoPallet		: FxMessage_V1; // Error: Daten vorhanden. obwohl Segemnt leer
+	l_fb_MsgErrHasPalletNoData		: FxMessage_V1; // Error: keine Daten vorhanden, obwohl Segment belegt
+	l_fb_MsgErrMinTransportTime		: FxMessage_V1; // Error: Minimaletransportzeit unterschritten beim eintakten
+	l_fb_MsgErrConfigBw				: FxMessage_V1; // Error: Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren
+	l_fb_MsgErrTransportTime		: FxMessage_V1; // Error: Maximale Transportzeit ist <= Minimaletransportzeit
+	l_fb_MsgErrDeleteData			: FxMessage_V1; // Error: Daten wurden auf den Platz gelöscht 
+	l_fb_MsgErrTimeOutHubMotOut		: FxMessage_V1; // Error: Timeout motorischer Hub ausfahren
+	l_fb_MsgErrTimeOutHubMotIn		: FxMessage_V1; // Error: Timeout motorischer Hub einfahren
+	l_fb_MsgErrTimeOutHubMotInOut	: FxMessage_V1; // Error: Timeout motorischer Hub beide Endlagen belegt
+	
+	l_fb_Sensor1Occupied	: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor2Occupied	: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftInPosUp		: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftInPosDn		: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
 	
 END_VAR
 
@@ -248,7 +256,6 @@ SUPER^.M_Execute(); //Aufruf Basisklasse
 
 A_General();
 A_Init();
-A_Msg();
 
 //Logik im Automatikablauf in Logikbaustein ausgelagert
 IF i_b_ConfigExtLogicActive THEN
@@ -266,7 +273,7 @@ ELSE
 END_IF;
 
 //MultiControl
-A_Item();
+A_ItemDrive();
 
 //Automaitkablauf in Externen Editor ausgelagert
 IF NOT i_b_ExtCmdActive THEN
@@ -274,6 +281,7 @@ IF NOT i_b_ExtCmdActive THEN
 	A_SFC_Reset();
 END_IF;
 
+M_MsgErr();
 ]]></ST>
     </Implementation>
     <Folder Name="_Protected" Id="{71d16bc1-b2c0-4dee-96c2-853692219853}" />
@@ -291,23 +299,16 @@ l_fb_FxCmdToAutoCycle(
 //Betriebsmodus angewählt
 l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
 
-//Nachlaufzeit, Sensor 1 Band anfang, Lichttaster
-l_fb_TonSensor1(IN:=l_b_ConveyorSensor1Occupied,PT:=ip_t_DelConveyorOccupied);
-IF l_b_PeriEnable THEN
-	l_b_ConveyorSensor1 := l_fb_TonSensor1.Q;
-END_IF
-
-//Nachlaufzeit, Sensor 2 Band Ende, Lichttaster
-l_fb_TonSensor2(IN:=l_b_ConveyorSensor2Occupied,PT:=ip_t_DelConveyorOccupied);
-IF l_b_PeriEnable THEN
-	l_b_ConveyorSensor2 := l_fb_TonSensor2.Q;
-END_IF
-
 //Minimale Transportzeit erreicht
-l_fb_TonMinTransTime(i_b_In:= (l_b_AutoDrive1Fw OR l_b_AutoDrive1Bw OR l_b_AutoDrive2Bw OR l_b_AutoDrive2Fw) AND l_b_AutoActive, i_t_Pt:= ip_t_MinTransportTime);
-IF l_fb_TonMinTransTime.o_b_Q THEN
+l_fb_STonMinTransTime(i_b_In:= (l_b_AutoDrive1Fw OR l_b_AutoDrive1Bw OR l_b_AutoDrive2Bw OR l_b_AutoDrive2Fw) AND l_b_AutoActive, i_t_Pt:= ip_t_MinTransportTime);
+IF l_fb_STonMinTransTime.o_b_Q THEN
 	l_b_MinTransportTimeOk := TRUE;
 END_IF;
+//Reset Minimale Transportzeit erreicht
+l_fb_FTrigPlaceOccupide(CLK:= io_stc_PalDat.di_Handle > 0);
+IF l_fb_FTrigPlaceOccupide.Q THEN
+	l_b_MinTransportTimeOk := FALSE;
+END_IF
 
 //Datenmanipulation
 l_fb_TpCorrDataP1(IN:= i_b_CorrDataReqP1, PT:= T#500MS, Q=> i_b_CorrDataReqP1);
@@ -336,10 +337,10 @@ END_IF;
 l_fb_TonPalAlign(IN:= l_b_PalAlign, PT:= ip_t_DelAlignTime);
 
 //Hub/Lift eingefahren
-l_fb_TonLiftIn(IN:= l_b_LiftDn, PT:= ip_t_DelLiftInPos);
+l_fb_TonLiftIn(IN:= l_fb_LiftInPosDn.o_b_Signal, PT:= ip_t_DelLiftInPos);
 l_b_LiftIn := l_fb_LiftCyl.o_b_InPosIn OR l_fb_TonLiftIn.Q;
 //Hub/Lift ausgefahren
-l_fb_TonLiftOut(IN:= l_b_LiftUp, PT:= ip_t_DelLiftInPos);
+l_fb_TonLiftOut(IN:= l_fb_LiftInPosUp.o_b_Signal, PT:= ip_t_DelLiftInPos);
 l_b_LiftOut := l_fb_LiftCyl.o_b_InPosOut OR l_fb_TonLiftOut.Q;
 
 //MoveEnable TransferPar
@@ -351,13 +352,13 @@ o_stc_OutTransferPar2.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
     <Action Name="A_Init" Id="{20382b02-d505-41fa-8bed-c7cb4e58f39e}">
       <Implementation>
         <ST><![CDATA[
-l_fb_TonMinTransTime.i_b_Rst := FALSE;
+l_fb_STonMinTransTime.i_b_Rst := FALSE;
 
 //manuelle Datenmanipulation (1 delete, 2 copy from io_stc_PalDat1, 3 copy from io_stc_PalDat2, 4 set DataHandle)
 IF (i_b_CorrDataReqP1 AND l_b_Trigger_CorrData) THEN
 	l_b_Trigger_CorrData:= FALSE;
 	
-	l_fb_TonMinTransTime.i_b_Rst := INT_TO_BOOL(i_i_CorrDataTypeP1);
+	l_fb_STonMinTransTime.i_b_Rst := INT_TO_BOOL(i_i_CorrDataTypeP1);
 	
 	CASE i_i_CorrDataTypeP1 OF 
 		//------------------------------------------------------
@@ -405,7 +406,7 @@ IF i_i_ReceiveCmd = o_i_SendCmd THEN
 END_IF;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Item" Id="{a0663dc5-0cc2-42a2-910c-14f457adcfee}" FolderPath="Items\">
+    <Action Name="A_ItemDrive" Id="{a0663dc5-0cc2-42a2-910c-14f457adcfee}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
 (*
@@ -499,10 +500,10 @@ END_IF]]></ST>
     <Action Name="A_ItemHubCyl" Id="{ed4b4682-4b5f-4ef8-a055-0fb2a6dc7908}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[	//Eingangsdefiniton für die Abfrage Zylinder eingefahren
-   	l_fb_LiftCyl.i_a_fb_InputPosIn[1].i_ref_b_Signal REF= i_ref_b_LiftDn;	//Abfrage Lift unten	
+   	l_fb_LiftCyl.i_a_fb_InputPosIn[1].i_ref_b_Signal REF= i_ref_b_LiftInPosDn;	//Abfrage Lift unten	
 	l_fb_LiftCyl.i_a_fb_InputPosIn[2].M_AND();
 	l_fb_LiftCyl.i_a_fb_InputPosIn[2].M_NOT();
-   	l_fb_LiftCyl.i_a_fb_InputPosIn[2].i_ref_b_Signal REF= i_ref_b_LiftUp;	//Abfrage Lift oben	
+   	l_fb_LiftCyl.i_a_fb_InputPosIn[2].i_ref_b_Signal REF= i_ref_b_LiftInPosUp;	//Abfrage Lift oben	
 	l_fb_LiftCyl.i_a_fb_InputPosIn[3].M_AND();
 	l_fb_LiftCyl.i_a_fb_InputPosIn[3].i_ref_b_Signal REF= i_ref_b_LiftIn; 	//Ventil:Zylinder einfahren
 	l_fb_LiftCyl.i_a_fb_InputPosIn[4].M_AND();
@@ -510,10 +511,10 @@ END_IF]]></ST>
 	l_fb_LiftCyl.i_a_fb_InputPosIn[4].i_ref_b_Signal REF= i_ref_b_LiftOut;	//Ventil: Zylinder ausfahren
 	
 	//Eingangsdefiniton für die Abfrage Zylinder ausgefahren
-   	l_fb_LiftCyl.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_LiftUp;	//Abfrage Lift oben	
+   	l_fb_LiftCyl.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_LiftInPosUp;	//Abfrage Lift oben	
 	l_fb_LiftCyl.i_a_fb_InputPosOut[2].M_AND();
 	l_fb_LiftCyl.i_a_fb_InputPosOut[2].M_NOT();
-   	l_fb_LiftCyl.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_LiftDn;	//Abfrage Lift unten	
+   	l_fb_LiftCyl.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_LiftInPosDn;	//Abfrage Lift unten	
 	l_fb_LiftCyl.i_a_fb_InputPosOut[3].M_AND();
 	l_fb_LiftCyl.i_a_fb_InputPosOut[3].i_ref_b_Signal REF= i_ref_b_LiftOut;	//Ventil: Zylinder ausfahren	
 	l_fb_LiftCyl.i_a_fb_InputPosOut[4].M_AND();
@@ -549,6 +550,8 @@ l_fb_LiftCyl(
 	ip_b_ShowDetailErr				:= TRUE, 
 	ip_t_DelEndPos					:= ip_t_DelLiftInPos, 
 	ip_t_TimeOutEndPos				:= , 
+	ip_t_TimeOutCyclicMonitoring 	:= ip_t_TimeOutCyclicMonitoring,
+	ip_t_DelayCyclicMonitoring		:= ip_t_DelayCyclicMonitoring,
 	ip_t_RefillPulse				:= T#0S, 
 	ip_t_DelFillOK					:= T#0S, 
 	ip_t_FillUndefPulse				:= T#0S, 
@@ -606,169 +609,6 @@ ELSE
 	o_si_McLiftDriveSpeed := 0;
 END_IF;
 ]]></ST>
-      </Implementation>
-    </Action>
-    <Action Name="A_Msg" Id="{201b5cc4-c44c-4851-916d-6c4e847e37d9}">
-      <Implementation>
-        <ST><![CDATA[
-//Daten vorhanden. obwohl Segemnt leer?
-l_fb_ErrHasDataNoPalletP1(
-	//Eingänge
-	i_b_Activate:= l_b_ModeAutoActive AND lp_i_State = 0 AND (NOT o_b_Place1Occupied AND io_stc_PalDat.di_Handle > 0), 
-	i_b_Disable:= ip_b_IgnoreData, 
-	i_t_DelOn:= T#1S, 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );
-	
-//keine Daten vorhanden, obwohl Segment belegt?
-l_fb_ErrHasPalletNoDataP1(
-	//Eingänge
-	i_b_Activate:= l_b_ModeAutoActive AND lp_i_State = 0 AND (o_b_Place1Occupied AND io_stc_PalDat.di_Handle <= 0),
-	i_b_Disable:= ip_b_IgnoreData, 
-	i_t_DelOn:= T#1S, 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );
-	
-//Minimaletransportzeit unterschritten beim eintakten
-l_fb_ErrMinTransportTime(
-	//Eingänge
-	i_b_Activate:= (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor2 AND lp_i_State < 50 AND lp_i_State > 0 AND
-			l_b_AutoDrive1Fw OR l_b_AutoDrive1Bw OR l_b_AutoDrive2Fw OR l_b_AutoDrive2Bw), 
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );
-	
-//Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
-l_fb_ErrConfigBw(
-	//Eingänge
-	i_b_Activate:= NOT i_b_OptionBackward AND i_b_MoveBw,
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );
-	
-//Maximale Transportzeit ist <= Minimaletransportzeit
-l_fb_ErrTransportTime(
-	//Eingänge
-	i_b_Activate:= ip_t_MaxTransportTime < ip_t_MinTransportTime,
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );
-	
-//Timeout motorischer Hub ausfahren
-l_fb_ErrTimeOutHubMotOut(
-	i_b_Activate:= (l_fb_LiftMot.o_b_MovementTimedOut AND l_b_AutoLiftOut AND NOT l_fb_TonLiftOut.Q), 
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= , 
-	//Ausgänge
-	o_b_Active=> ,
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );	
-	
-//Timeout motorischer Hub einfahren
-l_fb_ErrTimeOutHubMotIn(
-	i_b_Activate:= (l_fb_LiftMot.o_b_MovementTimedOut AND NOT l_b_AutoLiftOut AND l_fb_TonLiftIn.Q), 
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= , 
-	//Ausgänge
-	o_b_Active=> ,
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );	
-	
-//Timeout motorischer Hub beide Endlagen belegt
-l_fb_ErrTimeOutHubMotInOut(
-	i_b_Activate:= , 
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= , 
-	//Ausgänge
-	o_b_Active=> ,
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );	
-
-	
-////erstellen Errorcode
-//l_fb_FxMultiBoolToDintError(
-//	i_b_Bit0:= o_stc_ItemInfDrive1.b_Err1, 
-//	i_b_Bit1:= o_stc_ItemInfDrive1.b_Err2, 
-//	i_b_Bit2:= o_stc_ItemInfDrive2.b_Err1, 
-//	i_b_Bit3:= o_stc_ItemInfDrive2.b_Err2, 
-//	i_b_Bit4:= o_stc_ItemInfLiftCyl.b_Err1, 
-//	i_b_Bit5:= o_stc_ItemInfLiftCyl.b_Err2, 
-//	i_b_Bit6:= o_stc_ItemInfLiftCyl.b_Err3, 
-//	i_b_Bit7:= l_fb_ErrTimeOutHubMotOut.o_b_Active,
-//	i_b_Bit8:= l_fb_ErrTimeOutHubMotIn.o_b_Active, 
-//	i_b_Bit9:= l_fb_ErrTimeOutHubMotInOut.o_b_Active, 
-//	i_b_Bit10:= l_fb_ErrHasDataNoPalletP1.o_b_Active, 
-//	i_b_Bit11:= l_fb_ErrHasPalletNoDataP1.o_b_Active, 
-//	i_b_Bit12:= l_fb_ErrMinTransportTime.o_b_Active, 
-//	i_b_Bit13:= l_fb_ErrConfigBw.o_b_Active, 
-//	i_b_Bit14:= l_fb_ErrTransportTime.o_b_Active, 
-//	i_b_Bit15:= , 
-//	i_b_Bit16:= , 
-//	i_b_Bit17:= , 
-//	i_b_Bit18:= , 
-//	i_b_Bit19:= , 
-//	i_b_Bit20:= , 
-//	i_b_Bit21:= , 
-//	i_b_Bit22:= , 
-//	i_b_Bit23:= , 
-//	i_b_Bit24:= , 
-//	i_b_Bit25:= , 
-//	i_b_Bit26:= , 
-//	i_b_Bit27:= , 
-//	i_b_Bit28:= , 
-//	i_b_Bit29:= , 
-//	i_b_Bit30:= , 
-//	i_b_Bit31:= , 
-//	o_di_Dint=> o_di_ErrorCode);
-	
-////erstellen Warncode
-//l_fb_FxMultiBoolToDintWarnung(
-//	i_b_Bit0:= o_stc_ItemInfDrive1.b_Wrn1,
-//	i_b_Bit1:= o_stc_ItemInfDrive2.b_Wrn1,
-//	i_b_Bit2:= o_stc_ItemInfLiftCyl.b_Wrn1,
-//	i_b_Bit3:= ,
-//	o_di_Dint=> o_di_WarnCode);
-////erstellen Infocode
-//l_fb_FxMultiBoolToDintInfo(
-//	i_b_Bit0:= ,
-//	o_di_Dint=> o_di_InfoCode);]]></ST>
       </Implementation>
     </Action>
     <Action Name="A_SFC_Auto" Id="{e273b3e2-34f9-4421-8783-6ace620d8037}">
@@ -1443,50 +1283,40 @@ METHOD PROTECTED M_InDefinition : BOOL
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Phsikalische Inputs auf ValidRef prüfen
-// Sensor Föreder Anfang belegt
-IF __ISVALIDREF(i_ref_b_ConveyorSensor1Occupied)
-THEN
-	IF i_b_ConfigSensor1NO THEN
-		l_b_ConveyorSensor1Occupied	:= i_ref_b_ConveyorSensor1Occupied;
-	ELSE
-		l_b_ConveyorSensor1Occupied	:= NOT i_ref_b_ConveyorSensor1Occupied;
-	END_IF
-ELSE
-	l_b_ConveyorSensor1Occupied	:= FALSE;
-END_IF
+// Sensor Förderer Anfang belegt
+l_fb_Sensor1Occupied(
+	i_ref_b_Signal				:= i_ref_b_ConveyorSensor1Occupied,
+	i_t_DebounceTime			:= ip_t_DelConveyorOccupied,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= i_b_ConfigSensor1NO, 
+	i_str_ReplacementBMK		:= i_str_ReplacementBMK);
+	
+// Sensor Förderer Ende belegt
+l_fb_Sensor2Occupied(
+	i_ref_b_Signal				:= i_ref_b_ConveyorSensor2Occupied,
+	i_t_DebounceTime			:= ip_t_DelConveyorOccupied,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= i_b_ConfigSensor2NO, 
+	i_str_ReplacementBMK		:= i_str_ReplacementBMK);
 
-// Sensor Föreder Ende belegt
-IF __ISVALIDREF(i_ref_b_ConveyorSensor2Occupied)
-THEN
-	IF i_b_ConfigSensor2NO THEN
-		l_b_ConveyorSensor2Occupied	:= i_ref_b_ConveyorSensor2Occupied;
-	ELSE
-		l_b_ConveyorSensor2Occupied	:= NOT i_ref_b_ConveyorSensor2Occupied;
-	END_IF
-ELSE
-	l_b_ConveyorSensor2Occupied	:= FALSE;
-END_IF
+// Signal nur bei geschlossenem Schutz übernehmen
+IF l_b_PeriEnable THEN
+	l_b_ConveyorSensor1Occupied := l_fb_Sensor1Occupied.o_b_Signal;
+	l_b_ConveyorSensor2Occupied := l_fb_Sensor2Occupied.o_b_Signal;
+END_IF	
 
 // Sensor Lift ausgefahren
-IF __ISVALIDREF(i_ref_b_LiftUp)
-THEN
-	l_b_LiftUp	:= i_ref_b_LiftUp;
-ELSE
-	l_b_LiftUp	:= FALSE;
-END_IF
-
+l_fb_LiftInPosUp(
+	i_ref_b_Signal				:= i_ref_b_LiftInPosUp, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_str_ReplacementBMK		:= i_str_ReplacementBMK);
 
 // Sensor Lift eingefahren
-IF __ISVALIDREF(i_ref_b_LiftDn)
-THEN
-	l_b_LiftDn	:= i_ref_b_LiftDn;
-ELSE
-	l_b_LiftDn	:= FALSE;
-END_IF
-
-
-
-	]]></ST>
+l_fb_LiftInPosDn(
+	i_ref_b_Signal				:= i_ref_b_LiftInPosDn, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_str_ReplacementBMK		:= i_str_ReplacementBMK);
+]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_Init" Id="{9e499e4d-0752-4690-a701-b476e5861d87}">
@@ -1504,57 +1334,193 @@ M_RegisterForExtCmd(l_fb_LiftMot, 4);
 ]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="PftEckumsetzerMC">
-      <LineId Id="3" Count="16" />
-      <LineId Id="293" Count="0" />
-      <LineId Id="20" Count="2" />
-      <LineId Id="294" Count="0" />
-      <LineId Id="23" Count="10" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_General">
-      <LineId Id="2" Count="64" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_Init">
-      <LineId Id="2" Count="41" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_InterfaceLogic">
-      <LineId Id="2" Count="4" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_Item">
-      <LineId Id="2" Count="85" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_ItemHubCyl">
-      <LineId Id="2" Count="59" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_ItemHubMot">
-      <LineId Id="2" Count="41" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_Msg">
-      <LineId Id="2" Count="157" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_SFC_Auto">
-      <LineId Id="2" Count="618" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.A_SFC_Reset">
-      <LineId Id="2" Count="35" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.M_InDefinition">
-      <LineId Id="3" Count="43" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="PftEckumsetzerMC.M_Init">
-      <LineId Id="3" Count="7" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
+    <Method Name="M_MsgErr" Id="{c5a2a14b-5a27-4c4b-8d0c-e1d5f161a6c6}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+
+VAR
+	l_b_Err_DatenGeloescht: BOOL;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+//Daten vorhanden. obwohl Segemnt leer?
+IF NOT l_fb_MsgErrHasDataNoPallet.P_IsSetUp
+THEN
+	l_fb_MsgErrHasDataNoPallet.M_SetupErr(
+		i_di_MsgNo				:= 5000,
+		i_str_Text				:= 'Daten vorhanden, obwohl Segment leer',
+		i_t_DelayOn				:= T#20MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrHasDataNoPallet(
+	i_b_Activate			:=	l_b_ModeAutoActive AND lp_i_State = 0 AND 
+									(NOT o_b_Place1Occupied AND io_stc_PalDat.di_Handle > 0),
+	i_b_Disable				:= ip_b_IgnoreData,
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+						
+
+//keine Daten vorhanden, obwohl Segment belegt?
+IF NOT l_fb_MsgErrHasPalletNoData.P_IsSetUp
+THEN
+	l_fb_MsgErrHasPalletNoData.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'keine Daten vorhanden, obwohl Segment belegt',
+		i_t_DelayOn				:= T#20MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrHasPalletNoData(
+	i_b_Activate			:=	l_b_ModeAutoActive AND lp_i_State = 0 AND 
+									(o_b_Place1Occupied AND io_stc_PalDat.di_Handle <= 0),
+	i_b_Disable				:= ip_b_IgnoreData,
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+
+//Minimaletransportzeit unterschritten beim eintakten
+IF NOT l_fb_MsgErrMinTransportTime.P_IsSetUp
+THEN
+	l_fb_MsgErrMinTransportTime.M_SetupErr(
+		i_di_MsgNo				:= 5002,
+		i_str_Text				:= 'Minimaletransportzeit unterschritten beim eintakten',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrMinTransportTime(
+	i_b_Activate			:=	(NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor2Occupied AND 
+									lp_i_State < 50 AND lp_i_State > 0 AND
+			l_b_AutoDrive1Fw OR l_b_AutoDrive1Bw OR l_b_AutoDrive2Fw OR l_b_AutoDrive2Bw),
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+					
+//Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren
+IF NOT l_fb_MsgErrConfigBw.P_IsSetUp
+THEN
+	l_fb_MsgErrConfigBw.M_SetupErr(
+		i_di_MsgNo				:= 5003,
+		i_str_Text				:= 'Move Backward, jedoch fehlt die Option Bw',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrConfigBw(
+	i_b_Activate			:=		NOT i_b_OptionBackward
+								AND 	i_b_MoveBw,
+	i_str_DynWildcard_1		:= l_fb_Sensor2Occupied.o_str_BMK);
+	
+//Maximale Transportzeit ist <= Minimaletransportzeit
+IF NOT l_fb_MsgErrTransportTime.P_IsSetUp
+THEN
+	l_fb_MsgErrTransportTime.M_SetupErr(
+		i_di_MsgNo				:= 5004,
+		i_str_Text				:= 'Minimaletransportzeit >= Maximaletransportzeit',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrTransportTime(
+	i_b_Activate			:= ip_t_MaxTransportTime < ip_t_MinTransportTime,
+	i_str_DynWildcard_1		:= l_fb_Sensor2Occupied.o_str_BMK);
+	
+//Daten wurden auf den Platz gelöscht 
+IF NOT l_fb_MsgErrDeleteData.P_IsSetUp
+THEN
+	l_fb_MsgErrDeleteData.M_SetupErr(
+		i_di_MsgNo				:= 5005,
+		i_str_Text				:= 'Minimaletransportzeit >= Maximaletransportzeit',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= TRUE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrDeleteData(
+	i_b_Activate 			:= l_b_Err_DatenGeloescht,
+	i_str_DynWildcard_1		:= l_fb_Sensor2Occupied.o_str_BMK);
+	
+//Timeout motorischer Hub ausfahren 
+IF NOT l_fb_MsgErrTimeOutHubMotOut.P_IsSetUp
+THEN
+	l_fb_MsgErrTimeOutHubMotOut.M_SetupErr(
+		i_di_MsgNo				:= 5006,
+		i_str_Text				:= 'Timeout motorischer Hub ausfahren',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrTimeOutHubMotOut(
+	i_b_Activate			:=			l_fb_LiftMot.o_b_MovementTimedOut
+								AND		l_b_AutoLiftOut
+								AND NOT l_fb_TonLiftOut.Q,
+	i_str_DynWildcard_1		:= l_fb_LiftInPosUp.o_str_BMK);
+	
+//Timeout motorischer Hub einfahren 
+IF NOT l_fb_MsgErrTimeOutHubMotIn.P_IsSetUp
+THEN
+	l_fb_MsgErrTimeOutHubMotIn.M_SetupErr(
+		i_di_MsgNo				:= 5007,
+		i_str_Text				:= 'Timeout motorischer Hub einfahren',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrTimeOutHubMotIn(
+	i_b_Activate			:=			l_fb_LiftMot.o_b_MovementTimedOut
+								AND NOT l_b_AutoLiftOut
+								AND 	l_fb_TonLiftIn.Q,
+	i_str_DynWildcard_1	:= l_fb_LiftInPosDn.o_str_BMK);
+	
+//Timeout motorischer Hub beide Endlagen belegt 
+IF NOT l_fb_MsgErrTimeOutHubMotInOut.P_IsSetUp
+THEN
+	l_fb_MsgErrTimeOutHubMotInOut.M_SetupErr(
+		i_di_MsgNo				:= 5008,
+		i_str_Text				:= 'Timeout motorischer Hub beide Endlagen belegt',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MsgErrTimeOutHubMotInOut(
+	i_b_Activate			:=		l_fb_LiftMot.o_b_MovementTimedOut
+								AND l_fb_TonLiftOut.Q
+								AND l_fb_TonLiftIn.Q,
+	i_str_DynWildcard_1	:= l_fb_LiftInPosUp.o_str_BMK,
+	i_str_DynWildcard_2	:= l_fb_LiftInPosDn.o_str_BMK);
+]]></ST>
+      </Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

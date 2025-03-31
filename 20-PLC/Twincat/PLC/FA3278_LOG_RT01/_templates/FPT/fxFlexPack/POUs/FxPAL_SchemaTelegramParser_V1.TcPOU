@@ -1,0 +1,660 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxPAL_SchemaTelegramParser_V1" Id="{b4b386c0-794a-4ea4-b5e6-cadde868fa9f}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+==========================================================
+FxPAL_Schema_Parser
+==========================================================
+
+:231018_V1_ ABg:
+	* Anpassung Variablennamen auf Coding Conventions
+	* Datentyp nDurationLoad von TIME auf INT
+	
+	- Empfängt die über das AddIn eingelesenen Daten über ADS und schreibt diese in eine Strucktur
+	- Vorhandene Fehlermeldungen
+		- ErrCode Bit 0: Empfangene CheckSum ist fehlerhaft
+		- ErrCode Bit 1: Ungültiger TelTyp
+		- ErrCode Bit 2: Ungültige Datenmengen Angabe
+		- ErrCode Bit 3: Ungültige HeaderDaten
+		- ErrCode Bit 4: Wird aktuell nicht verwendet
+		- ErrCode Bit 5: Wird aktuell nicht verwendet
+		- ErrCode Bit 6: Wird aktuell nicht verwendet
+		- ErrCode Bit 7: Erhaltene und Berechnete CheckSum passen nicht überein
+		- ErrCode Bit 8: TimeOut Kommunikation	
+		- ErrCode Bit 9: Ungültiger Zähler für Array		
+		- ErrCode Bit 10: Ungültiger Parserstate
+		- ErrCode Bit 11: Ungültiges Zeichen in String
+		- ErrCode Bit 12: Datei nicht gefunden
+		
+	Zu Beachten:
+		- Es muss eine TwinCat Runtime (XAR) auf dem System wo FlexOP läuft installiert werden
+		- Es muss eine Route zwischen dem System wo FlexOP läuft und TwinCat hergestellt werden
+		- Es muss eine neue Datenquelle eingebunden werden für den ADS-Treiber
+		- In der Datenquelle muss die AMS-NetID angepasst werden	
+			
+	Verwendung:
+		1. Name von benötigten PAL-Schema unter strReqSchema eintragen
+		2. bStart auf True setzen --> Reagiert auf Positive Flanke (mit interner Verknüpfung an ParserReady)
+		3. Anforderung wird an AddIn gesendet und es wird auf die Daten gewartet
+		4. Wenn die Daten erfolgreich angekommen sind, wird dies mit bDone Signalisiert
+		5. Wenn bStart wieder abfällt, werden alle Daten zurückgesetzt
+		
+		--> Falls irgendein Problem bei der Übertragung anfallen würde, wird dies über ErrCode mitgeteilt
+		
+			Hier wird die aktuelle anfrage dann abgebrochen und es muss eine Neue gestellt werden.
+				1. bStart zurücksetzen --> Es werden alle Daten zurückgesetzt und auch alle anstehenden Fehler
+				2. Angefordertes  PAL-Schema nennen
+				3. bStart wieder setzen
+				
+		--> Bei TimeOut Fehler das Log-File sichten
+		
+*(c) 2023 FPT Systems GmbH*
+*)
+
+FUNCTION_BLOCK FxPAL_SchemaTelegramParser_V1
+
+
+
+VAR_INPUT
+	   i_a_str_AddIn_ComData           :ARRAY[0..29] OF STRING;	//Eingehende Kommunikation
+	   i_str_AddIn_FlexOPStatus        :STRING;					//Eingehende Kommunikation AddIn Status FlexOP
+	   i_i_AddIn_ErrorCode             :INT;						//Eingehende Kommunikation AddIn FehlerCode vo AddIn
+	{attribute 'OPC.UA.DA' := '1'}
+	   i_b_Start                       :BOOL;			//Start der Anfrage. Start bei Positiver Flanke. Muss bis Ende Anstehen, da Daten bei False zurückgesetzt werden
+	   i_str_ReqSchema                 :STRING;		//Name des Angeforderten Schemas
+END_VAR
+
+VAR_OUTPUT
+	   o_str_AddIn_ComReqSchemaName    :STRING;		//Ausgehende Kommunikation AddIn
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_stc_AddIn_State               :e_FxIlTelegramState := e_FxIlTelegramState.e_Invalid;	
+	
+	   o_b_ParserReady                 :BOOL;			//Gibt an ob der Parser Bereit für eine neue Anforderung ist
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_i_ErrCode                     :INT;			// Fehlercode zum aktuell anliegenden Fehler (0=OK)
+	{attribute 'OPC.UA.DA' := '1'}
+	   o_str_ErrDetails                :STRING;
+	
+	   o_i_Duration                    :INT;			//Benötigte Zeit für Durchführung
+	   o_b_LoadDone                    :BOOL;			//Signal das Daten zur Abholung Bereitstehen
+	   o_stc_DataLoaded                :stc_FlexPackDat;	//Bereitgestellte Daten. Werden bei bStart = False zurückgesetzt
+
+END_VAR
+
+VAR
+
+	//*****************************************************
+	//Main	
+	   l_stc_TelegramHeader            :stc_FxIlTelegramHeader;
+	   l_by_CalculatedCheckSum         :BYTE;
+	   l_b_ParseHeaderDone             :BOOL;
+	   l_fb_RTrigStart                 :R_TRIG;
+	   l_fb_RTrigTimeOut               :R_TRIG;
+	   l_fb_TonTimeOut                 :TON;
+	   l_fb_TonDuration                :TON;
+	   l_i_ErrorCodeFromAddIn          :INT;
+	   l_b_ErrorConfirmed              :BOOL;
+	
+	
+	   l_b_ErrorTimeOut                :BOOL;
+	   l_b_ErrorInvalidChecksum        :BOOL;
+	   l_b_ErrorInvalidTeltype         :BOOL;
+	   l_b_ErrorInvalidLen             :BOOL;
+	   l_b_ErrorInvalidHeaderdata      :BOOL;
+	   l_b_ErrorInvalidArrayCount      :BOOL;
+	
+	//*****************************************************
+	//M_ParserData	
+	   l_i_LayerGroup                  :INT;
+	   l_i_PlacePos                    :INT;
+	   l_i_Layer                       :INT;
+	   l_i_Schema                      :INT;	
+
+	//*****************************************************
+	//To Sort
+  	   l_a_str_LastStrComData          :ARRAY[0..29] OF STRING;	//Eingehende Kommunikation
+	
+END_VAR
+
+
+VAR CONSTANT
+	   lc_i_ErrInvalidCheckSum         :INT:= 1;
+	   lc_i_ErrInvalidTelType          :INT := 2;
+	   lc_i_ErrInvalidLen              :INT := 4;
+	   lc_i_ErrInvalidHeaderData       :INT := 8;
+	   lc_i_ErrBodyTooShort            :INT := 16;
+	   lc_i_ErrBodyTooLong             :INT := 32;
+	   lc_i_ErrBodyInvalidItemCount    :INT := 64;
+	   lc_i_ErrWrongCheckSum           :INT:= 128;
+	   lc_i_ErrTimeout                 :INT:= 256;
+	   lc_i_ErrInvalidArrayCount       :INT:= 512;
+	   lc_i_ErrInvalidParserState      :INT:= 1024;
+	   lc_i_ErrInvalidCharInString     :INT:= 2048;
+	   lc_i_ErrFileNotFound            :INT:= 4096;
+END_VAR
+
+VAR //ADS
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_i_Cmd                         :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_i_CmdRet                      :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_i_Line                        :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_i_Group                       :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_b_ParStart                    :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_b_ParEnd                      :BOOL;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_i_ErrCode                     :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_i_Error                       :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_i_CheckSum                    :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	   l_i_CalculateCheckSumState      :INT;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//***************************************************************************************
+//Parser Bereit
+o_b_ParserReady := (i_i_AddIn_ErrorCode = 0) AND (o_str_AddIn_ComReqSchemaName = '') AND (o_i_ErrCode = 0) AND (o_stc_AddIn_State = e_FxIlTelegramState.e_Idle) AND ((i_str_AddIn_FlexOPStatus = 'Ready to start') OR (i_str_AddIn_FlexOPStatus = 'Queue cleared'));
+
+//***************************************************************************************
+//Starbefehl
+
+l_fb_RTrigStart(CLK:=i_b_Start AND o_b_ParserReady);
+
+IF l_fb_RTrigStart.Q AND (o_stc_AddIn_State = e_FxIlTelegramState.e_Idle) THEN
+	o_str_AddIn_ComReqSchemaName	:= CONCAT(STR1 := i_str_ReqSchema,STR2 := '.fxp');
+	l_i_LayerGroup	:= 0;
+	l_i_PlacePos := 0;
+	l_i_Layer := 0;
+	l_i_Schema := 0;	
+	l_by_CalculatedCheckSum := 0;
+	l_b_ParseHeaderDone := FALSE;	
+END_IF;	
+
+//***************************************************************************************
+//Ermitteln der Benötigten Zeit für die Verarbeitung
+l_fb_TonDuration(IN := (o_str_AddIn_ComReqSchemaName <> '') AND (o_i_ErrCode = 0) AND NOT o_b_LoadDone ,PT := T#10M);
+
+IF l_fb_TonDuration.IN THEN
+	o_i_Duration := TIME_TO_INT(l_fb_TonDuration.ET);
+END_IF;
+
+
+//***************************************************************************************
+//Warten bis Daten zurückgesetzt wurden
+IF o_stc_AddIn_State = e_FxIlTelegramState.e_WaitResetComData AND (i_str_AddIn_FlexOPStatus = 'ComData Cleared') THEN
+	o_stc_AddIn_State := e_FxIlTelegramState.e_ReadyForExecute;
+END_IF
+
+//***************************************************************************************
+//Prüfen ob Inhalt im Header
+IF ((i_a_str_AddIn_ComData[0] <> '') AND NOT o_b_LoadDone AND (o_i_ErrCode = 0) AND ((FIND(i_str_AddIn_FlexOPStatus,'Dequeued') <> 0) OR o_stc_AddIn_State = e_FxIlTelegramState.e_Parsing)) AND NOT (o_stc_AddIn_State = e_FxIlTelegramState.e_WaitResetComData) THEN
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Parsing;
+	
+	//Nur weitergehen wenn Änderung bestätigt wurde (Handshake)
+	IF i_str_AddIn_FlexOPStatus = 'ParserState Change Confirmed' THEN	
+	
+		//nur beim ersten Durchlauf ausführen
+		IF NOT l_b_ParseHeaderDone THEN
+			M_ParseHeader();
+			M_CheckHeader();
+			l_b_ParseHeaderDone := TRUE;
+		END_IF;
+	
+		//Warten bis alle Daten da
+		IF i_a_str_AddIn_ComData[l_stc_TelegramHeader.ui_Len] <> '' THEN
+	
+			//Wenn l_i_CheckSum OK dann i_b_Start Parsen
+			IF M_CheckSum() THEN
+				M_ParseData();
+				
+				l_a_str_LastStrComData := i_a_str_AddIn_ComData;
+		
+				IF (o_i_ErrCode = 0) THEN
+					//Daten können in mehreren Paketen sein. Wenn noch weitere Pakete erwartet werden, dann Status in ReadyForExecute ändern
+					//damit wird Signalisiert, dass die bisherigen Daten verarbeitet wurden und die SPS bereit ist für das nächste Datenpaket.	
+					CASE l_stc_TelegramHeader.i_TelType OF
+						
+						e_FxIlTelegramType.e_PalSchemaStart:
+							o_stc_AddIn_State := e_FxIlTelegramState.e_WaitResetComData;
+			
+						e_FxIlTelegramType.e_PalSchemaPart:
+							o_stc_AddIn_State := e_FxIlTelegramState.e_WaitResetComData;
+							
+						e_FxIlTelegramType.e_PalSchemaEnd, e_FxIlTelegramType.e_PalSchemaStartAndEnd:
+							o_stc_AddIn_State := e_FxIlTelegramState.e_Idle;
+							o_b_LoadDone := TRUE;	
+		
+					END_CASE;
+					
+				END_IF;
+				
+				//Alles zurücksetzen
+				Tc2_System.MEMSET(destAddr:= ADR(l_stc_TelegramHeader), fillByte:=  0, n:=  SIZEOF(l_stc_TelegramHeader));
+				l_by_CalculatedCheckSum := 0;
+				l_b_ParseHeaderDone := FALSE;
+	
+			ELSE
+				//Wenn die Prüfung der l_i_CheckSum fehlgeschlagen ist fehler ausgeben
+				o_i_ErrCode := lc_i_ErrWrongCheckSum;
+				o_str_ErrDetails := 'Wrong l_i_CheckSum: ';
+				o_str_ErrDetails := CONCAT(o_str_ErrDetails, UINT_TO_STRING(l_stc_TelegramHeader.ui_CheckSum));
+				o_str_ErrDetails := CONCAT(o_str_ErrDetails, ' <> ');	
+				o_str_ErrDetails := CONCAT(o_str_ErrDetails, UINT_TO_STRING(l_by_CalculatedCheckSum));
+				o_stc_AddIn_State := e_FxIlTelegramState.e_Error;	
+				
+			END_IF;	
+			
+		END_IF;		
+	
+	END_IF;
+	
+END_IF;
+
+//***************************************************************************************
+//Fehlermeldungen
+
+//==========================================
+//TimeOut
+l_fb_TonTimeOut(IN := (((o_str_AddIn_ComReqSchemaName <> '') AND (i_a_str_AddIn_ComData[0] = '')) OR (o_stc_AddIn_State = e_FxIlTelegramState.e_ReadyForExecute)) AND NOT o_b_LoadDone AND (o_i_ErrCode = 0), PT := T#2500MS);
+l_fb_RTrigTimeOut(CLK := l_fb_TonTimeOut.Q);
+
+IF l_fb_RTrigTimeOut.Q THEN 
+	l_b_ErrorTimeOut := TRUE;
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Error;
+END_IF;
+
+//Wenn Fehler von AddIn kommen
+IF (i_i_AddIn_ErrorCode <> 0) AND (l_i_ErrorCodeFromAddIn = 0) THEN
+	l_i_ErrorCodeFromAddIn := i_i_AddIn_ErrorCode;
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Error;
+END_IF
+
+//Warte bis Fehler von AddIn bestätigt wurde
+IF (o_stc_AddIn_State = e_FxIlTelegramState.e_Error) AND (i_str_AddIn_FlexOPStatus = 'Parser in l_i_Error gvAPP.g_stc_State, no telegrams dequeued.') THEN
+	l_b_ErrorConfirmed := TRUE;	
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Error;	
+END_IF
+
+
+IF l_b_ErrorConfirmed THEN
+	
+	IF l_b_ErrorTimeOut THEN
+		o_i_ErrCode := lc_i_ErrTimeout;
+		o_str_ErrDetails := 'Error TimeOut';	
+	END_IF
+
+	IF l_b_ErrorInvalidChecksum THEN
+		o_i_ErrCode := lc_i_ErrInvalidCheckSum;
+		o_str_ErrDetails := 'Invalid l_i_CheckSum: ';
+		o_str_ErrDetails := CONCAT(o_str_ErrDetails, UINT_TO_STRING(l_stc_TelegramHeader.ui_CheckSum));
+	END_IF
+
+	IF l_b_ErrorInvalidTeltype THEN
+		o_i_ErrCode := lc_i_ErrInvalidTelType;
+		o_str_ErrDetails := 'Invalid TelType: ';
+		o_str_ErrDetails := CONCAT(o_str_ErrDetails, INT_TO_STRING(l_stc_TelegramHeader.i_TelType));		
+	END_IF
+
+	IF l_b_ErrorInvalidLen THEN
+		o_i_ErrCode := lc_i_ErrInvalidLen;
+		o_str_ErrDetails := 'Invalid Telegram Len: ';
+		o_str_ErrDetails := CONCAT(o_str_ErrDetails, UINT_TO_STRING(l_stc_TelegramHeader.ui_Len));	
+	END_IF
+
+	IF l_b_ErrorInvalidHeaderdata THEN
+		o_i_ErrCode := lc_i_ErrInvalidHeaderData;
+		o_str_ErrDetails := 'Invalid Header Data';	
+	END_IF
+
+	IF l_b_ErrorInvalidArrayCount THEN
+		o_i_ErrCode := lc_i_ErrInvalidArrayCount;
+		o_str_ErrDetails := 'Invalid Array Count';		
+	END_IF
+	
+	//==========================================
+	//Fehlerhafter ParserState
+	IF (l_i_ErrorCodeFromAddIn = 1) AND (i_i_AddIn_ErrorCode = 0) THEN
+		o_i_ErrCode := lc_i_ErrInvalidParserState;
+		o_str_ErrDetails := 'Invalid Parser State';
+		o_stc_AddIn_State := e_FxIlTelegramState.e_Error;	
+	END_IF
+	
+	//==========================================
+	//Fehlerhaftes Zeichen in String
+	IF (l_i_ErrorCodeFromAddIn = 2) AND (i_i_AddIn_ErrorCode = 0) THEN
+		o_i_ErrCode := lc_i_ErrInvalidCharInString;
+		o_str_ErrDetails := 'Invalid char in string';
+		o_stc_AddIn_State := e_FxIlTelegramState.e_Error;	
+	END_IF
+	
+	//==========================================
+	//Datei nicht gefunden
+	IF (l_i_ErrorCodeFromAddIn = 4) AND (i_i_AddIn_ErrorCode = 0) THEN
+		o_i_ErrCode := lc_i_ErrFileNotFound;
+		o_str_ErrDetails := 'File not found';
+		o_stc_AddIn_State := e_FxIlTelegramState.e_Error;	
+	END_IF
+	
+	l_b_ErrorTimeOut := FALSE;
+	l_b_ErrorInvalidChecksum := FALSE;
+	l_b_ErrorInvalidTeltype := FALSE;
+	l_b_ErrorInvalidLen := FALSE;
+	l_b_ErrorInvalidHeaderdata := FALSE;
+	l_b_ErrorInvalidArrayCount := FALSE;	
+	
+END_IF
+//***************************************************************************************
+//Initialisierung von Baustein
+IF (o_stc_AddIn_State = e_FxIlTelegramState.e_Invalid) AND (i_str_AddIn_FlexOPStatus = 'Queue cleared') THEN
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Idle;	
+END_IF
+
+//***************************************************************************************
+//Zurücksetzen aller Daten
+IF NOT i_b_Start AND (o_stc_AddIn_State <> e_FxIlTelegramState.e_Invalid) THEN
+	Tc2_System.MEMSET(destAddr:= ADR(o_stc_DataLoaded), fillByte:=  0, n:=  SIZEOF(o_stc_DataLoaded));
+	Tc2_System.MEMSET(destAddr:= ADR(l_stc_TelegramHeader), fillByte:=  0, n:=  SIZEOF(l_stc_TelegramHeader));
+	o_str_AddIn_ComReqSchemaName := '';
+	o_b_LoadDone := FALSE;
+	l_i_LayerGroup	:= 0;
+	l_i_PlacePos := 0;
+	l_i_Layer := 0;
+	l_i_Schema := 0;
+	l_by_CalculatedCheckSum := 0;
+	l_b_ParseHeaderDone := FALSE;
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Idle;
+	o_i_ErrCode := 0;
+	o_str_ErrDetails := '';
+	l_i_ErrorCodeFromAddIn := 0;	
+	l_b_ErrorTimeOut := FALSE;
+	l_b_ErrorInvalidChecksum := FALSE;
+	l_b_ErrorInvalidTeltype := FALSE;
+	l_b_ErrorInvalidLen := FALSE;
+	l_b_ErrorInvalidHeaderdata := FALSE;
+	l_b_ErrorInvalidArrayCount := FALSE;	
+	l_b_ErrorConfirmed := FALSE;
+END_IF;	
+
+
+
+//***************************************************************************************
+//Wenn Fehlernummer von AddIn noch vorhanden ist dann Status auf gvM70_i1_ROB.gc_i_Invalid setzen
+IF (o_str_AddIn_ComReqSchemaName = '') AND (i_i_AddIn_ErrorCode <> 0) THEN
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Invalid;	
+END_IF
+]]></ST>
+    </Implementation>
+    <Method Name="M_CheckHeader" Id="{52835c2e-f78c-4f3e-b63e-faa1fc4b44f6}">
+      <Declaration><![CDATA[METHOD M_CheckHeader : bool
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Prüfen ob die Header inhalte einen gültigen wert haben
+
+IF l_stc_TelegramHeader.ui_CheckSum=0 THEN
+	l_b_ErrorInvalidChecksum := TRUE;
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Error;
+END_IF
+
+IF l_stc_TelegramHeader.i_TelType=0 THEN
+	l_b_ErrorInvalidTeltype := TRUE;
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Error;
+END_IF
+
+IF (l_stc_TelegramHeader.ui_Len < 1) OR (l_stc_TelegramHeader.ui_Len > 29)  THEN
+	l_b_ErrorInvalidLen := TRUE;
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Error;
+END_IF
+
+IF NOT M_CheckHeaderValid() THEN
+	l_b_ErrorInvalidHeaderdata := TRUE;
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Error;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_CheckHeaderValid" Id="{218423cc-8d18-4f6a-ad07-8bb50543d916}">
+      <Declaration><![CDATA[METHOD M_CheckHeaderValid : BOOL
+
+VAR
+	   l_b_Valid                       :BOOL;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Überprüfen der Heaader-Einträge in Abhängigkeit des Telegrammtyps
+l_b_Valid := FALSE;
+CASE l_stc_TelegramHeader.i_TelType OF  
+		
+	e_FxIlTelegramType.e_PalSchemaStart:
+		l_b_Valid := TRUE;  
+		
+	e_FxIlTelegramType.e_PalSchemaPart:
+		l_b_Valid := TRUE;  
+		
+		
+	e_FxIlTelegramType.e_PalSchemaEnd:
+		l_b_Valid := TRUE;  
+		
+	e_FxIlTelegramType.e_PalSchemaStartAndEnd:
+		l_b_Valid := TRUE; 
+
+END_CASE;
+
+M_CheckHeaderValid := l_b_Valid;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_CheckSum" Id="{03cbec64-5608-4090-ac1a-aff228fecbd2}">
+      <Declaration><![CDATA[METHOD M_CheckSum : BOOL
+
+VAR
+	    l_i_I                           :INT;
+	    l_ui_J                          :UINT;
+	    l_by_CheckSum                   :BYTE;
+	    l_by_BufferByte                 :BYTE;
+END_VAR
+
+
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//CheckSum berechnen und vergleichen
+//Es werden die Speicherbereiche der Strings Zeichen für Zeichen geprüft um die l_i_CheckSum zu bilden
+FOR l_i_I := 1  TO 29 DO
+
+	FOR l_ui_J := 0 TO INT_TO_UINT(LEN(i_a_str_AddIn_ComData[l_i_I]))  DO
+		MEMCPY(ADR(l_by_BufferByte), ADR(i_a_str_AddIn_ComData[l_i_I])+l_ui_J, 1);	
+		l_i_CheckSum := l_i_CheckSum XOR l_by_BufferByte	;
+	END_FOR
+	
+END_FOR;
+
+l_by_CalculatedCheckSum := INT_TO_BYTE(l_i_CheckSum);
+
+M_CheckSum := l_i_CheckSum = l_stc_TelegramHeader.ui_CheckSum;
+
+//Falls l_i_CheckSum 0 errechnet werden sollte und dies auch gekommen ist, dann den Fehler zurücksetzen
+IF M_CheckSum AND (l_i_CheckSum = 0) AND l_b_ErrorInvalidChecksum THEN 
+	l_b_ErrorInvalidChecksum := FALSE;
+	o_stc_AddIn_State := e_FxIlTelegramState.e_Parsing;	
+END_IF;
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetNextData" Id="{a01bf39b-f8b3-4edf-8ca1-1b8e1401aff5}">
+      <Declaration><![CDATA[METHOD M_GetNextData : String
+VAR_IN_OUT
+	  io_str_Val                      :STRING;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Ausgabe der nächsten Daten aus dem String
+
+IF LEN(io_str_Val) <> 0 THEN
+
+	IF FIND (io_str_Val,';') <> 0 THEN
+		M_GetNextData := MID(io_str_Val,FIND (io_str_Val,';') - 1,1);
+		io_str_Val := DELETE(io_str_Val,FIND (io_str_Val,';'),1);
+	ELSE
+		M_GetNextData := io_str_Val;
+		io_str_Val := '';	
+	END_IF;
+	
+END_IF
+
+
+
+
+
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ParseData" Id="{fb63d5d3-f94b-4b7b-a320-2fe5858a4966}">
+      <Declaration><![CDATA[METHOD M_ParseData
+
+VAR
+	         l_i_I                           :INT;
+	         l_str_Data                      :STRING;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Parsen der Daten in die Datenstrucktur
+
+FOR l_i_I := 1 TO UINT_TO_INT(l_stc_TelegramHeader.ui_Len) DO
+	l_str_Data := i_a_str_AddIn_ComData[l_i_I];
+	
+	CASE STRING_TO_INT(M_GetNextData(l_str_Data)) OF
+		
+		1: 
+			o_stc_DataLoaded.str_FileVersion := M_GetNextData(l_str_Data);
+		
+		3: 
+			o_stc_DataLoaded.str_Creator := M_GetNextData(l_str_Data); 
+			
+		6:
+			o_stc_DataLoaded.str_DateCreated := M_GetNextData(l_str_Data);
+			
+		100:
+			o_stc_DataLoaded.str_ProjectName :=  M_GetNextData(l_str_Data);
+		1000:
+			;//Werden nicht mehr benötigt
+		
+		2000:
+			M_GetNextData(l_str_Data);
+			o_stc_DataLoaded.str_Name:= M_GetNextData(l_str_Data);
+			M_GetNextData(l_str_Data);
+			o_stc_DataLoaded.stc_StationPar.i_Width := REAL_TO_INT(STRING_TO_REAL(M_GetNextData(l_str_Data)));
+			o_stc_DataLoaded.stc_StationPar.i_Length := REAL_TO_INT(STRING_TO_REAL(M_GetNextData(l_str_Data)));
+			o_stc_DataLoaded.stc_StationPar.i_Height := REAL_TO_INT(STRING_TO_REAL(M_GetNextData(l_str_Data)));
+			
+		3000:
+			l_i_LayerGroup := STRING_TO_INT(M_GetNextData(l_str_Data));
+			o_stc_DataLoaded.a_stc_LayerTypePar[l_i_LayerGroup].i_ItemCount := STRING_TO_INT(M_GetNextData(l_str_Data));
+			
+		2001:
+			l_i_PlacePos := STRING_TO_INT(M_GetNextData(l_str_Data));
+			M_GetNextData(l_str_Data); //--> Matthias Munz weiß mal nicht für was dieser Wert ist
+			IF l_i_LayerGroup <> 0 THEN
+				o_stc_DataLoaded.a_stc_PlacePos[l_i_LayerGroup,l_i_PlacePos].r_X := STRING_TO_REAL(M_GetNextData(l_str_Data));
+				o_stc_DataLoaded.a_stc_PlacePos[l_i_LayerGroup,l_i_PlacePos].r_Y := STRING_TO_REAL(M_GetNextData(l_str_Data));
+				o_stc_DataLoaded.a_stc_PlacePos[l_i_LayerGroup,l_i_PlacePos].usi_Ori := STRING_TO_USINT(M_GetNextData(l_str_Data));
+				o_stc_DataLoaded.a_stc_PlacePos[l_i_LayerGroup,l_i_PlacePos].usi_Approach := STRING_TO_USINT(M_GetNextData(l_str_Data));
+				o_stc_DataLoaded.a_stc_PlacePos[l_i_LayerGroup,l_i_PlacePos].i_Grp := STRING_TO_INT(M_GetNextData(l_str_Data));
+				o_stc_DataLoaded.a_stc_PlacePos[l_i_LayerGroup,l_i_PlacePos].i_Param1 := STRING_TO_INT(M_GetNextData(l_str_Data));
+				o_stc_DataLoaded.a_stc_PlacePos[l_i_LayerGroup,l_i_PlacePos].i_Param2 := STRING_TO_INT(M_GetNextData(l_str_Data));
+				o_stc_DataLoaded.a_stc_PlacePos[l_i_LayerGroup,l_i_PlacePos].i_Param3 := STRING_TO_INT(M_GetNextData(l_str_Data));
+			ELSE
+				l_b_ErrorInvalidArrayCount := TRUE;
+				o_stc_AddIn_State := e_FxIlTelegramState.e_Error;	
+			END_IF;
+
+			
+		3001:
+			l_i_Layer := STRING_TO_INT(M_GetNextData(l_str_Data));
+			o_stc_DataLoaded.a_stc_Layer[l_i_Layer].i_LayerType := STRING_TO_INT(M_GetNextData(l_str_Data));
+			o_stc_DataLoaded.a_stc_Layer[l_i_Layer].i_Grp := STRING_TO_INT(M_GetNextData(l_str_Data));
+			
+		4000:
+			M_GetNextData(l_str_Data);
+			o_stc_DataLoaded.stc_StationPar.i_LayerCount := STRING_TO_INT(M_GetNextData(l_str_Data));
+			
+		6000:
+			l_i_Schema := STRING_TO_INT(M_GetNextData(l_str_Data));
+			o_stc_DataLoaded.a_i_SchemaPar[l_i_Schema] := STRING_TO_INT(M_GetNextData(l_str_Data));		
+	
+	END_CASE;
+
+	IF l_b_ErrorInvalidArrayCount THEN
+		EXIT;	
+	END_IF;
+	
+	
+END_FOR]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ParseHeader" Id="{d9cdcb7d-aa37-45ec-b0c8-81a56e6bcbde}">
+      <Declaration><![CDATA[METHOD M_ParseHeader
+
+VAR
+	   l_str_Data                      :STRING;
+	   l_i_I                           :INT;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Parsen der Header Daten in die Datenstruckur
+
+l_str_Data := i_a_str_AddIn_ComData[0];
+
+l_stc_TelegramHeader.i_TelType := STRING_TO_INT(M_GetNextData(l_str_Data));
+l_stc_TelegramHeader.ui_Len := STRING_TO_UINT(M_GetNextData(l_str_Data));
+l_stc_TelegramHeader.ui_CheckSum := STRING_TO_UINT(M_GetNextData(l_str_Data));
+l_stc_TelegramHeader.ui_Param1 := STRING_TO_UINT(M_GetNextData(l_str_Data));
+l_stc_TelegramHeader.ui_Param2 := STRING_TO_UINT(M_GetNextData(l_str_Data));
+l_stc_TelegramHeader.ui_Param3 := STRING_TO_UINT(M_GetNextData(l_str_Data));
+l_stc_TelegramHeader.by_BodyItemCount := STRING_TO_BYTE(M_GetNextData(l_str_Data));
+
+FOR l_i_I := 0 TO 7 DO
+	l_stc_TelegramHeader.a_by_BodyItemFlagsB[l_i_I] := STRING_TO_BYTE(M_GetNextData(l_str_Data));
+END_FOR;
+
+FOR l_i_I := 0 TO 7 DO
+	l_stc_TelegramHeader.a_by_BodyItemFlagsI[l_i_I] := STRING_TO_BYTE(M_GetNextData(l_str_Data));
+END_FOR;
+
+FOR l_i_I := 0 TO 7 DO
+	l_stc_TelegramHeader.a_by_BodyItemFlagsR[l_i_I] := STRING_TO_BYTE(M_GetNextData(l_str_Data));
+END_FOR;
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxPAL_SchemaTelegramParser_V1">
+      <LineId Id="3" Count="230" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxPAL_SchemaTelegramParser_V1.M_CheckHeader">
+      <LineId Id="3" Count="19" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxPAL_SchemaTelegramParser_V1.M_CheckHeaderValid">
+      <LineId Id="3" Count="18" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxPAL_SchemaTelegramParser_V1.M_CheckSum">
+      <LineId Id="3" Count="20" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxPAL_SchemaTelegramParser_V1.M_GetNextData">
+      <LineId Id="3" Count="18" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxPAL_SchemaTelegramParser_V1.M_ParseData">
+      <LineId Id="3" Count="70" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxPAL_SchemaTelegramParser_V1.M_ParseHeader">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

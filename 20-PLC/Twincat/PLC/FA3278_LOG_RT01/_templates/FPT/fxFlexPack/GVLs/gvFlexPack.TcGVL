@@ -1,0 +1,84 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <GVL Name="gvFlexPack" Id="{9e791906-ea0a-42e1-b9e2-c3a039b534de}">
+    <Declaration><![CDATA[//----------------------------------------------------------
+// Projektspezifische globale Variablen
+//
+// FlexPack
+// (c) 2023 FPT Systems GmbH
+//----------------------------------------------------------
+{attribute 'qualified_only'}
+VAR_GLOBAL CONSTANT
+
+	   gc_i_MaxPallets                 :INT := 4;			//Anzahl der verfügbaren Palettentypen
+
+	   gc_i_PaltypeEuro                :INT := 1;			//EURO-Palette
+	   gc_i_PaltypeIndu                :INT := 2;			//INDUSTRIE-Palette
+	   gc_i_PaltypeEinweg              :INT := 3;			//Einweg-EURO-Palette
+	   gc_i_PaltypeKunst               :INT := 4;			//Kunststoff-EURO-Palette
+
+	   gc_i_MaxLayerType               :INT := 3;			//Informationen ueber den Lagentyp
+	   gc_i_MaxLayer                   :INT := 50;		//Anonyme Schema-Parameter (10Stück)
+	   gc_i_MaxLayerGroup              :INT := 10;		//Informationen ueber die Ablegeposition je Packstueck für Lagentyp 1 und 2
+	   gc_i_MaxLayerPos                :INT := 40;		//Informationen ueber die Ablegeposition je Gruppe für Lagentyp 1 und 2
+	   gc_i_MaxLayerGroupPos           :INT := 40;		//Beschreibung der Lage, (je Station 2 Lagen moeglich, sowie eine Zwischenlage)
+	   gc_i_MaxSchemaPar               :INT := 10;		//Beschreibung der Lagengruppe (je Station 2 Lagen moeglich, sowie eine Zwischenlage)
+	   gc_stc_EmptyFlexPackDat         :stc_FlexPackDat:=(); //Leere Flexpack Sturktur zum Intitialsieren der Flexpack Daten
+END_VAR 
+
+VAR_GLOBAL PERSISTENT
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   gp_a_stc_FlexPackDat            :ARRAY [1..gvOrder.gc_i_MaxStation] OF stc_FlexPackDat; 
+	{attribute 'OPC.UA.DA' := '1'}
+	   gp_a_stc_FlexPackPalletTypes    :ARRAY [1..gc_i_MaxPallets] OF stc_PalletType:=[
+																							(* 1 = PALTYPE_EURO *)
+																							( i_Width:= 800, i_Length:= 1200, i_Height:= 145),
+																							(* 2 = PALTYPE_INDU *)
+																							( i_Width:= 1000, i_Length:= 1200, i_Height:= 150),
+																							(* 3 = PALTYPE_EINWEG *)
+																							( i_Width:= 755, i_Length:= 1200, i_Height:= 145),
+																							(* 4 = PALTYPE_KUNST *)
+																							( i_Width:= 800, i_Length:= 1200, i_Height:= 160)
+																							] ;
+																						
+END_VAR
+
+VAR_GLOBAL
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_i_State                       :INT;			//Status FlexPack
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_b_ReqPalSchemaActive          :BOOL;			//Laden eines Pal-Schema aktiv
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_i_ReqPalSchemaStation         :INT;			//Station an der aktuell ein PAl-Schema geladen wird
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_b_Reset                       :BOOL;			//Reset FlexPack
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_b_Ready                       :BOOL;			//FlexPack und AddIn bereit
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_i_DurationLoad                :INT;			//Zeitdauer für das Laden eines Pal-Schemas
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_i_StationLast                 :INT;			//Letzte Station an der ein Pal-Schema geladen wurde
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_str_PalSchemaLast             :STRING;		//Letztes geladenes Pal-Schema
+
+
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_di_ErrorCode                  :DINT; 
+	                               
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	// g_FlexpackDatTransfer                                                               :FLEXPACK_DAT; 
+	// PAL-Schema ADS Kommunikation
+	{attribute 'OPC.UA.DA' := '1'}
+	// g_str_trComReqSchemaName                                                            :STRING;			//Ausgehende Kommunikation
+	{attribute 'OPC.UA.DA' := '1'}
+	// g_a_trComData                                                                       :ARRAY[0..29] OF STRING;		//Eingehende Kommunikation
+	{attribute 'OPC.UA.DA' := '1'}
+	   g_str_ErrorDetails              :STRING; 
+
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

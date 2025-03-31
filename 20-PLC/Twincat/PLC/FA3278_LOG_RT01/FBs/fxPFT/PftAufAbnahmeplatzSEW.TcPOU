@@ -121,34 +121,23 @@ VAR_OUTPUT
 	
 	 o_b_AckQuittReq                 :BOOL;					//LeuchtTaster Palette entnehmen
 	
-//	{attribute 'OPC.UA.DA'  := '1'}
-//	 o_di_InfoCode                   :DINT;					//alle Infomeldungen, wird zur Anzeige im FlexOP verwendet
-//	{attribute 'OPC.UA.DA'  := '1'}
-//	 o_di_WarnCode                   :DINT;					//alle Warnmeldungen, wird zur Anzeige im FlexOP verwendet
-//	{attribute 'OPC.UA.DA'  := '1'}
-//	 o_di_ErrorCode                  :DINT;					//alle Fehlermeldungen, wird zur Anzeige im FlexOP verwendet
-
 END_VAR
 VAR PERSISTENT
 	 lp_i_State                      :INT;	//Schrittkettenvariable
 END_VAR
 VAR
 	 l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V3;
-	 l_fb_ErrMinTransportTime        :FxCompMsgErr_V2;
-	 l_fb_ErrConfigBw                :FxCompMsgErr_V2;
-	 l_fb_ErrTransportTime           :FxCompMsgErr_V2;
-	 l_fb_ErrDeleteData              :FxCompMsgErr_V2;
-	 l_fb_WrnRemovePalAck            :FxCompMsgWrn_V2;
 	{attribute 'OPC.UA.DA' := '1'}
 	 l_fb_Drive1                     :FxCompItemSEWMovimot_V2_mod;
 	{attribute 'OPC.UA.DA' := '1'}
 	 l_fb_DriveEtc                   :FxCompItemSEWMovimotMFE72_V2_mod;
 	
 	 l_fb_TonDeleteData              :TON;				//Daten werden gelöscht, wenn der Platz frei ist und quittiert
-	 l_fb_TonMinTransTime            :FxSTon;			//minimale Transportzeit von Platz zu Platz
+	 l_fb_STonMinTransTime           :FxSTon;			//minimale Transportzeit von Platz zu Platz
 	 l_fb_TofConveyorEmpty           :TOF;				//entprellen Förderer leer
 	 l_fb_TpCorrData                 :TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
-	 l_fb_FxPulse_quit               :FxPulse_V2;	//Blinken des Quittiertasters
+	 l_fb_FxPulse_quit               :FxPulse_V2;		//Blinken des Quittiertasters
+	 l_fb_FTrigPlaceOccupide		 :F_TRIG;			//Fallende Flanke Platz belegt
 
 	// Lokale kopien der Eingangsreferenzen
 	// Für lokale Verwendung
@@ -181,29 +170,18 @@ VAR
 	{attribute 'OPC.UA.DA' := '1'}
 	l_stc_ItemInfDrive	: stc_FxCompItemInfo;	// Item Info Antrieb Förderer
 	 
-	l_fb_ExtractBMKInfo		: FxGetRefInfo_V1;	// Baustein zur Erfassung der Variableninfos der physischen Ein- und Ausgänge
-	l_str_BMKValvePosIn		: STRING;			// BMK Ventil Zylinder einfahren
-	l_str_BMKValvePosOut	: STRING;			// BMK Ventil Zylinder ausfahren
-	l_str_BMKErr			: STRING;			// BMK Extrahieren/ReadSymInfo Fehlertext
-	l_b_VarInfoDone			: BOOL;				// Variablen Info wurde ausgelesen
-	l_i_StepCount			: INT;				// Schrittzähler
-	l_i_CurrentVar			: INT;				// Aktuell auszulesende Variable
-  	l_b_ReadBMKErr			: BOOL;				// Fehler beim ermitteln der BMK, Info setzen
-	
 	// Messages
 	// --- Info ---
 	// --- Warnungen ---
-	l_fb_MsgWrnRemovePalAck		: FxMessage_V1; // Warnung: Palettenentnahme quittieren
+	l_fb_MsgWrnRemovePalAck			: FxMessage_V1; // Warnung: Palettenentnahme quittieren
 	// --- Errors ---
 	l_fb_MsgErrMinTransportTime	: FxMessage_V1; // Error: Minimaletransportzeit unterschritten beim eintakten
-	l_fb_MsgErrConfigBw			: FxMessage_V1; // Error: Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren
-	l_fb_MsgErrTransportTime	: FxMessage_V1; // Error: Maximale Transportzeit ist <= Minimaletransportzeit
-	l_fb_MsgErrDeleteData		: FxMessage_V1; // Error: Daten wurden auf den Platz gelöscht 
+	l_fb_MsgErrConfigBw				: FxMessage_V1; // Error: Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren
+	l_fb_MsgErrTransportTime		: FxMessage_V1; // Error: Maximale Transportzeit ist <= Minimaletransportzeit
+	l_fb_MsgErrDeleteData			: FxMessage_V1; // Error: Daten wurden auf den Platz gelöscht 
 	
 	l_fb_Sensor1Occupied		: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
 	l_fb_Sensor2Occupied		: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_b_FwDriveEtc1			:BOOL;			//Drive 1 vorwärts
-	l_b_BwDriveEtc1			:BOOL;	   	//Drive 1 rückwärts
 
 END_VAR
 //Kommandos externe Logik
@@ -237,11 +215,11 @@ A_TransferMode();
 
 //MoviMot mit direkter EtherCat Anbindung
 IF i_b_ConfigMoviMotEtc THEN
-	A_ItemEtc();
+	A_ItemDriveEtc();
 	o_b_DriveMovementTimedOut 	:= l_fb_DriveEtc.o_b_MovementTimedOut;
 	l_stc_ItemInfDrive			:= l_fb_DriveEtc.o_stc_ItemInfo;
 ELSE
-	A_Item();
+	A_ItemDrive();
 	o_b_DriveMovementTimedOut 	:= l_fb_Drive1.o_b_MovementTimedOut;
 	l_stc_ItemInfDrive			:= l_fb_Drive1.o_stc_ItemInfo;
 END_IF
@@ -252,12 +230,8 @@ IF NOT i_b_ExtCmdActive THEN
 	A_SFC_Reset();
 END_IF;
 
-// Wenn BMKs gelesen wurden, Message Methoden aufrufen
-//IF l_b_VarInfoDone THEN
-	M_MsgInfo();
-	M_MsgWarn();
-	M_MsgErr();
-//END_IF;
+M_MsgWarn();
+M_MsgErr();
 
 ]]></ST>
     </Implementation>
@@ -289,10 +263,15 @@ l_fb_FxCmdToAutoCycle(
 l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
 
 //Minimale Transportzeit erreicht
-l_fb_TonMinTransTime(i_b_In:= (l_b_AutoFW OR l_b_AutoBw) AND l_b_AutoActive, i_t_Pt := ip_t_MinTransportTime);
-IF l_fb_TonMinTransTime.o_b_Q THEN
+l_fb_STonMinTransTime(i_b_In:= (l_b_AutoFW OR l_b_AutoBw) AND l_b_AutoActive, i_t_Pt := ip_t_MinTransportTime);
+IF l_fb_STonMinTransTime.o_b_Q THEN
 	l_b_MinTransportTimeOk := TRUE;
 END_IF;
+//Reset Minimale Transportzeit erreicht
+l_fb_FTrigPlaceOccupide(CLK:= io_stc_PalDat.di_Handle > 0);
+IF l_fb_FTrigPlaceOccupide.Q THEN
+	l_b_MinTransportTimeOk := FALSE;
+END_IF
 
 //Datenmanipulation
 l_fb_TpCorrData(IN:= i_b_CorrDataReq, PT:= T#500MS, Q=> i_b_CorrDataReq);
@@ -405,13 +384,13 @@ IF i_b_ExtCmdActive THEN
 	o_stc_StatusPar.b_InitialPosition := TRUE;
 END_IF
 
-l_fb_TonMinTransTime.i_b_Rst := FALSE;
+l_fb_STonMinTransTime.i_b_Rst := FALSE;
 
 //manuelle Datenmanipulation (1 delete, 2 copy from BW, 3 copy from FW, 4 set DataHandle)
 IF (i_b_CorrDataReq AND l_b_TriggerCorrData) THEN
 	l_b_TriggerCorrData:= FALSE;
 	
-	l_fb_TonMinTransTime.i_b_Rst := INT_TO_BOOL(i_i_CorrDataType);
+	l_fb_STonMinTransTime.i_b_Rst := INT_TO_BOOL(i_i_CorrDataType);
 	
 	CASE i_i_CorrDataType OF 
 		//------------------------------------------------------
@@ -462,7 +441,7 @@ IF i_i_ReceiveCmd = op_i_SendCmd THEN
 END_IF;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Item" Id="{b061ee90-2c4d-4836-a29d-65e95bd9a678}" FolderPath="Items\">
+    <Action Name="A_ItemDrive" Id="{b061ee90-2c4d-4836-a29d-65e95bd9a678}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[
 //todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
@@ -505,7 +484,7 @@ l_fb_Drive1(
 	o_b_Reset=> o_b_ResetMoviMot);]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_ItemEtc" Id="{d1e589a0-afac-473d-bc71-0f76ea6342e9}" FolderPath="Items\">
+    <Action Name="A_ItemDriveEtc" Id="{d1e589a0-afac-473d-bc71-0f76ea6342e9}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[
 //todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
@@ -563,127 +542,6 @@ l_fb_DriveEtc(
 	o_b_StateDI3=> o_b_StateDi3, 
 	o_b_StateDI4DO0=> o_b_StateDi4Do0, 
 	o_b_StateDI5DO1=> o_b_StateDi5Do1);]]></ST>
-      </Implementation>
-    </Action>
-    <Action Name="A_Msg" Id="{17b13873-c893-4e72-af82-6fe9efe49b6e}">
-      <Implementation>
-        <ST><![CDATA[
-//Minimaletransportzeit unterschritten beim eintakten
-l_fb_ErrMinTransportTime(
-	//Eingänge
-	i_b_Activate:= (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor2Occupied AND l_fb_Drive1.i_b_AutoFW AND lp_i_State < 20 AND lp_i_State > 0) 
-			OR (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor1Occupied AND l_fb_Drive1.i_b_AutoBW AND lp_i_State < 40 AND lp_i_State > 30), 
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );
-	
-//Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
-l_fb_ErrConfigBw(
-	//Eingänge
-	i_b_Activate:= NOT i_b_OptionBackward AND i_b_MoveBw,
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );
-	
-//Maximale Transportzeit ist <= Minimaletransportzeit
-l_fb_ErrTransportTime(
-	//Eingänge
-	i_b_Activate:= ip_t_MaxTransportTime < ip_t_MinTransportTime,
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= , 
-	i_b_AllowQuitInModeHand:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );
-	
-//Palettenentnahme quittieren
-l_fb_WrnRemovePalAck(
-	//Eingänge
-	i_b_Activate:= l_b_OpModeValid AND l_b_WaitForQuitt, 
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_stc_Mode:= , 
-	i_t_DurPulse:= , 
-	i_stc_SignalMode:= ,
-	//Ausgänge
-	o_b_Active=> ,  
-	o_stc_SignalState=> );
-
-//Daten würden auf den Platz gelöscht 
-l_fb_ErrDeleteData(
-	i_b_Activate:= l_b_ErrDatenGeloescht, 
-	i_b_Disable:= , 
-	i_t_DelOn:= , 
-	i_t_DelOff:= , 
-	i_b_ResetOnErr:= TRUE, 
-	i_b_AllowQuitInModeHand:= , 
-	//Ausgänge
-	o_b_Active=> ,
-	o_b_ResetReq=> , 
-	o_b_TrgOn=> );	
-	
-////erstellen Errorcode
-//l_fb_FxMultiBoolToDintError(
-//	i_b_Bit0:= o_stc_ItemInfDrive.b_Err1, 
-//	i_b_Bit1:= o_stc_ItemInfDrive.b_Err2, 
-//	i_b_Bit2:= l_fb_ErrDeleteData.o_b_Active, 
-//	i_b_Bit3:= , 
-//	i_b_Bit4:= l_fb_ErrMinTransportTime.o_b_Active, 
-//	i_b_Bit5:= l_fb_ErrConfigBw.o_b_Active, 
-//	i_b_Bit6:= l_fb_ErrTransportTime.o_b_Active, 
-//	i_b_Bit7:= , 
-//	i_b_Bit8:= , 
-//	i_b_Bit9:= , 
-//	i_b_Bit10:= , 
-//	i_b_Bit11:= , 
-//	i_b_Bit12:= , 
-//	i_b_Bit13:= , 
-//	i_b_Bit14:= , 
-//	i_b_Bit15:= , 
-//	i_b_Bit16:= , 
-//	i_b_Bit17:= , 
-//	i_b_Bit18:= , 
-//	i_b_Bit19:= , 
-//	i_b_Bit20:= , 
-//	i_b_Bit21:= , 
-//	i_b_Bit22:= , 
-//	i_b_Bit23:= , 
-//	i_b_Bit24:= , 
-//	i_b_Bit25:= , 
-//	i_b_Bit26:= , 
-//	i_b_Bit27:= , 
-//	i_b_Bit28:= , 
-//	i_b_Bit29:= , 
-//	i_b_Bit30:= , 
-//	i_b_Bit31:= , 
-//	o_di_Dint=> o_di_ErrorCode);
-	
-////erstellen Warncode
-//l_fb_FxMultiBoolToDintWarnung(
-//	i_b_Bit0:= o_stc_ItemInfDrive.b_Wrn1,
-//	i_b_Bit1:= l_fb_WrnRemovePalAck.o_b_Active,
-//	i_b_Bit2:= l_b_WrnHeightControl,
-//	o_di_Dint=> o_di_WarnCode);
-////erstellen Infocode
-//l_fb_FxMultiBoolToDintInfo(
-//	i_b_Bit0:= ,
-//	o_di_Dint=> o_di_InfoCode);]]></ST>
       </Implementation>
     </Action>
     <Action Name="A_SFC_Auto" Id="{04bbec19-b3cd-4143-8e91-bbfb429719d6}">
@@ -1118,35 +976,6 @@ l_fb_MsgErrDeleteData(
 	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgInfo" Id="{0ba8979d-c959-4b4a-9f2a-9ab4a3b0b970}" FolderPath="_Protected\">
-      <Declaration><![CDATA[// Info Messages beschalten und setzen
-METHOD PROTECTED M_MsgInfo : BOOL
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// --- Info ---
-// Fehler Lesen/Extrahieren BMK/SymbolInfo
-//IF NOT l_fb_MessageConfigErr.P_IsSetUp
-//THEN
-//	l_fb_MessageConfigErr.M_SetupInfo(
-//		i_di_MsgNo				:= 10000,
-//		i_str_Text				:= 'Fehler ReadSymbolInfo/BMK',
-//		i_t_DelayOn				:= T#0MS,
-//		i_t_DelayOff			:= T#0MS,
-//		i_str_WildCard			:= F_BuildWcString(
-//									i_str_Wildcard1	:= l_str_BMKErr,
-//									i_str_Wildcard2	:= l_str_Path,
-//									i_str_Wildcard3	:= '',
-//									i_str_Wildcard4	:= '',
-//									i_str_Wildcard5	:= '',
-//									i_str_Wildcard6	:= '',
-//									i_str_Wildcard7	:= '',
-//									i_str_Wildcard8	:= ''),
-//		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
-//END_IF
-//
-//l_fb_MessageConfigErr(i_b_Activate := l_b_ReadBMKErr);]]></ST>
-      </Implementation>
-    </Method>
     <Method Name="M_MsgWarn" Id="{07949f44-8c33-40b3-92b1-cd1afbf7fc5c}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Warning Messages beschalten und setzen
 METHOD PROTECTED M_MsgWarn : BOOL
@@ -1167,23 +996,20 @@ THEN
 END_IF
 
 l_fb_MsgWrnRemovePalAck(
-	i_b_Activate 		:= 		l_b_OpModeValid
-							AND l_b_WaitForQuitt,
-	i_str_DynWildcard_1	:=	l_str_BMKValvePosIn);]]></ST>
+	i_b_Activate 			:= l_b_OpModeValid AND l_b_WaitForQuitt,
+	i_str_DynWildcard_1	:=	i_str_ReplacementBMK);]]></ST>
       </Implementation>
     </Method>
     <LineIds Name="PftAufAbnahmeplatzSEW">
-      <LineId Id="3" Count="11" />
-      <LineId Id="257" Count="0" />
-      <LineId Id="487" Count="0" />
-      <LineId Id="15" Count="1" />
-      <LineId Id="258" Count="0" />
-      <LineId Id="488" Count="0" />
-      <LineId Id="17" Count="14" />
+      <LineId Id="263" Count="24" />
+      <LineId Id="289" Count="3" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="PftAufAbnahmeplatzSEW.A_General">
-      <LineId Id="2" Count="124" />
+      <LineId Id="2" Count="27" />
+      <LineId Id="128" Count="3" />
+      <LineId Id="127" Count="0" />
+      <LineId Id="30" Count="96" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftAufAbnahmeplatzSEW.A_Init">
@@ -1194,17 +1020,12 @@ l_fb_MsgWrnRemovePalAck(
       <LineId Id="2" Count="7" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="PftAufAbnahmeplatzSEW.A_Item">
+    <LineIds Name="PftAufAbnahmeplatzSEW.A_ItemDrive">
       <LineId Id="2" Count="37" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="PftAufAbnahmeplatzSEW.A_ItemEtc">
-      <LineId Id="2" Count="42" />
-      <LineId Id="47" Count="11" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="PftAufAbnahmeplatzSEW.A_Msg">
-      <LineId Id="2" Count="115" />
+    <LineIds Name="PftAufAbnahmeplatzSEW.A_ItemDriveEtc">
+      <LineId Id="2" Count="54" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftAufAbnahmeplatzSEW.A_SFC_Auto">
@@ -1216,9 +1037,7 @@ l_fb_MsgWrnRemovePalAck(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftAufAbnahmeplatzSEW.A_TransferMode">
-      <LineId Id="2" Count="29" />
-      <LineId Id="43" Count="0" />
-      <LineId Id="33" Count="9" />
+      <LineId Id="2" Count="40" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftAufAbnahmeplatzSEW.M_InDefinition">
@@ -1233,12 +1052,8 @@ l_fb_MsgWrnRemovePalAck(
       <LineId Id="3" Count="81" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="PftAufAbnahmeplatzSEW.M_MsgInfo">
-      <LineId Id="3" Count="20" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
     <LineIds Name="PftAufAbnahmeplatzSEW.M_MsgWarn">
-      <LineId Id="3" Count="16" />
+      <LineId Id="3" Count="15" />
       <LineId Id="2" Count="0" />
     </LineIds>
   </POU>
