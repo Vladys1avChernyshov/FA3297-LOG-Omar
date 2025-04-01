@@ -281,6 +281,9 @@ VAR
 	l_fb_MsgErrTimeOutHubMotIn			: FxMessage_V1; // Error: Timeout motorischer Hub einfahren
 	l_fb_MsgErrTimeOutHubMotInOut		: FxMessage_V1; // Error: Timeout motorischer Hub beide Endlagen belegt
 	l_fb_MsgErrConfigFailAlign			: FxMessage_V1; // Error: diese Kombination ist nicht zulässig 
+
+	l_b_Fw							   :BOOL;			// "Antrieb vorwärts"
+	l_b_Bw							   :BOOL;			// "Antrieb rückwärts"
 	
 END_VAR
 
@@ -778,8 +781,8 @@ l_fb_LiftMot(
 	i_b_AutoActive		:= l_b_AutoActive, 
 	i_b_AutoFW			:= l_b_AutoLiftOut, 
 	i_b_AutoBW			:=  NOT l_b_AutoLiftOut, 
-	i_ref_b_Fw			:= , 
-	i_ref_b_Bw			:= ,
+	i_ref_b_Fw			:= l_b_Fw, 
+	i_ref_b_Bw			:= l_b_Bw,
 	i_b_DisableFW		:= l_fb_TonLiftOut.Q, 
 	i_b_DisableBW		:= l_fb_TonLiftIn.Q,
 	i_ref_b_DriveOk		:= , 
@@ -795,7 +798,7 @@ l_fb_LiftMot(
 //Ansteuerung Interroll Multicontrol
 //gleiche Drehrichtung für auf und ab => schneller und genauer positionieren
 
-IF (l_fb_LiftMot.o_b_MovingFw AND NOT l_fb_TonLiftOut.Q) OR (l_fb_LiftMot.o_b_MovingBw AND NOT l_fb_TonLiftIn.Q) THEN
+IF (l_b_Fw AND NOT l_fb_TonLiftOut.Q) OR (l_b_Bw AND NOT l_fb_TonLiftIn.Q) THEN
 	o_si_LiftDriveSpeed := INT_TO_SINT (ip_i_VelLift);
 ELSE
 	o_si_LiftDriveSpeed := 0;

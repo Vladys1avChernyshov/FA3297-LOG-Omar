@@ -231,6 +231,10 @@ VAR
 	l_stc_ItemInfLiftCyl		: stc_FxCompItemInfo;	// Item Info Hub Zylinder, pneumatisch
 	{attribute 'OPC.UA.DA' := '1'}
 	l_stc_ItemInfLiftMot		: stc_FxCompItemInfo;	// Item Info Hub motorisch
+	
+	l_b_Fw							   :BOOL;			// "Antrieb vorwärts"
+	l_b_Bw							   :BOOL;			// "Antrieb rückwärts"
+
 END_VAR
 
 VAR CONSTANT
@@ -472,8 +476,8 @@ l_fb_Drive1(
 	io_ref_stc_MessageControl	:= o_stc_MessageControl);
 	
 //Ansteuerung Motor 1 Interroll MultiControl
-IF l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingBw THEN
-	IF (l_fb_Drive1.o_b_MovingBw AND NOT i_b_ConfigDrive1RotationInvers) OR (l_fb_Drive1.o_b_MovingFw AND i_b_ConfigDrive1RotationInvers) THEN
+IF l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Bw THEN
+	IF (l_fb_Drive1.i_ref_b_Bw AND NOT i_b_ConfigDrive1RotationInvers) OR (l_fb_Drive1.i_ref_b_Fw AND i_b_ConfigDrive1RotationInvers) THEN
 		o_si_ConveyorDrive1Speed := INT_TO_SINT (l_i_VelDrive1 * (-1));
 	ELSE
 		o_si_ConveyorDrive1Speed := INT_TO_SINT(l_i_VelDrive1);
@@ -483,8 +487,8 @@ ELSE
 END_IF;
 
 //Struktur zur Ansteuerung MultiControl Drive 1
-o_stc_McControlParDrive1.b_Bw := l_fb_Drive1.o_b_MovingBw;
-o_stc_McControlParDrive1.b_Fw := l_fb_Drive1.o_b_MovingFw;
+o_stc_McControlParDrive1.b_Bw := l_fb_Drive1.i_ref_b_Bw;
+o_stc_McControlParDrive1.b_Fw := l_fb_Drive1.i_ref_b_Fw;
 o_stc_McControlParDrive1.si_Vel := o_si_ConveyorDrive1Speed;
 	
 l_fb_Drive2(
@@ -511,8 +515,8 @@ l_fb_Drive2(
 	io_ref_stc_MessageControl	:= o_stc_MessageControl);
 	
 //Ansteuerung Motor 2 Interroll MultiControl
-IF l_fb_Drive2.o_b_MovingFw OR l_fb_Drive2.o_b_MovingBw THEN
-	IF (l_fb_Drive2.o_b_MovingBw AND NOT i_b_ConfigDrive2RotationInvers) OR (l_fb_Drive2.o_b_MovingFw AND i_b_ConfigDrive2RotationInvers) THEN
+IF l_fb_Drive2.i_ref_b_Fw OR l_fb_Drive2.i_ref_b_Bw THEN
+	IF (l_fb_Drive2.i_ref_b_Bw AND NOT i_b_ConfigDrive2RotationInvers) OR (l_fb_Drive2.i_ref_b_Fw AND i_b_ConfigDrive2RotationInvers) THEN
 		o_si_ConveyorDrive2Speed := INT_TO_SINT (l_i_VelDrive2 * (-1));
 	ELSE
 		o_si_ConveyorDrive2Speed := INT_TO_SINT(l_i_VelDrive2);
@@ -522,8 +526,8 @@ ELSE
 END_IF;
 
 //Struktur zur Ansteuerung MultiControl Drive 2
-o_stc_McControlParDrive2.b_Bw := l_fb_Drive2.o_b_MovingBw;
-o_stc_McControlParDrive2.b_Fw := l_fb_Drive2.o_b_MovingFw;
+o_stc_McControlParDrive2.b_Bw := l_fb_Drive2.i_ref_b_Bw;
+o_stc_McControlParDrive2.b_Fw := l_fb_Drive2.i_ref_b_Fw;
 o_stc_McControlParDrive2.si_Vel := o_si_ConveyorDrive2Speed;]]></ST>
       </Implementation>
     </Action>
@@ -617,8 +621,8 @@ l_fb_LiftMot(
 	i_b_AutoActive			:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto, 
 	i_b_AutoFW				:= l_b_AutoLiftOut, 
 	i_b_AutoBW				:= NOT l_b_AutoLiftOut, 
-	i_ref_b_Fw				:= , 
-	i_ref_b_Bw				:= ,
+	i_ref_b_Fw				:= l_b_Fw, 
+	i_ref_b_Bw				:= l_b_Bw,
 	i_b_DisableFW			:= l_fb_TonLiftOut.Q, 
 	i_b_DisableBW			:= l_fb_TonLiftIn.Q,
 	i_ref_b_DriveOK			:= i_b_McConveyorDriveLiftReady, 
@@ -634,7 +638,7 @@ l_fb_LiftMot(
 //Ansteuerung Interroll Multicontrol
 //gleiche Drehrichtung für auf und ab => schneller und genauer positionieren
 
-IF (l_fb_LiftMot.o_b_MovingFw AND NOT l_fb_TonLiftOut.Q) OR (l_fb_LiftMot.o_b_MovingBw AND NOT l_fb_TonLiftIn.Q) THEN
+IF (l_b_Fw AND NOT l_fb_TonLiftOut.Q) OR (l_b_Bw AND NOT l_fb_TonLiftIn.Q) THEN
 	o_si_LiftDriveSpeed := INT_TO_SINT (ip_i_VelLift);
 ELSE
 	o_si_LiftDriveSpeed := 0;
@@ -643,7 +647,7 @@ END_IF;
 //Struktur zur Ansteuerung MultiControl Lift
 //Liftantrieb wird immer in die gleiche Richtung angesteuert
 o_stc_McControlParLift.b_Bw := FALSE;
-o_stc_McControlParLift.b_Fw := l_fb_LiftMot.o_b_MovingFw OR l_fb_LiftMot.o_b_MovingBw;
+o_stc_McControlParLift.b_Fw := l_b_Fw OR l_b_Bw;
 o_stc_McControlParLift.si_Vel := o_si_LiftDriveSpeed;]]></ST>
       </Implementation>
     </Action>
@@ -1358,7 +1362,7 @@ CASE op_i_TransferMode OF
 	2: //Produkt zur Seite 1 austakten
 	//SET TransferPar 1 send
 	o_stc_OutTransferPar1.b_SendOK := TRUE;
-	o_stc_OutTransferPar1.b_SendActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
+	o_stc_OutTransferPar1.b_SendActive := l_fb_Drive1.i_ref_b_Bw OR l_fb_Drive1.i_ref_b_Bw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar1.b_SendActive THEN
 		l_b_TransportActive := TRUE;
@@ -1367,7 +1371,7 @@ CASE op_i_TransferMode OF
 	3: //Produkt zur Seite 2 austakten
 	//SET TransferPar 2 send
 	o_stc_OutTransferPar2.b_SendOK := TRUE;
-	o_stc_OutTransferPar2.b_SendActive := l_fb_Drive2.o_b_MovingFw OR l_fb_Drive2.o_b_MovingFw;
+	o_stc_OutTransferPar2.b_SendActive := l_fb_Drive2.i_ref_b_Fw OR l_fb_Drive2.i_ref_b_Fw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar2.b_SendActive THEN
 		l_b_TransportActive := TRUE;
@@ -1376,7 +1380,7 @@ CASE op_i_TransferMode OF
 	5: //Produkt von Seite 1 empfangen
 	//SET TransferPar 1 receive
 	o_stc_OutTransferPar1.b_ReceiveReq := TRUE;
-	o_stc_OutTransferPar1.b_ReceiveActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
+	o_stc_OutTransferPar1.b_ReceiveActive := l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Fw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar1.b_ReceiveActive THEN
 		l_b_TransportActive := TRUE;
@@ -1385,7 +1389,7 @@ CASE op_i_TransferMode OF
 	6: //Produkt von Seite 2 empfangen
 	//SET TransferPar 2 receive
 	o_stc_OutTransferPar2.b_ReceiveReq := TRUE;
-	o_stc_OutTransferPar2.b_ReceiveActive := l_fb_Drive2.o_b_MovingBw OR l_fb_Drive2.o_b_MovingBw;
+	o_stc_OutTransferPar2.b_ReceiveActive := l_fb_Drive2.i_ref_b_Bw OR l_fb_Drive2.i_ref_b_Bw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar2.b_ReceiveActive THEN
 		l_b_TransportActive := TRUE;

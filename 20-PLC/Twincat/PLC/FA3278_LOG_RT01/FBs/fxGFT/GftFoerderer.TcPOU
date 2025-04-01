@@ -399,8 +399,8 @@ l_fb_Drive1(
 	o_b_MovementTimedOut		=> o_b_DriveMovementTimedOut);
 	
 //Ansteuerung Interroll MultiControl
-IF l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingBw THEN
-	IF (l_fb_Drive1.o_b_MovingBw AND NOT i_b_ConfigDriveRotationInvers) OR (l_fb_Drive1.o_b_MovingFw AND i_b_ConfigDriveRotationInvers) THEN
+IF l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Bw THEN
+	IF (l_fb_Drive1.i_ref_b_Bw AND NOT i_b_ConfigDriveRotationInvers) OR (l_fb_Drive1.i_ref_b_Fw AND i_b_ConfigDriveRotationInvers) THEN
 		o_si_ConveyorDriveSpeed := INT_TO_SINT (l_i_Vel * (-1));
 	ELSE
 		o_si_ConveyorDriveSpeed := INT_TO_SINT(l_i_Vel);
@@ -410,8 +410,8 @@ ELSE
 END_IF;
 
 //Struktur zur Ansteuerung MultiControl
-o_stc_McControlPar.b_Bw := l_fb_Drive1.o_b_MovingBw;
-o_stc_McControlPar.b_Fw := l_fb_Drive1.o_b_MovingFw;
+o_stc_McControlPar.b_Bw := l_fb_Drive1.i_ref_b_Bw;
+o_stc_McControlPar.b_Fw := l_fb_Drive1.i_ref_b_Fw;
 o_stc_McControlPar.si_Vel := o_si_ConveyorDriveSpeed;]]></ST>
       </Implementation>
     </Action>
@@ -880,7 +880,7 @@ CASE op_i_TransferMode OF
 	2: //Produkt rückwärts austakten
 	//SET TransferPar 1 send
 	o_stc_OutTransferPar1.b_SendOK := TRUE;
-	o_stc_OutTransferPar1.b_SendActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
+	o_stc_OutTransferPar1.b_SendActive := l_fb_Drive1.i_ref_b_Bw OR l_fb_Drive1.i_ref_b_Bw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar1.b_SendActive THEN
 		l_b_TransportActive := TRUE;
@@ -889,7 +889,7 @@ CASE op_i_TransferMode OF
 	3: //Produkt vorwärts austakten
 	//SET TransferPar 2 send
 	o_stc_OutTransferPar2.b_SendOK := TRUE;
-	o_stc_OutTransferPar2.b_SendActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
+	o_stc_OutTransferPar2.b_SendActive := l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Fw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar2.b_SendActive THEN
 		l_b_TransportActive := TRUE;
@@ -898,7 +898,7 @@ CASE op_i_TransferMode OF
 	5: //Produkt vorwärts empfangen
 	//SET TransferPar 1 receive
 	o_stc_OutTransferPar1.b_ReceiveReq := TRUE;
-	o_stc_OutTransferPar1.b_ReceiveActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
+	o_stc_OutTransferPar1.b_ReceiveActive := l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Fw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar1.b_ReceiveActive THEN
 		l_b_TransportActive := TRUE;
@@ -907,7 +907,7 @@ CASE op_i_TransferMode OF
 	6: //Produkt rückwärts empfangen
 	//SET TransferPar 2 receive
 	o_stc_OutTransferPar2.b_ReceiveReq := TRUE;
-	o_stc_OutTransferPar2.b_ReceiveActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
+	o_stc_OutTransferPar2.b_ReceiveActive := l_fb_Drive1.i_ref_b_Bw OR l_fb_Drive1.i_ref_b_Bw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar2.b_ReceiveActive THEN
 		l_b_TransportActive := TRUE;
@@ -1138,5 +1138,57 @@ METHOD PROTECTED M_MsgWarn : BOOL
 ;]]></ST>
       </Implementation>
     </Method>
+    <LineIds Name="GftFoerderer">
+      <LineId Id="3" Count="28" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.A_General">
+      <LineId Id="2" Count="45" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.A_Init">
+      <LineId Id="2" Count="49" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.A_InterfaceLogic">
+      <LineId Id="2" Count="7" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.A_Item">
+      <LineId Id="54" Count="51" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.A_ItemStopper">
+      <LineId Id="2" Count="61" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.A_SFC_Auto">
+      <LineId Id="318" Count="314" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.A_SFC_Reset">
+      <LineId Id="2" Count="38" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.A_TransferMode">
+      <LineId Id="69" Count="66" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.M_InDefinition">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.M_Init">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.M_MsgErr">
+      <LineId Id="3" Count="139" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftFoerderer.M_MsgWarn">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
   </POU>
 </TcPlcObject>

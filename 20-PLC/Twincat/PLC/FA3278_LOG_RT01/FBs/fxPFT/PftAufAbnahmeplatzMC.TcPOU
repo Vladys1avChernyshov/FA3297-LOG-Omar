@@ -163,6 +163,9 @@ VAR
 	 
  	 {attribute 'OPC.UA.DA' := '1'}
 	 l_stc_ItemInfDrive	: stc_FxCompItemInfo;	// Item Info Antrieb Förderer
+
+     l_b_Fw							   :BOOL;			// "Antrieb vorwärts"
+	 l_b_Bw							   :BOOL;			// "Antrieb rückwärts"
 	
 END_VAR
 //Kommandos externe Logik
@@ -358,8 +361,8 @@ l_fb_DriveMc1(
 	i_b_AutoActive		:= l_b_AutoActive, 
 	i_b_AutoFW			:= , 
 	i_b_AutoBW			:= , 
-	i_ref_b_Fw			:= , 
-	i_ref_b_Bw			:= ,
+	i_ref_b_Fw			:= l_b_Fw, 
+	i_ref_b_Bw			:= l_b_Bw,
 	i_b_DisableFW		:= , 
 	i_b_DisableBW		:= , 
 	i_ref_b_DriveOk		:= l_b_McConveyorDrive1Error, 
@@ -373,8 +376,8 @@ l_fb_DriveMc1(
 	io_ref_stc_MessageControl	:= o_stc_MessageControl);
 	
 //Ansteuerung Interroll Multicontrol
-IF l_fb_DriveMc1.o_b_MovingFw OR l_fb_DriveMc1.o_b_MovingBw THEN
-	IF (l_fb_DriveMc1.o_b_MovingBw AND NOT i_b_ConfigDriveRotationInvers) OR (l_fb_DriveMc1.o_b_MovingFw AND i_b_ConfigDriveRotationInvers) THEN
+IF l_b_Fw OR l_b_Bw THEN
+	IF (l_b_Bw AND NOT i_b_ConfigDriveRotationInvers) OR (l_b_Fw AND i_b_ConfigDriveRotationInvers) THEN
 		o_si_McConveyorDriveSpeed := INT_TO_SINT(l_i_Vel * (-1));
 	ELSE
 		o_si_McConveyorDriveSpeed := INT_TO_SINT(l_i_Vel);
