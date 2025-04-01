@@ -481,8 +481,8 @@ l_fb_Drive1(
 	o_str_Diag					=> ,
 	o_b_MovementTimedOut		=> o_b_DriveMovementTimedOut);	
 	//Ansteuerung Interroll MultiControl
-IF l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Bw THEN
-	IF (l_fb_Drive1.i_ref_b_Bw AND NOT i_b_ConfigDriveRotationInvers) OR (l_fb_Drive1.i_ref_b_Fw AND i_b_ConfigDriveRotationInvers) THEN
+IF l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingBw THEN
+	IF (l_fb_Drive1.o_b_MovingBw AND NOT i_b_ConfigDriveRotationInvers) OR (l_fb_Drive1.o_b_MovingFw AND i_b_ConfigDriveRotationInvers) THEN
 		o_si_ConveyorDriveSpeed := INT_TO_SINT (l_i_Vel * (-1));
 	ELSE
 		o_si_ConveyorDriveSpeed := INT_TO_SINT(l_i_Vel);
@@ -492,8 +492,8 @@ ELSE
 END_IF;
 
 //Struktur zur Ansteuerung MultiControl
-o_stc_McControlPar.b_Bw := l_fb_Drive1.i_ref_b_Bw;
-o_stc_McControlPar.b_Fw := l_fb_Drive1.i_ref_b_Fw;
+o_stc_McControlPar.b_Bw := l_fb_Drive1.o_b_MovingBw;
+o_stc_McControlPar.b_Fw := l_fb_Drive1.o_b_MovingFw;
 o_stc_McControlPar.si_Vel := o_si_ConveyorDriveSpeed;]]></ST>
       </Implementation>
     </Action>
@@ -841,7 +841,7 @@ CASE op_i_TransferMode OF
 	3: //Produkt austakten
 	//SET TransferPar send
 	o_stc_OutTransferPar.b_SendOK := TRUE;
-	o_stc_OutTransferPar.b_SendActive := l_fb_Drive1.i_ref_b_Bw OR l_fb_Drive1.i_ref_b_Bw;
+	o_stc_OutTransferPar.b_SendActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar.b_SendActive THEN
 		l_b_TransportActive := TRUE;
@@ -850,7 +850,7 @@ CASE op_i_TransferMode OF
 	6: //Produkt empfangen
 	//SET TransferPar receive
 	o_stc_OutTransferPar.b_ReceiveReq := TRUE;
-	o_stc_OutTransferPar.b_ReceiveActive := l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Fw;
+	o_stc_OutTransferPar.b_ReceiveActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
 	//Transferaktiv
 	IF o_stc_OutTransferPar.b_ReceiveActive THEN
 		l_b_TransportActive := TRUE;
@@ -1077,59 +1077,5 @@ l_fb_MessageRemoveProdAck(
 	i_str_DynWildcard_2	:= l_fb_Sensor2Occupied.o_str_BMK);]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="GftAufAbnahmeplatz">
-      <LineId Id="3" Count="25" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.A_General">
-      <LineId Id="2" Count="26" />
-      <LineId Id="139" Count="3" />
-      <LineId Id="48" Count="90" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.A_Init">
-      <LineId Id="2" Count="48" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.A_InterfaceLogic">
-      <LineId Id="2" Count="7" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.A_Item">
-      <LineId Id="50" Count="47" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.A_ItemStopper">
-      <LineId Id="2" Count="60" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.A_SFC_Auto">
-      <LineId Id="204" Count="201" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.A_SFC_Reset">
-      <LineId Id="2" Count="38" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.A_TransferMode">
-      <LineId Id="43" Count="40" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.M_InDefinition">
-      <LineId Id="3" Count="22" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.M_Init">
-      <LineId Id="3" Count="3" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.M_MsgErr">
-      <LineId Id="3" Count="141" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftAufAbnahmeplatz.M_MsgWarn">
-      <LineId Id="3" Count="18" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>
