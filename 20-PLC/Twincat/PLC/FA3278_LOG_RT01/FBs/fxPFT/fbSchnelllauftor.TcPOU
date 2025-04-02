@@ -11,7 +11,7 @@ VAR_INPUT
 	i_b_DeactivateOpen		: BOOL;					//Deaktiviert das öffnen des Tors
 	i_b_DeactivateClose		: BOOL;					//Deaktiviert das Schließen des Tors
 	
-	i_ref_b_ErrorGate		: REFERENCE TO BOOL;	//Referenz zu: Schnelllauftor Fehler
+	i_ref_b_GateNoError		: REFERENCE TO BOOL;	//Referenz zu: Schnelllauftor Fehler
 	i_ref_b_GateOpen		: REFERENCE TO BOOL;	//Referenz zu: Schnelllauftor geöffnet
 	i_ref_b_GateClosed		: REFERENCE TO BOOL;	//Referenz zu: Schnelllauftor geschlossen
 	i_ref_b_OpenGate		: REFERENCE TO BOOL;	//Referenz zu: Schnellauftor öffnen		
@@ -62,8 +62,8 @@ IF NOT i_b_ExtCmdActive THEN
 	A_SFC_Reset();
 END_IF
 
-l_fb_ErrorGate(i_ref_b_Signal:= i_ref_b_ErrorGate,
-	i_b_SignalNegation := TRUE,
+l_fb_ErrorGate(i_ref_b_Signal:= i_ref_b_GateNoError,
+	i_b_SignalNegation := FALSE,
 	o_b_Signal => l_b_GateNoError);]]></ST>
     </Implementation>
     <Folder Name="Items" Id="{c12b1978-ed56-496f-82bf-43040904140e}" />
@@ -96,13 +96,13 @@ l_fb_Gate(
       <Implementation>
         <ST><![CDATA[//Entprellung des Signals Tor geöffnet
 l_fb_TON_GateOpen(
-	IN := NOT i_ref_b_GateClosed AND NOT i_ref_b_ErrorGate AND i_ref_b_GateOpen, 
+	IN := NOT i_ref_b_GateClosed AND NOT i_ref_b_GateNoError AND i_ref_b_GateOpen, 
 	PT := ip_t_DelOpen, 
 	Q => l_b_GateOpen);
 
 //Entprellung des Signals Tor geschlossen
 l_fb_TON_GateClosed(
-	IN := i_ref_b_GateClosed AND NOT i_ref_b_ErrorGate, 
+	IN := i_ref_b_GateClosed AND l_b_GateNoError, 
 	PT := ip_t_delClosed, 
 	Q => l_b_GateClosed);
 
@@ -274,7 +274,7 @@ M_RegisterForExtCmd(l_fb_Gate, 1);]]></ST>
       </Implementation>
     </Method>
     <LineIds Name="fbSchnelllauftor">
-      <LineId Id="996" Count="17" />
+      <LineId Id="1100" Count="17" />
       <LineId Id="953" Count="0" />
     </LineIds>
     <LineIds Name="fbSchnelllauftor.A_Gate">
