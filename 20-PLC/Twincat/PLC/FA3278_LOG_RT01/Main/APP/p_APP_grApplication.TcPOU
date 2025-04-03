@@ -14,7 +14,12 @@ VAR
 	 l_fb_FxPulse_V2_2                                           :FxPulse_V2;
 	 l_b_TriggerTime                                             :BOOL;
 	 l_str_BlumOrderNumber                                       :STRING(25) := '123456';	(* Auftragsnummer (123456) *)
+	 l_str_BlumProcessNumber									 :STRING(25) := '123456';	(* Prozessnummer (123456) *)
 	 l_str_BlumTypeNumber                                        :STRING(25) := '2000';		(* Typnummer *)
+   	 l_i_Palettentyp											 :INT;						(* Palettentyp *)  
+	 l_str_ManuellProcessNumber									 :STRING(25) := '0030200';	(* Prozessnummer (123456) *)
+	 l_i_CounterGftLinks										 :INT;
+	 l_i_CounterGftRechts										 :INT;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -763,7 +768,7 @@ END_VAR
                         <v n="LValue">false</v>
                         <v n="Boolean">false</v>
                         <v n="IsInstance">true</v>
-                        <v n="Id">294L</v>
+                        <v n="Id">452L</v>
                       </o>
                       <o n="OutputItems" t="OutputItemList">
                         <l2 n="OutputItems">
@@ -791,11 +796,71 @@ END_VAR
                       <n n="STSnippet" />
                       <v n="ContainsExtensibleInputs">false</v>
                       <v n="ProvidesSTSnippet">false</v>
-                      <v n="Id">295L</v>
+                      <v n="Id">453L</v>
                     </o>
                   </l2>
                   <l2 n="Connectors" />
-                  <v n="Id">293L</v>
+                  <v n="Id">451L</v>
+                </o>
+                <o>
+                  <v n="ILActive">false</v>
+                  <v n="FBDValid">false</v>
+                  <v n="ILValid">false</v>
+                  <l2 n="ILLines" />
+                  <v n="Comment">""</v>
+                  <v n="Title">"ZPoint Varmenü"</v>
+                  <v n="Label">""</v>
+                  <v n="OutCommented">false</v>
+                  <l2 n="NetworkItems" cet="BoxTreeBox">
+                    <o>
+                      <v n="BoxType">"a_HMI"</v>
+                      <o n="Instance" t="Operand">
+                        <n n="Operand" />
+                        <v n="Type">""</v>
+                        <v n="Comment">""</v>
+                        <v n="SymbolComment">""</v>
+                        <v n="Address">""</v>
+                        <o n="Flags" t="Flags">
+                          <v n="Flags">0</v>
+                          <v n="Fixed">false</v>
+                          <v n="Extensible">false</v>
+                        </o>
+                        <v n="LValue">false</v>
+                        <v n="Boolean">false</v>
+                        <v n="IsInstance">true</v>
+                        <v n="Id">449L</v>
+                      </o>
+                      <o n="OutputItems" t="OutputItemList">
+                        <l2 n="OutputItems">
+                          <n />
+                        </l2>
+                      </o>
+                      <o n="Flags" t="Flags">
+                        <v n="Flags">0</v>
+                        <v n="Fixed">false</v>
+                        <v n="Extensible">false</v>
+                      </o>
+                      <n n="InputFlags" />
+                      <l2 n="InputItems" />
+                      <o n="InputParam" t="ParamList">
+                        <l2 n="Names" />
+                        <l2 n="Types" />
+                      </o>
+                      <o n="OutputParam" t="ParamList">
+                        <l2 n="Names" />
+                        <l2 n="Types" />
+                      </o>
+                      <v n="CallType" t="Operator">Action</v>
+                      <v n="EN">false</v>
+                      <v n="ENO">false</v>
+                      <n n="STSnippet" />
+                      <v n="ContainsExtensibleInputs">false</v>
+                      <v n="ProvidesSTSnippet">false</v>
+                      <v n="Id">450L</v>
+                    </o>
+                  </l2>
+                  <l2 n="Connectors" />
+                  <v n="Id">448L</v>
                 </o>
               </l2>
               <v n="BranchCounter">0</v>
@@ -821,16 +886,56 @@ END_VAR
         </XmlArchive>
       </NWL>
     </Implementation>
+    <Action Name="a_HMI" Id="{5df644c4-7cc9-44af-9dca-a6f3bc98147a}">
+      <Implementation>
+        <ST><![CDATA[
+
+//Bahn 1 priorisieren wenn diese Voll und auf der anderen Seite nur < 2 
+p_KommRob.i_b_Zu2Stau := (l_i_CounterGftRechts > 2) AND (l_i_CounterGftLinks < 2); 
+
+//Bahn 2 priorisieren wenn diese Voll und auf der anderen Seite nur < 2 
+p_KommRob.i_b_Zu1Stau := (l_i_CounterGftLinks > 2) AND (l_i_CounterGftRechts < 2) ;]]></ST>
+      </Implementation>
+    </Action>
     <Action Name="a_OrderManagement" Id="{3549d692-5273-4188-9225-bc895023d701}">
       <Implementation>
         <ST><![CDATA[// Auftrag Manuell einlasten
-//IF M71_HMI.Order.b_manual_start THEN
-//	p_APP_grApplication.l_str_BlumOrderNumber 	:= M71_HMI.Order.str_Ordernumber;
-//	p_APP_grApplication.l_str_BlumTypeNumber 	:= M71_HMI.Order.str_Typnumber;
-//ELSE
+IF M60_HMI.Order.b_manual_start THEN
+	p_APP_grApplication.l_str_BlumOrderNumber 	:= M60_HMI.Order.str_Ordernumber;
+	p_APP_grApplication.l_str_BlumProcessNumber	:= l_str_ManuellProcessNumber;	
+	p_APP_grApplication.l_str_BlumTypeNumber 	:= M60_HMI.Order.str_Typnumber;
+	p_APP_grApplication.l_i_Palettentyp 		:= M60_HMI.Order.i_Palettentyp_manuell;
+ELSE
 	p_APP_grApplication.l_str_BlumOrderNumber	:= p_KommBlum.l_str_BlumOrderNumber;
+	p_APP_grApplication.l_str_BlumProcessNumber	:= p_KommBlum.l_str_BlumProcessNumber;	
 	p_APP_grApplication.l_str_BlumTypeNumber	:= p_KommBlum.l_str_BlumTypeNumber;	
-//END_IF]]></ST>
+	
+	//Palettentyp erst übernehmen wenn neuer Auftrag in ZPoint geladen ist
+	IF (M60_InitInfo.Orders[1].str_OrderNumber = p_APP_grApplication.l_str_BlumOrderNumber) THEN
+		IF _interface_IR04G_to_FPT.str_THM = 'PE1' THEN
+			p_APP_grApplication.l_i_Palettentyp 		:= 101;
+		ELSIF _interface_IR04G_to_FPT.str_THM = 'PK1' THEN
+			p_APP_grApplication.l_i_Palettentyp 		:= 99;		
+		END_IF
+	END_IF
+
+	M60_HMI.Order.str_Ordernumber	:= p_KommBlum.l_str_BlumOrderNumber;
+	l_str_ManuellProcessNumber		:= p_KommBlum.l_str_BlumProcessNumber;	
+	M60_HMI.Order.str_Typnumber		:= p_KommBlum.l_str_BlumTypeNumber;	
+
+END_IF
+
+//Auftrag wurde Manuell eigelastet?
+IF  M60_HMI.Order.b_manual_start THEN
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= 102;
+	_fb_displayErrRepA.i_str_e_text1		:= CONCAT('', ':' );
+	_fb_displayErrRepA.i_str_e_text1		:= CONCAT(_fb_displayErrRepA.i_str_e_text1, '');
+	_fb_displayErrRepA.i_i_e_mode			:= tErrorMode.report;
+	_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+	_fb_displayErrRepA.i_b_start			:= TRUE;
+	_fb_displayErrRepA();
+END_IF	]]></ST>
       </Implementation>
     </Action>
     <Action Name="a_PowerManagementClient" Id="{3cebdeb8-88f7-41df-b960-1b9d384cf8fb}">
