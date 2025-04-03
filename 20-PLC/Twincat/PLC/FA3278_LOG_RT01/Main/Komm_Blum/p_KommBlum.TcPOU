@@ -5,40 +5,47 @@
 VAR
 	//Bausteine für das Lesen der Daten	
 	//SC_IN
-	 l_fb_BlumScIn                                              :Blum_SC_IN_V1;
-	 l_b_BlumLiveBit                                            :BOOL;
-	 l_b_BlumAnlageEin                                          :BOOL;
-	 l_b_BlumStartAutomatik                                     :BOOL;
-	 l_b_BlumMeldungsQuit                                       :BOOL;
-	 l_b_BlumAnlageAus                                          :BOOL;
-	 l_b_BlumLampentest                                         :BOOL;
-	 l_b_BlumNotHaltOk                                          :BOOL;
+	l_fb_BlumScIn                                          	:Blum_SC_IN_V1;
+	l_b_BlumLiveBit                                        	:BOOL;
+	l_b_BlumAnlageEin                                      	:BOOL;
+	l_b_BlumStartAutomatik                                 	:BOOL;
+	l_b_BlumMeldungsQuit                                   	:BOOL;
+	l_b_BlumAnlageAus                                      	:BOOL;
+	l_b_BlumLampentest                                     	:BOOL;
+	l_b_BlumNotHaltOk                                      	:BOOL;
 	
 	//SCP_IN
-	 l_fb_BlumScpIn                                             :Blum_SCP_IN_V1;
-	 l_b_BlumReqLeerfahren                                      :BOOL;
-	 l_b_BlumReqLeerfahrenRuesten                               :BOOL;
-	 l_b_BlumReqAuftragsStart                                   :BOOL;
+	l_fb_BlumScpIn                                          :Blum_SCP_IN_V1;
+	l_b_BlumReqLeerfahren                                   :BOOL;
+	l_b_BlumReqLeerfahrenRuesten                            :BOOL;
+	l_b_BlumReqAuftragsStart                                :BOOL;
 	
-	 l_str_BlumOrderNumber                                      :STRING(25) := '123456';	(* Auftragsnummer (123456) *)
-	 l_str_BlumTypeNumber                                       :STRING(25) := '2000';			(* Typnummer *)
+	l_str_BlumOrderNumber                                   :STRING(25) := '123456';	(* Auftragsnummer (123456) *)
+	l_str_BlumProcessNumber									:STRING(25) := '123456';	(* Prozessnummer (123456) *)
+	l_str_BlumTypeNumber                                    :STRING(25) := '2000';		(* Typnummer *)
 	
 	//Bausteine für das Schreiben der Daten
 	//SC_OUT
-	 l_fb_BlumScOut                                             :Blum_SC_OUT_V1;
-	 l_b_BlumSteuerungBereit                                    :BOOL;
-	 l_b_BlumAutomatikAktiv                                     :BOOL;
-	 l_b_BlumFehlerAktiv                                        :BOOL;
-	 l_b_BlumAnlageAusschaltenOk                                :BOOL;
-	 l_b_BlumNotHaltGeschlossen                                 :BOOL;
-	 l_b_BlumSchutzkreisGeschlossen                             :BOOL;
+	l_fb_BlumScOut                                         	:Blum_SC_OUT_V1;
+	l_b_BlumSteuerungBereit                                	:BOOL;
+	l_b_BlumAutomatikAktiv                                 	:BOOL;
+	l_b_BlumFehlerAktiv                                    	:BOOL;
+	l_b_BlumAnlageAusschaltenOk                            	:BOOL;
+	l_b_BlumNotHaltGeschlossen                             	:BOOL;
+	l_b_BlumSchutzkreisGeschlossen                         	:BOOL;
+	                                                       	
+	//SCP_OUT                                              	
+	l_fb_BlumScpOut                                        	:Blum_SCP_OUT_V1;
+	l_b_BlumLeerfahrenBeendet                              	:BOOL;
+	l_b_BlumLeerfahrenRuestenBeendet                       	:BOOL;
 	
-	//SCP_OUT
-	 l_fb_BlumScpOut                                            :Blum_SCP_OUT_V1;
-	 l_b_BlumLeerfahrenBeendet                                  :BOOL;
-	 l_b_BlumLeerfahrenRuestenBeendet                           :BOOL;
+	l_fb_RtrigFptPos7201TransportFinished					:R_TRIG;
+	l_fb_RtrigFptPos7211TransportFinished					:R_TRIG;	
 END_VAR
-]]></Declaration>
+VAR PERSISTENT
+	 lp_di_Ringspeicher1              :DINT := DINT#50;
+	 lp_di_Ringspeicher2              :DINT := DINT#50;
+END_VAR]]></Declaration>
     <Implementation>
       <ST><![CDATA[
 
@@ -48,7 +55,79 @@ a_Read();
 //Daten zu Blum PLC(Runtime) schreiben
 a_Write();
 
+//Auftragsdaten übernehmen
+l_str_BlumOrderNumber	:= _interface_IR04G_to_FPT.str_OrderNumber;
+l_str_BlumProcessNumber	:= MID	(_interface_IR04G_to_FPT.str_OrderProcessNumber,															//Variable
+								(LEN(_interface_IR04G_to_FPT.str_OrderProcessNumber)-LEN(_interface_IR04G_to_FPT.str_OrderNumber)),			//Startposition
+								(LEN(_interface_IR04G_to_FPT.str_OrderNumber) + 1));														//Länge
+l_str_BlumTypeNumber   	:= _interface_IR04G_to_FPT.str_Ruestkey;
 
+//Daten von Blum
+(*gvM72_i3_GFT.g_stc_TpBlumGf1Links.b_SendActive := _interface_IR04VPA_to_FPT.b_M65_POS26_Conveyor_on_M65_to_FPT_M72;
+gvM72_i3_GFT.g_stc_TpBlumGf1Rechts.b_SendActive := _interface_IR04VPA_to_FPT.b_M65_POS35_Conveyor_on_M65_to_FPT_M72;
+
+//Daten zu Blum
+_interface_FPT_to_IR04VPA.b_Not_Halt_OK_FPT :=	p_KommRob.l_b_NoEmergencyStopRoboter AND
+												p_APP_Zelle.l_fb_CellManagement.o_b_AlleNothaltOk AND
+												NOT p_APP_APult.l_fb_Blum_APult_1.l_fb_ErrMushroomPushButton_EmergencyStop.o_b_TimeoutElapsed AND
+												NOT p_APP_APult.l_fb_Blum_APult_2.l_fb_ErrMushroomPushButton_EmergencyStop.o_b_TimeoutElapsed AND
+												NOT p_APP_APult.l_fb_Blum_APult_3.l_fb_ErrMushroomPushButton_EmergencyStop.o_b_TimeoutElapsed;
+_interface_FPT_to_IR04VPA.b_Anlage_Ein_FPT	:=  p_APP_APult.l_fb_Blum_APult_1.o_b_PushButton_MachineOn OR
+												p_APP_APult.l_fb_Blum_APult_2.o_b_PushButton_MachineOn OR
+												p_APP_APult.l_fb_Blum_APult_3.o_b_PushButton_MachineOn;
+												
+_interface_FPT_to_IR04VPA.b_Interroll_leergefahren := p_groupManagement_M72.o_b_LogZu1Leer AND p_groupManagement_M72.o_b_LogZu2Leer;
+
+_interface_FPT_to_IR04VPA.b_FPT_M72_POS7201_positionReady_FPT_M72_to_M65 := gvM72_i3_GFT.g_stc_TpGf1LinksBlum.b_ReceiveReq;
+_interface_FPT_to_IR04VPA.b_72_120_B1_ABF_Bandende_GF_Band1 := p_M72_120_Gebindefoerderer1_links.i_fb_GftBand1Links.l_b_ConveyorSensor2Occupied;
+_interface_FPT_to_IR04VPA.b_FPT_M72_POS7201_positionOccupied_FPT_M72_to_M65 := gvM72_i3_GFT.gp_stc_ProdDatGF1Links.di_Handle <> 0;
+_interface_FPT_to_IR04VPA.b_FPT_M72_POS7201_b_moduleAutomaticNoError_FPT_M72_to_M65 := gvM72_i3_GFT.g_stc_TpGf1LinksBlum.b_MoveEnable;
+_interface_FPT_to_IR04VPA.b_FPT_M72_POS7211_positionReady_FPT_M72_to_M65 := gvM72_i3_GFT.g_stc_TpGf1RechtsBlum.b_ReceiveReq;
+_interface_FPT_to_IR04VPA.b_72_220_B1_ABF_Bandende_GF_Band1 := p_M72_220_Gebindefoerderer1_rechts.i_fb_GftBand1Rechts.l_b_ConveyorSensor2Occupied;
+_interface_FPT_to_IR04VPA.b_FPT_M72_POS7211_positionOccupied_FPT_M72_to_M65 := gvM72_i3_GFT.gp_stc_ProdDatGF1Rechts.di_Handle <> 0;
+_interface_FPT_to_IR04VPA.b_FPT_M72_POS7211_b_moduleAutomaticNoError_FPT_M72_to_M65 := gvM72_i3_GFT.g_stc_TpGf1LinksBlum.b_MoveEnable;
+
+//==================================================================================
+//Produktdaten übernehmen
+//==================================================================================
+l_fb_RtrigFptPos7201TransportFinished(CLK:= _interface_IR04VPA_to_FPT.b_M65_POS26_Transport_finished_M65_to_FPT_M72);
+IF l_fb_RtrigFptPos7201TransportFinished.Q THEN
+
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Links.ui_OrientierungLabel := p_trayDataConveyorUnit_M65_POS26_to_FPT_M72.ui_OrientierungLabel;	
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Links.ui_ProzessErgebnis := p_trayDataConveyorUnit_M65_POS26_to_FPT_M72.ui_ProzessErgebnis;
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Links.ui_Verpackungsvariante := p_trayDataConveyorUnit_M65_POS26_to_FPT_M72.ui_Verpackungsvariante;
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Links.ui_ZusatzInfo := p_trayDataConveyorUnit_M65_POS26_to_FPT_M72.ui_ZusatzInfo;
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Links.di_Handle := lp_di_Ringspeicher1 + DINT#1;
+	IF lp_di_Ringspeicher1 >= DINT#99 THEN
+		lp_di_Ringspeicher1 := DINT#50;
+	ELSE
+		lp_di_Ringspeicher1 := gvM72_i3_GFT.gp_stc_ProdDatGf1Links.di_Handle;
+	END_IF;			
+
+	
+END_IF
+
+l_fb_RtrigFptPos7211TransportFinished(CLK:= _interface_IR04VPA_to_FPT.b_M65_POS35_Transport_finished_M65_to_FPT_M72);
+IF l_fb_RtrigFptPos7211TransportFinished.Q THEN
+
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Rechts.ui_OrientierungLabel := p_trayDataConveyorUnit_M65_POS35_to_FPT_M72.ui_OrientierungLabel;
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Rechts.ui_ProzessErgebnis := p_trayDataConveyorUnit_M65_POS35_to_FPT_M72.ui_ProzessErgebnis;
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Rechts.ui_Verpackungsvariante := p_trayDataConveyorUnit_M65_POS35_to_FPT_M72.ui_Verpackungsvariante;
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Rechts.ui_ZusatzInfo := p_trayDataConveyorUnit_M65_POS35_to_FPT_M72.ui_ZusatzInfo;
+	gvM72_i3_GFT.gp_stc_ProdDatGf1Rechts.di_Handle := lp_di_Ringspeicher2 + DINT#1;
+	IF lp_di_Ringspeicher2 >= DINT#99 THEN
+		lp_di_Ringspeicher2 := DINT#50;
+	ELSE
+		lp_di_Ringspeicher2 := gvM72_i3_GFT.gp_stc_ProdDatGf1Rechts.di_Handle;
+	END_IF;			
+
+END_IF
+*)
+
+   
+
+
+   	
 ]]></ST>
     </Implementation>
     <Action Name="a_Read" Id="{407e0865-3074-4be0-93bb-073c2f29c1ca}">
