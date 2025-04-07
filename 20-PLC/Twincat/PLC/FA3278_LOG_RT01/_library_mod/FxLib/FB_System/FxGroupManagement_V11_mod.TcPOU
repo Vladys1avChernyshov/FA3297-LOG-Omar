@@ -101,8 +101,7 @@ VAR_OUTPUT
 	o_stc_GroupStatusPar	: stc_FxStatusPar;
 	{attribute 'OPC.UA.DA' := '1'}
 	o_str_Diag				: STRING; 				
-	{attribute 'OPC.UA.DA' := '1'}
-	o_str_ErrSource			: STRING(255);	//Hinweis auf die fehlerverursachende(n) Baugruppe(n) 
+	o_str_MessageDiag		: STRING(255);	// Message-Diagnose String der aus Group und untergeordneten Bausteinen
 	{attribute 'OPC.UA.DA' := '1'}
 	o_by_GroupState			: BYTE;	//tGroupState;  
 	o_b_GroupResetReq		: BOOL;
@@ -116,10 +115,9 @@ END_VAR
 VAR
     {attribute 'instance-path'} 
     {attribute 'noinit'} 
-	l_str_Path	: STRING[gvLib.gc_i_InstancepathMaxLen];	//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung
-	
-	l_a_stc_CompArr	: ARRAY[0..gvFxStdLib.gc_i_MaxCompNo] OF stc_FxComponentDesc_mod;
-	l_i_CompCount	: INT;
+	l_str_Path			: STRING[gvLib.gc_i_InstancepathMaxLen];	//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung
+	l_a_stc_CompArr		: ARRAY[0..gvFxStdLib.gc_i_MaxCompNo] OF stc_FxComponentDesc_mod;
+	l_i_CompCount		: INT;
 
 	l_fb_MultiBoolToByte	: FxMultiBoolToByte_V2;
 
@@ -3617,7 +3615,7 @@ o_b_CompWaitParts	:= FALSE;
 
 l_stc_CtlPar:=o_stc_GroupControlPar;
 o_str_Diag:='';
-o_str_ErrSource:='';
+//o_str_ErrSource:='';
 
 IF l_b_InitDone THEN
 	FOR l_i_I:=0 TO (l_i_CompCount-1) DO
@@ -3636,11 +3634,6 @@ IF l_b_InitDone THEN
 				o_str_Diag:=CONCAT(o_str_Diag, 'CompErr:');
 				o_str_Diag:=CONCAT(o_str_Diag, l_a_stc_CompArr[l_i_I].str_Path); 
 				o_str_Diag:=CONCAT(o_str_Diag, '|');
-				
-				//Hinweis auf Fehlerverursacher separat anzeigen (für einfache Diagnose)
-				o_str_ErrSource:=CONCAT(o_str_ErrSource, l_a_stc_CompArr[l_i_I].str_Path);
-				o_str_ErrSource:=CONCAT(o_str_ErrSource, '|');
-
 			END_IF
 			
 			IF l_ptr_fb_Comp^.o_stc_StatusPar.b_Warning
@@ -3753,7 +3746,8 @@ VAR_INST
 	l_a_stc_Warn		: ARRAY[0..(gvMsgParams.gc_by_MaxSizeGroupArr - 1)] OF stc_Message;	// Sammelarray für Warnmeldungen
 	l_a_stc_Err			: ARRAY[0..(gvMsgParams.gc_by_MaxSizeGroupArr - 1)] OF stc_Message;	// Sammelarray für Errormeldungen
 	
-	l_b_GroupMsgDone	: BOOL;	// Group Messages wurden abgeholt
+	l_b_GroupMsgDone	: BOOL;			// Group Messages wurden abgeholt
+	l_str_Diag			: STRING(255);	// Diagstring zur Ausgabe
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -3763,6 +3757,8 @@ IF	 	l_i_CompCounter = 0
 THEN
 	// Array zurücksetzen
 	MEMSET(ADR(l_stc_MessageInfoBuffer), 0, SIZEOF(l_stc_MessageInfoBuffer));
+	// Message Diag zurücksetzen
+	l_str_Diag := '';
 END_IF
 
 // Messages erst nach erfolgreichem Init abholen
@@ -3843,9 +3839,17 @@ THEN
 	// Mehr als maximal zulässige Erros gesammelt
 	IF l_ui_ErrorCount >= gvMsgParams.gc_by_MaxSizeGroupArr
 	THEN
-		l_b_MaxErrors	:= TRUE;
+		l_b_MaxErrors := TRUE;
 		l_stc_MessageInfoBuffer.b_GroupOverflow	:= TRUE;
 	END_IF
+	
+	// DiagInfo abholen
+	IF l_stc_MsgData.stc_MessageDiag.str_Diag <> ''
+	THEN
+		l_str_Diag := CONCAT(l_str_Diag, l_stc_MsgData.stc_MessageDiag.str_Diag);
+		l_str_Diag := CONCAT(l_str_Diag, '|');
+	END_IF
+	
 	
 	// Component Zähler erhöhen
 	// erst nachdem die Group Messages abgeholt wurden
@@ -3895,6 +3899,9 @@ THEN
 		
 		// Group Messages abholen zurücksetzen
 		l_b_GroupMsgDone	:= FALSE;
+		
+		// DiagString ausgeben
+		o_str_MessageDiag := l_str_Diag;
 		
 		// Buffer Array in Array für HMI kopieren
 		MEMCPY(ADR(l_stc_MessageInfo),ADR(l_stc_MessageInfoBuffer), SIZEOF(stc_GroupMsgInfo));
@@ -3955,37 +3962,32 @@ METHOD M_InitAddComp : BOOL
 VAR_INPUT
 	    i_ref_fb_Comp	: REFERENCE TO FxComponent_V2_mod;	// Reference auf eine Component
 	    i_i_CompNo		: INT;								// Component Nummer
+		 
 END_VAR
 VAR
 	    l_stc_Comp	: stc_FxComponentDesc_mod;	// Struktur der Component Beschreibung
 END_VAR]]></Declaration>
       <Implementation>
         <ST><![CDATA[IF (l_i_CompCount < gvFxStdLib.gc_i_MaxCompNo) THEN
-	IF 		i_i_CompNo >= gvGroupManagmentParams.gc_i_CompNoMin
-		AND i_i_CompNo <= gvGroupManagmentParams.gc_i_CompNoMax
-	THEN
 	
-		i_ref_fb_Comp.P_CompNo := i_i_CompNo;
-		
-		//COMMENT_HG 190203: Anpassung für korrekte Reaktion bei Online-Change (ReInit)
-		i_ref_fb_Comp.M_Init();
-		l_stc_Comp.str_Path := FxTrimInstancePath(i_ref_fb_Comp.P_InstancePath);
-		IF i_ref_fb_Comp.P_InitOK THEN
-			l_stc_Comp.ptr_fb_Comp			:= ADR(i_ref_fb_Comp);
-			l_a_stc_CompArr[l_i_CompCount]	:= l_stc_Comp;
-			l_i_CompCount					:= l_i_CompCount + 1;
-			M_InitAddComp					:= TRUE;
-		ELSE
-			M_InitAddComp		:= FALSE;
-			l_b_InitErr			:= TRUE;
-			l_str_InitErrDetail	:= CONCAT(l_str_InitErrDetail, 'CompInitNOK:');
-			l_str_InitErrDetail	:= CONCAT(l_str_InitErrDetail, l_stc_Comp.str_Path);
-			l_str_InitErrDetail	:= CONCAT(l_str_InitErrDetail, '|');
-		END_IF
+	i_ref_fb_Comp.P_CompNo := i_i_CompNo;
+	
+	//COMMENT_HG 190203: Anpassung für korrekte Reaktion bei Online-Change (ReInit)
+	i_ref_fb_Comp.M_Init();
+	i_ref_fb_Comp.P_ParentGroupNo := THIS^.P_GroupNo;
+	i_ref_fb_Comp.P_ParentGroupInstance := THIS;
+	l_stc_Comp.str_Path := FxTrimInstancePath(i_ref_fb_Comp.P_InstancePath);
+	IF i_ref_fb_Comp.P_InitOK THEN
+		l_stc_Comp.ptr_fb_Comp			:= ADR(i_ref_fb_Comp);
+		l_a_stc_CompArr[l_i_CompCount]	:= l_stc_Comp;
+		l_i_CompCount					:= l_i_CompCount + 1;
+		M_InitAddComp					:= TRUE;
 	ELSE
 		M_InitAddComp		:= FALSE;
 		l_b_InitErr			:= TRUE;
-		l_str_InitErrDetail	:= CONCAT(l_str_InitErrDetail, 'CompNoNotValid|');
+		l_str_InitErrDetail	:= CONCAT(l_str_InitErrDetail, 'CompInitNOK:');
+		l_str_InitErrDetail	:= CONCAT(l_str_InitErrDetail, l_stc_Comp.str_Path);
+		l_str_InitErrDetail	:= CONCAT(l_str_InitErrDetail, '|');
 	END_IF
 ELSE
 	M_InitAddComp		:= FALSE;
@@ -4003,13 +4005,13 @@ END_IF
 
 // GroupNr als ComponentNo an MsgControl übergeben
 l_stc_MessageControl.i_Identifier := P_GroupNo;
+// Identifizierer an MsgControl übergeben
+l_stc_MessageControl.str_SourceId := gvMsgParams.gc_str_IdentifierGroup;
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_InitStart" Id="{05885a0c-78ba-4b16-b346-4cc9d885b773}">
       <Declaration><![CDATA[METHOD M_InitStart : BOOL
-VAR_INPUT
-END_VAR
 
 VAR
 	    l_i_I:INT;
@@ -4151,110 +4153,5 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
-    <LineIds Name="FxGroupManagement_V11_mod">
-      <LineId Id="3" Count="7" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.A_GeneralST">
-      <LineId Id="2" Count="40" />
-      <LineId Id="44" Count="13" />
-      <LineId Id="70" Count="0" />
-      <LineId Id="83" Count="0" />
-      <LineId Id="71" Count="1" />
-      <LineId Id="58" Count="0" />
-      <LineId Id="80" Count="0" />
-      <LineId Id="76" Count="1" />
-      <LineId Id="81" Count="0" />
-      <LineId Id="79" Count="0" />
-      <LineId Id="78" Count="0" />
-      <LineId Id="82" Count="0" />
-      <LineId Id="73" Count="0" />
-      <LineId Id="59" Count="2" />
-      <LineId Id="74" Count="1" />
-      <LineId Id="62" Count="7" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.A_SFC_Reset">
-      <LineId Id="2" Count="28" />
-      <LineId Id="32" Count="15" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_AutoReset">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_AutoStart">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_AutoStop">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_Execute">
-      <LineId Id="3" Count="24" />
-      <LineId Id="146" Count="1" />
-      <LineId Id="28" Count="21" />
-      <LineId Id="145" Count="0" />
-      <LineId Id="50" Count="9" />
-      <LineId Id="134" Count="1" />
-      <LineId Id="143" Count="0" />
-      <LineId Id="136" Count="1" />
-      <LineId Id="139" Count="1" />
-      <LineId Id="144" Count="0" />
-      <LineId Id="141" Count="1" />
-      <LineId Id="60" Count="64" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_ExtSetResetReq">
-      <LineId Id="7" Count="0" />
-      <LineId Id="5" Count="1" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_GetCompMessage">
-      <LineId Id="3" Count="142" />
-      <LineId Id="147" Count="2" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_GetUIConfig">
-      <LineId Id="3" Count="12" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_GetUIItemCount">
-      <LineId Id="3" Count="2" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_InitAddComp">
-      <LineId Id="3" Count="31" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_InitEnd">
-      <LineId Id="3" Count="3" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_InitStart">
-      <LineId Id="3" Count="7" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_MessageConfirm">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.M_MsgWarn">
-      <LineId Id="3" Count="45" />
-      <LineId Id="50" Count="9" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.P_CompCount.Get">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.P_GroupNo.Get">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.P_GroupNo.Set">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.P_InitOK.Get">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxGroupManagement_V11_mod.P_InstancePath.Get">
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>

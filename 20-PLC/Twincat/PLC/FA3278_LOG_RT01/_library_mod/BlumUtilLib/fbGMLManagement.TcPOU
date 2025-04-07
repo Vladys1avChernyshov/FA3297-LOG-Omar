@@ -2779,7 +2779,12 @@ l_i_ErrCode := gvFxExtCmd.gc_i_CmdretSuccess;
 
 //todo_Hg test
 IF NOT io_Gml_DataSet.Reset THEN
-	IF io_fb_Comp.o_stc_StatusPar.b_AutoCycleActive OR io_fb_Comp.o_stc_StatusPar.b_ResetActive THEN
+	IF (
+			io_fb_Comp.o_stc_StatusPar.b_AutoCycleActive 
+			OR (io_Gml_DataSet.ChanWoSfWoAuto OR (io_Gml_DataSet.ChanWoSfWoAutoIfPst0 AND NOT io_fb_Comp.l_ptr_ParentGroup^.o_by_GroupState.5 (*GroupError*)))
+		) 
+		OR io_fb_Comp.o_stc_StatusPar.b_ResetActive 
+	THEN
 	
 		//Erzeugung des Kommandos aufgrund der GML-Übergabeparameter  
 		l_b_Ok := M_ParamStrucToExtCmdParam(i_ParamStruc:=io_ParameterStructure, o_stc_CMD=>l_stc_FxAECmd);
@@ -2825,8 +2830,7 @@ END_IF;
       </Implementation>
     </Method>
     <Method Name="M_Init" Id="{f3086ced-bb23-4b6b-851d-9380c9be6a3f}">
-      <Declaration><![CDATA[METHOD M_Init : BOOL
-]]></Declaration>
+      <Declaration><![CDATA[METHOD M_Init : BOOL]]></Declaration>
       <Implementation>
         <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse
 //Intervall für das Ausgeben von GML Meldungen auf die SPS Zykluszeit setzen. Verhindert das Aufflackern von Meldungen wie z.B. 
