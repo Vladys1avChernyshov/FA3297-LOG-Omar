@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="Palettenspender" Id="{c5858b9d-a2fc-48b3-ad50-013a542baf63}" SpecialFunc="None">
+  <POU Name="Palettenspender" Id="{42572b4d-98b1-4dd3-81a6-c3de360f6a2a}" SpecialFunc="None">
     <Declaration><![CDATA[//----------------------------------------------------------
 // Funktionsbaustein für Baugruppe "Palettenspender"
 //
@@ -31,9 +31,9 @@ VAR_INPUT
 	 i_stc_InTransferPar1            :stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer
 	 i_stc_InTransferPar2            :stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	
 	
-	 i_b_OptionInfeedAlignment       :BOOL;			//Option Palettenspender kann vorwärts takten bei Nachfüllvorgang (Palettenstapel bei Aufgabe korrekt einfahren)
-	 i_b_OptionOutfeedAllignment     :BOOL;			//Option Palettenspender kann rückwärts takten bei Nachfüllvorgang (Palettenstapel rücktakten)
-	 i_b_OptionAbfDruckueberwachung  :BOOL;			//Option Palettenspender überwacht seinen Drucksensor (falls vorhanden)
+	i_b_OptionInfeedAlignment		: BOOL;	// Option Palettenspender kann vorwärts takten bei Nachfüllvorgang (Palettenstapel bei Aufgabe korrekt einfahren)
+	i_b_OptionOutfeedAllignment		: BOOL;	// Option Palettenspender kann rückwärts takten bei Nachfüllvorgang (Palettenstapel rücktakten)
+	i_b_OptionAbfDruckueberwachung	: BOOL;	// Option Palettenspender überwacht seinen Drucksensor (falls vorhanden)
 	
 	 i_ref_b_LiftDriveTopPosition       :REFERENCE TO BOOL;			//Sensor Klammer Hub oben
 	 i_ref_b_LiftDriveMiddlePosition    :REFERENCE TO BOOL;			//Sensor Klammer Hub mitte
@@ -68,7 +68,7 @@ VAR_INPUT
 	 i_ref_b_IndicatorLightRefillReq     :REFERENCE TO BOOL; 			//Anzeige Nachfüllen angefordert
 	 i_ref_b_IndicatorLightAcknLightGrid :REFERENCE TO BOOL; 			//Anzeige Lichtgitter quittieren	
 	 i_ref_b_AcknLightGrid               :REFERENCE TO BOOL; 			//Lichtigitter quittieren
-	 
+
 END_VAR
 
 VAR_INPUT
@@ -82,6 +82,9 @@ VAR_INPUT
 	
 	 i_b_ConfigCheckClampCylinder    :BOOL := TRUE; 	//Aktivierung/Deaktivierung Endlagenüberwachung Klammerzylinder
 	 i_b_ConfigDetailError           :BOOL := TRUE; 	//Aktivierung/Deaktivierung Errormeldungen in Detail
+	 
+	i_b_ConfigInnerGapSensorExists	: BOOL := TRUE;	// Option innerer Spaltsensor (Bereich hinter Palette) existiert
+	i_b_ConfigOuterGapSensorExists	: BOOL := TRUE;	// Option äußerer Spaltsensor (Bereich nach Palettenspender) existiert
 
     i_stc_PiArr              			:stc_FxSEWMovimotMFE72_PDArr;	//Prozess-Eingangsdatenworte
 		
@@ -361,9 +364,9 @@ END_IF;
 M_OutDefinition();
 ]]></ST>
     </Implementation>
-    <Folder Name="_Items" Id="{7013654f-bbff-4fde-998c-3075360765ff}" />
-    <Folder Name="_Protected" Id="{96030687-128e-4401-88d4-966b7431a106}" />
-    <Action Name="A_Drive" Id="{5e7255f1-6350-410b-a6e4-0887e3d09bdb}" FolderPath="_Items\">
+    <Folder Name="_Items" Id="{65a81385-e8a6-4d4b-b7d2-dbb00889101e}" />
+    <Folder Name="_Protected" Id="{a834a7a1-cee2-4ed6-9fc7-3ecbd533eff3}" />
+    <Action Name="A_Drive" Id="{530fc7f2-512a-4619-b19d-0e459bb5a7db}" FolderPath="_Items\">
       <Implementation>
         <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
 (*
@@ -403,7 +406,7 @@ l_fb_Drive(
 	o_b_Reset					=>);]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_DriveEtc" Id="{2a7d0035-b8c8-4dfe-9a0e-0ec9fcb3f267}" FolderPath="_Items\">
+    <Action Name="A_DriveEtc" Id="{3adccba9-57a0-4c91-bc19-320169dca817}" FolderPath="_Items\">
       <Implementation>
         <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
 
@@ -457,7 +460,7 @@ l_fb_DriveEtc(
 	o_b_StateDi5Do1				=> o_b_StateDi5Do1);]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_General" Id="{f2d10371-e3f3-4c29-b55d-6e64b6d9fa63}">
+    <Action Name="A_General" Id="{ee9839ed-87fe-440f-9952-7646c1d4b585}">
       <Implementation>
         <ST><![CDATA[l_fb_FxCmdToAutoCycle(
 	i_stc_ControlPar:= l_stc_ControlPar, 
@@ -566,7 +569,7 @@ END_IF;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Init" Id="{fccb1888-64ca-4a26-8d73-ffc82f4353de}">
+    <Action Name="A_Init" Id="{cb82108e-12c7-422a-a3d0-fbb6052096bc}">
       <Implementation>
         <ST><![CDATA[
 l_fb_TonMinTransTime.i_b_Rst := FALSE;
@@ -613,7 +616,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_ItemClampCyl" Id="{4b44fc0f-7d04-407c-9ab5-9891d93baed1}" FolderPath="_Items\">
+    <Action Name="A_ItemClampCyl" Id="{dad51176-2ec6-4fd0-8297-c058959f9955}" FolderPath="_Items\">
       <Implementation>
         <ST><![CDATA[	//Eingangsdefiniton für die Abfrage Zylinder eingefahren
 	l_fb_Clamp.i_a_fb_InputPosIn[1].i_ref_b_Signal REF= i_ref_b_ClampClosed;	//Abfrage Klammer geschlossen
@@ -673,7 +676,7 @@ l_fb_Clamp(
 	o_b_InPosIn						=> l_b_ClampIsClosed);]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_ItemLiftDrive" Id="{687550cb-34ca-4595-b82d-2e56c50fd520}" FolderPath="_Items\">
+    <Action Name="A_ItemLiftDrive" Id="{70833d6b-5000-4834-9830-550462874438}" FolderPath="_Items\">
       <Implementation>
         <ST><![CDATA[
 IF NOT i_b_ExtCmdActive THEN
@@ -707,7 +710,7 @@ l_fb_Lift(
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_SFC_Auto" Id="{31fbb248-6e5e-421e-821e-39838f6bd0d7}">
+    <Action Name="A_SFC_Auto" Id="{7f3ea041-1ab8-4916-b37f-697b8db20143}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------	
 	//init... 
@@ -1074,7 +1077,7 @@ l_b_GotoNextState:=FALSE;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_SFC_Reset" Id="{51723190-f36c-41e7-9631-cf26ddf6651b}">
+    <Action Name="A_SFC_Reset" Id="{655b1b1b-158c-4004-b7e2-dafaaf0da638}">
       <Implementation>
         <ST><![CDATA[
 //----------------------------------------------------------
@@ -1225,7 +1228,7 @@ l_b_GotoNextState:=FALSE;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_TransferMode" Id="{590fa0ee-7e02-4b68-9a16-e1cd94ccafea}">
+    <Action Name="A_TransferMode" Id="{70cb0f39-9696-4355-b351-6fd137c625d1}">
       <Implementation>
         <ST><![CDATA[//TransferMode bedient das TransferPar
 IF op_i_TransferMode < 1 THEN
@@ -1296,7 +1299,7 @@ END_CASE;
 ]]></ST>
       </Implementation>
     </Action>
-    <Method Name="M_InDefinition" Id="{6ad903c2-a106-42e9-8b65-ba4481000ac5}" FolderPath="_Protected\">
+    <Method Name="M_InDefinition" Id="{c59ec0f4-35d8-4f6f-861c-89f305082242}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode, um Eingangsvariablen zu prüfen und Bedingungen herzustellen
 METHOD PROTECTED M_InDefinition : BOOL
 
@@ -1447,9 +1450,14 @@ l_fb_OuterGapControl(
 	i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
 	o_b_Signal 				=> l_b_OuterGapControlFree);
 
-// Spaltkontrollen zusammenfassen
-l_b_GapControlNotFree	:= 		NOT	l_b_InnerGapControlFree;
-//							OR	NOT	l_b_OuterGapControlFree;			//ToDo VCV einkommentieren
+// Spaltkontrollen zusammenfassen (mit Berücksichtigung der Config)
+l_b_GapControlNotFree	:= 	(			i_b_ConfigInnerGapSensorExists
+								AND	NOT	l_b_InnerGapControlFree	
+							)
+							OR	
+							(			i_b_ConfigOuterGapSensorExists
+								AND NOT	l_b_OuterGapControlFree
+							);
 	
 // Störung 24V lastüberwachung
 l_fb_24VPowerMonitoring(
@@ -1469,7 +1477,7 @@ l_fb_MotorProtecionSwitchNio(
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_Init" Id="{930e63fa-055f-44e8-aa9a-e2ae96b64ca4}">
+    <Method Name="M_Init" Id="{9357afa6-8791-46f3-a0eb-2437b9d07761}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 ]]></Declaration>
       <Implementation>
@@ -1481,7 +1489,7 @@ M_RegisterForExtCmd(l_fb_Lift, 2);
 M_RegisterForExtCmd(l_fb_Clamp, 3);]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgErr" Id="{c457a45c-22b8-44a8-a90b-a75ff42775a5}" FolderPath="_Protected\">
+    <Method Name="M_MsgErr" Id="{ea80629c-52a0-46b8-9723-1d1c9444cbf0}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Error Messages beschalten und setzen
 METHOD PROTECTED M_MsgErr : BOOL
 ]]></Declaration>
@@ -1677,7 +1685,8 @@ l_fb_ErrInnerGapControl(
 									OR	l_fb_Lift.i_b_AutoFW
 								)
 							AND NOT l_b_InnerGapControlFree,
-	i_str_DynWildcard_1	:= l_fb_InnerGapControl.o_str_BMK);
+	i_str_DynWildcard_1	:= l_fb_InnerGapControl.o_str_BMK,
+	i_b_Disable 		:= NOT i_b_ConfigInnerGapSensorExists);
 	
 //äußere Spaltkontrolle ausgelöst
 IF NOT l_fb_ErrOuterGapControl.P_IsSetUp
@@ -1699,10 +1708,11 @@ l_fb_ErrOuterGapControl(
 									OR	l_fb_Lift.i_b_AutoFW
 								)
 							AND NOT	l_b_OuterGapControlFree,
-	i_str_DynWildcard_1	:= l_fb_OuterGapControl.o_str_BMK);]]></ST>
+	i_str_DynWildcard_1	:= l_fb_OuterGapControl.o_str_BMK,
+	i_b_Disable 		:= NOT i_b_ConfigOuterGapSensorExists);]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgWarn" Id="{0d50d424-5ab9-4cd7-9502-f3a8c8481544}" FolderPath="_Protected\">
+    <Method Name="M_MsgWarn" Id="{2d98f4ab-17f4-4499-8a99-bcaefa13bcf8}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Warning Messages beschalten und setzen
 METHOD PROTECTED M_MsgWarn : BOOL
 ]]></Declaration>
@@ -1812,7 +1822,7 @@ l_fb_WrnDruckNio(
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_OutDefinition" Id="{8319ec5c-0c3d-4783-a7c8-f3d3da062a5c}" FolderPath="_Protected\">
+    <Method Name="M_OutDefinition" Id="{658055d0-054f-4550-a566-dee37f60d1ec}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode um Bedingungen für Ausgangssignale zu erstellen und diese zu prüfen
 METHOD PROTECTED M_OutDefinition : BOOL
 
@@ -1880,7 +1890,12 @@ l_fb_AcknLightGrid(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.M_InDefinition">
-      <LineId Id="158" Count="163" />
+      <LineId Id="158" Count="146" />
+      <LineId Id="327" Count="0" />
+      <LineId Id="325" Count="0" />
+      <LineId Id="305" Count="0" />
+      <LineId Id="328" Count="2" />
+      <LineId Id="306" Count="15" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.M_Init">
@@ -1888,8 +1903,11 @@ l_fb_AcknLightGrid(
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.M_MsgErr">
-      <LineId Id="196" Count="212" />
+      <LineId Id="196" Count="191" />
+      <LineId Id="413" Count="0" />
+      <LineId Id="388" Count="20" />
       <LineId Id="2" Count="0" />
+      <LineId Id="414" Count="0" />
     </LineIds>
     <LineIds Name="Palettenspender.M_MsgWarn">
       <LineId Id="3" Count="101" />
