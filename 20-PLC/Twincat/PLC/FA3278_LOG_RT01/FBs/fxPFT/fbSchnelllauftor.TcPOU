@@ -36,7 +36,7 @@ VAR PERSISTENT
 END_VAR
 
 VAR
-	l_fb_Gate				: FxCompItemCylinder_V5_mod;
+	l_fb_Gate				: FxCompItemConveyor_V4_mod;
 	l_fb_FxCmdToAutoCycle	: FxCmdToAutoCycle_V3;
 	l_b_GateAutoOpen		: BOOL;					//Schnelllauftor Auf
 	l_b_GateAutoClose		: BOOL;					//Schnelllauftor Ab
@@ -82,70 +82,7 @@ M_MsgWarn();
     </Implementation>
     <Folder Name="_Protected" Id="{7dd71381-3b4a-4e75-8c6a-671e681c4242}" />
     <Folder Name="Items" Id="{c12b1978-ed56-496f-82bf-43040904140e}" />
-    <Action Name="A_Gate" Id="{354c638c-f29d-4a7b-a09f-acc6b3956e7a}" FolderPath="Items\">
-      <Implementation>
-        <ST><![CDATA[	//Eingangsdefiniton für die Abfrage Zylinder eingefahren
-	l_fb_Gate.i_a_fb_InputPosIn[1].i_ref_b_Signal REF= i_ref_b_GateClosed;//Abfrage Lift unten	
-	l_fb_Gate.i_a_fb_InputPosIn[2].M_AND();
-	l_fb_Gate.i_a_fb_InputPosIn[2].M_NOT();
-	l_fb_Gate.i_a_fb_InputPosIn[2].i_ref_b_Signal REF= i_ref_b_GateOpen;//Abfrage Lift oben	
-	l_fb_Gate.i_a_fb_InputPosIn[3].M_AND();
-	l_fb_Gate.i_a_fb_InputPosIn[3].i_ref_b_Signal REF= i_ref_b_CloseGate; //Ventil:Zylinder einfahren
-	l_fb_Gate.i_a_fb_InputPosIn[4].M_AND();
-	l_fb_Gate.i_a_fb_InputPosIn[4].M_NOT();
-	l_fb_Gate.i_a_fb_InputPosIn[4].i_ref_b_Signal REF= i_ref_b_OpenGate;//Ventil: Zylinder ausfahren
-	
-	//Eingangsdefiniton für die Abfrage Zylinder ausgefahren
-	l_fb_Gate.i_a_fb_InputPosOut[1].i_ref_b_Signal REF= i_ref_b_GateClosed;	//Abfrage Lift oben	
-	l_fb_Gate.i_a_fb_InputPosOut[2].M_AND();
-	l_fb_Gate.i_a_fb_InputPosOut[2].M_NOT();
-	l_fb_Gate.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_GateOpen;	//Abfrage Lift unten	
-	l_fb_Gate.i_a_fb_InputPosOut[3].M_AND();
-	l_fb_Gate.i_a_fb_InputPosOut[3].i_ref_b_Signal REF= i_ref_b_OpenGate;//Ventil: Zylinder ausfahren	
-	l_fb_Gate.i_a_fb_InputPosOut[4].M_AND();
-	l_fb_Gate.i_a_fb_InputPosOut[4].M_NOT();
-	l_fb_Gate.i_a_fb_InputPosOut[4].i_ref_b_Signal REF= i_ref_b_CloseGate; //Ventil:Zylinder einfahren
-
-//Stopper am Ende des Förderers
-l_fb_Gate(
-	//Eingänge
-	i_i_HandFuncNoStart				:= i_i_HandFuncNoStart + 2, 
-	i_str_ReplacementBMK			:= i_str_ReplacementBMK,
-	i_b_ModeSingle					:= , 
-	i_b_ModeContinuousSelfHolding	:= , 
-	i_b_AutoActive					:= l_b_AutoActive, 
-	i_b_AutoOut						:= , 
-	i_b_AutoIn						:= , 
-	i_ref_b_MoveOut					:= i_ref_b_CloseGate, 
-	i_ref_b_MoveIn					:= i_ref_b_OpenGate,
-	i_b_DisableOut					:= FALSE, 
-	i_b_DisableIn					:= FALSE, 
-	i_b_CheckEndPos					:= i_b_ConfigCheckEndPosCyl, 
-	i_e_CheckMode					:= , 
-	ip_b_ShowDetailErr				:= TRUE, 
-	ip_t_DelEndPos					:= ip_t_DelCylInPos, 
-	ip_t_TimeOutEndPos				:= , 
-	ip_t_TimeOutCyclicMonitoring 	:= ip_t_TimeOutCyclicMonitoring,
-	ip_t_DelayCyclicMonitoring		:= ip_t_DelayCyclicMonitoring,
-	ip_t_RefillPulse				:= , 
-	ip_t_DelFillOK					:= , 
-	ip_t_FillUndefPulse				:= T#0S, 
-	ip_t_FillUndefPause				:= ,
-	
-	//Ausgänge
-	o_stc_ItemInfo				=> l_stc_ItemInfGate, 
-	o_str_Diag					=> ,  
-	io_ref_stc_MessageControl	:= o_stc_MessageControl,
-	o_b_InPosOut				=> , 
-	o_b_InPosIn					=> );
-	
-	
-	
-
-	]]></ST>
-      </Implementation>
-    </Action>
-    <Action Name="A_Gate_old" Id="{a851f0dd-50ca-4f90-ba0c-941e119c5591}" FolderPath="Items\">
+    <Action Name="A_Gate" Id="{a851f0dd-50ca-4f90-ba0c-941e119c5591}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[IF NOT i_b_ExtCmdActive THEN
 	l_fb_Gate.i_b_AutoFw:= l_b_GateAutoClose;
@@ -178,11 +115,23 @@ l_fb_Gate(
       <Implementation>
         <ST><![CDATA[//Startet den Reset
 l_fb_FxCmdToAutoCycle(
-	i_stc_ControlPar := l_stc_ControlPar,
-	i_stc_StatusPar := o_stc_StatusPar,
-	i_i_HandFuncNoStart := 1,
-	o_b_AutoActive => l_b_AutoActive,
-	o_b_ResetActive => o_stc_StatusPar.b_ResetActive);]]></ST>
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	i_b_ModeSingle:= , 
+	i_b_CmdCycleStep:= , 
+	i_b_CmdAutoStop:= , 
+	i_b_CmdResetStop:= , 
+	i_b_Disable:= , 
+	o_b_AutoActive=> l_b_AutoActive, 
+	o_b_AutoCycleActive=> o_stc_StatusPar.b_AutoCycleActive, 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive, 
+	o_b_TrgAutoCycle=> , 
+	o_b_TrgAutoCycleStart=> , 
+	o_b_TrgAutoCycleStop=> , 
+	o_b_TrgReset=> , 
+	o_b_TrgResetStart=> , 
+	o_b_TrgResetStop=> );]]></ST>
       </Implementation>
     </Action>
     <Action Name="A_Init" Id="{0738d482-a1bb-4096-a8ce-4b6a2678420f}">
