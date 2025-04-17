@@ -4,13 +4,14 @@
     <Declaration><![CDATA[FUNCTION_BLOCK fb_APultCommonLogic EXTENDS FxComponent_V2_mod
 (*
 short description	:	Baustein der die allgemeine Funktionalität des A-Pults abbildet. (Schutz, Anlage ein, Fehlermeldungen)
-versionNo.			:	1.00
+versionNo.			:	1.10
 adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
 date					:	2025-01-14
 programmer			:	Alge Thomas
 
 (c) Blum, 2025
 
+changes to version 		: 1.00 	on <2025-04-17> by <alt>: - Performance optimiert. A_MsgWrn: Wildcard nur einmalig statt zyklisch übergeben.
 changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
 ------------------------------------------------------------------------
 changes to adaptation	:	?.?? 		on <yyyy-mm-dd> BY <name>: - ....
@@ -90,7 +91,7 @@ VAR
     l_fb_PushButton_StartModule3                    :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
     l_fb_ProtectionAreaOk                           :FxIWithBmk;	//Zustandsüberwachung mit Meldungsausgabe
     l_fb_LockProtectiveDoor                         :FxOWithBmk;	//Ausgang
-                                                    
+                            
 END_VAR               ]]></Declaration>
     <Implementation>
       <ST><![CDATA[M_InDefinition();
@@ -105,8 +106,7 @@ IF l_udi_OnlineChangeCntLast <> _AppInfo.OnlineChangeCnt THEN
 	l_i_GetRefInfoIndex       := getRefIndex_OperationModeSwitch_ManualSelection;
 	l_fb_getVariableInformation(i_b_execute:= FALSE);
 END_IF 
-		
-		
+			
 A_General();
 A_Items();
 A_MsgErr();
@@ -268,22 +268,26 @@ fbWrnXXX(
 *)
 
 //----------Warn Meldungen Aufrufe ----------//
-//Schutztüre nicht geschlossen		
+//Schutztüre nicht geschlossen	
+IF l_fb_WrnProtectiveDoorIsClosed.o_str_BMK <> '' AND l_fb_WrnProtectiveDoorIsClosed.i_str_WildCard = '' THEN
+	l_fb_WrnProtectiveDoorIsClosed.i_str_WildCard	:= F_BuildWcString(
+																		i_str_Wildcard1	:= 'AND NOT',
+																		i_str_Wildcard2	:= l_fb_WrnProtectiveDoorIsClosed.o_str_BMK,
+																		i_str_Wildcard3	:= '',
+																		i_str_Wildcard4	:= '',
+																		i_str_Wildcard5	:= '',
+																		i_str_Wildcard6	:= '',
+																		i_str_Wildcard7	:= '',
+																		i_str_Wildcard8	:= '');
+END_IF
+
 l_fb_WrnProtectiveDoorIsClosed(
 	i_di_MessageNr			:= 5052,
 	i_ref_b_Signal			:= i_ref_b_ProtectiveDoorIsClosed,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_e_MessageType			:= e_MessageType.e_Warning,
 	i_t_TimeOut				:= T#0S,
-	i_str_WildCard			:= F_BuildWcString(
-												i_str_Wildcard1	:= 'AND NOT',
-												i_str_Wildcard2	:= l_fb_WrnProtectiveDoorIsClosed.o_str_BMK,
-												i_str_Wildcard3	:= '',
-												i_str_Wildcard4	:= '',
-												i_str_Wildcard5	:= '',
-												i_str_Wildcard6	:= '',
-												i_str_Wildcard7	:= '',
-												i_str_Wildcard8	:= ''),
+
 	//Optionale Parameter
 	//i_e_MessageType		:= e_MessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
@@ -294,22 +298,24 @@ l_fb_WrnProtectiveDoorIsClosed(
 	
 	
 //Person im Schutzbereich
+IF l_fb_WrnOperatorIsInsideProtectionArea.o_str_BMK <> '' AND l_fb_WrnOperatorIsInsideProtectionArea.i_str_WildCard = '' THEN
+	l_fb_WrnOperatorIsInsideProtectionArea.i_str_WildCard	:= F_BuildWcString(
+																	i_str_Wildcard1	:= 'AND',
+																	i_str_Wildcard2	:= l_fb_WrnOperatorIsInsideProtectionArea.o_str_BMK,
+																	i_str_Wildcard3	:= '',
+																	i_str_Wildcard4	:= '',
+																	i_str_Wildcard5	:= '',
+																	i_str_Wildcard6	:= '',
+																	i_str_Wildcard7	:= '',
+																	i_str_Wildcard8	:= '');
+END_IF
 l_fb_WrnOperatorIsInsideProtectionArea(
 	i_di_MessageNr			:= 5053,
 	i_ref_b_Signal			:= i_ref_b_OperatorIsInsideProtectionArea,
 	i_b_SignalNegation		:= TRUE,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_e_MessageType			:= e_MessageType.e_Warning,
-	i_t_TimeOut				:= T#1S,
-	i_str_WildCard			:= F_BuildWcString(
-												i_str_Wildcard1	:= 'AND',
-												i_str_Wildcard2	:= l_fb_WrnOperatorIsInsideProtectionArea.o_str_BMK,
-												i_str_Wildcard3	:= '',
-												i_str_Wildcard4	:= '',
-												i_str_Wildcard5	:= '',
-												i_str_Wildcard6	:= '',
-												i_str_Wildcard7	:= '',
-												i_str_Wildcard8	:= ''),														
+	i_t_TimeOut				:= T#1S,													
 	//Optionale Parameter
 	//i_e_MessageType		:= e_MessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
@@ -320,21 +326,23 @@ l_fb_WrnOperatorIsInsideProtectionArea(
 	
 	
 //Schutztüre nicht verriegelt
+IF l_fb_WrnProtectiveDoorIsLocked.o_str_BMK <> '' AND l_fb_WrnProtectiveDoorIsLocked.i_str_WildCard = '' THEN
+	l_fb_WrnProtectiveDoorIsLocked.i_str_WildCard	:= F_BuildWcString(
+																	i_str_Wildcard1	:= 'AND',
+																	i_str_Wildcard2	:= l_fb_WrnProtectiveDoorIsClosed.o_str_BMK ,
+																	i_str_Wildcard3	:= 'AND NOT',
+																	i_str_Wildcard4	:= l_fb_WrnProtectiveDoorIsLocked.o_str_BMK,
+																	i_str_Wildcard5	:= '',
+																	i_str_Wildcard6	:= '',
+																	i_str_Wildcard7	:= '',
+																	i_str_Wildcard8	:= '');
+END_IF
 l_fb_WrnProtectiveDoorIsLocked(
 	i_di_MessageNr			:= 5054,
 	i_ref_b_Signal			:= i_ref_b_ProtectiveDoorIsLocked,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_e_MessageType			:= e_MessageType.e_Warning,
 	i_b_ShowErrorMessages	:= l_fb_WrnProtectiveDoorIsClosed.o_b_Signal,
-	i_str_WildCard			:= F_BuildWcString(
-												i_str_Wildcard1	:= 'AND',
-												i_str_Wildcard2	:= l_fb_WrnProtectiveDoorIsClosed.o_str_BMK ,
-												i_str_Wildcard3	:= 'AND NOT',
-												i_str_Wildcard4	:= l_fb_WrnProtectiveDoorIsLocked.o_str_BMK,
-												i_str_Wildcard5	:= '',
-												i_str_Wildcard6	:= '',
-												i_str_Wildcard7	:= '',
-												i_str_Wildcard8	:= ''),
 	//Optionale Parameter
 	//i_e_MessageType		:= e_MessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
@@ -344,21 +352,23 @@ l_fb_WrnProtectiveDoorIsLocked(
 	);
 	
 //Keine Automatikanwahl
+IF l_fb_WrnOperationModeSwitch_AutomaticSelection.o_str_BMK <> '' AND l_fb_WrnOperationModeSwitch_AutomaticSelection.i_str_WildCard = '' THEN
+	l_fb_WrnOperationModeSwitch_AutomaticSelection.i_str_WildCard	:= F_BuildWcString(
+																	i_str_Wildcard1	:= 'AND',
+																	i_str_Wildcard2	:= l_fb_WrnOperationModeSwitch_AutomaticSelection.o_str_BMK,
+																	i_str_Wildcard3	:= '',
+																	i_str_Wildcard4	:= '',
+																	i_str_Wildcard5	:= '',
+																	i_str_Wildcard6	:= '',
+																	i_str_Wildcard7	:= '',
+																	i_str_Wildcard8	:= '');
+END_IF
 l_fb_WrnOperationModeSwitch_AutomaticSelection(
 	i_di_MessageNr			:= 5055,
 	i_ref_b_Signal			:= i_ref_b_OperationModeSwitch_AutomaticSelection,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_e_MessageType			:= e_MessageType.e_Warning,
 	i_t_TimeOut				:= T#0S,
-	i_str_WildCard			:= F_BuildWcString(
-												i_str_Wildcard1	:= 'AND',
-												i_str_Wildcard2	:= l_fb_WrnOperationModeSwitch_AutomaticSelection.o_str_BMK,
-												i_str_Wildcard3	:= '',
-												i_str_Wildcard4	:= '',
-												i_str_Wildcard5	:= '',
-												i_str_Wildcard6	:= '',
-												i_str_Wildcard7	:= '',
-												i_str_Wildcard8	:= ''),
 	//Optionale Parameter
 	//i_e_MessageType		:= e_MessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
@@ -431,41 +441,5 @@ l_fb_LockProtectiveDoor(
 	i_str_ReplacementBMK 	:= i_str_ReplacementBMK);]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="fb_APultCommonLogic">
-      <LineId Id="3" Count="21" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_APultCommonLogic.A_General">
-      <LineId Id="2" Count="9" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_APultCommonLogic.A_Items">
-      <LineId Id="2" Count="36" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_APultCommonLogic.A_MsgErr">
-      <LineId Id="2" Count="31" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_APultCommonLogic.A_MsgInf">
-      <LineId Id="2" Count="24" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_APultCommonLogic.A_MsgWrn">
-      <LineId Id="2" Count="121" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_APultCommonLogic.M_InDefinition">
-      <LineId Id="3" Count="29" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_APultCommonLogic.M_Init">
-      <LineId Id="3" Count="1" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="fb_APultCommonLogic.M_OutDefinition">
-      <LineId Id="3" Count="5" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>
