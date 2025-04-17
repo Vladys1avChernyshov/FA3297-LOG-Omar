@@ -1,16 +1,17 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
   <POU Name="fb_OperationModeSelection" Id="{04e166fa-1a99-49f4-b61c-2abb7eef8419}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK fb_OperationModeSelection // EXTENDS fxBlumComponent_V1
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_OperationModeSelection
 (*
 short description	:	Bildet die Bedienlogik eines Moduls über mehrere Bedienstellen (A-Pulte) ab.
-versionNo.			:	1.00
+versionNo.			:	1.01
 adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
 date					:	2025-01-14
 programmer			:	Alge Thomas
 
 (c) Blum, 2025
 
+changes to version 		: 1.00 	on <2025-04-17> by <alt>: - Codebereinigung
 changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
 ------------------------------------------------------------------------
 changes to adaptation	:	?.?? 		on <yyyy-mm-dd> BY <name>: - ....
@@ -116,23 +117,14 @@ VAR
 	 l_fb_TpCentralMessageConfirmReq                            :TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralMessageConfirmRequest" *)
 	 l_fb_TonResetCentralStartReq								:TON:=(pt:=T#3S);	(* Externe Anforderung Automatikbetrieb aktivieren. für 3s speichern um evtl. Schutz quittieren zu können *)
 	 l_fb_TonTimeoutResetRequestPending							:TON:=(pt:=T#3S);	(* Resetanforderung ist aktiv. Nach Ablauf der Zeit wird der Status gelöscht. Reset wurd nicht angenommen *)
+
 END_VAR                                                         
 VAR CONSTANT                                                    
 	 lc_i_ConfigErrorMsgNr                                      :INT:=31099;
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[////Aktionen
-//SUPER^.M_Execute(); //Aufruf Basisklasse
-
-////Initialisierung aufrufen
-//IF NOT o_stc_StatusPar.b_InitialPosition THEN
-//	a_init();
-//	RETURN;
-//END_IF
-
-
-(* GroupState in lesbares Format *)
+      <ST><![CDATA[(* GroupState in lesbares Format *)
 l_stc_GroupState.StatusByte := i_ref_fb_GroupManagment.o_by_GroupState;
 
 (* 
@@ -151,6 +143,7 @@ a_modulInternal();
 
 //Starten und Stoppen des Automatikbetriebs
 a_groupMangament();
+
 ]]></ST>
     </Implementation>
     <Action Name="a_APult_moduleLogic" Id="{18e97949-de57-4ee5-b83b-e30a48a5d7ed}">
@@ -439,7 +432,7 @@ _modulInternal[_i_currModuleNumbTaskA].Automatic		:= l_b_Automatic;//l_b_automat
 _ModulInternal[_i_currModuleNumbTaskA].ProgramStop 		:= l_stc_GroupState.State.bit_GroupError;
 _ModulInternal[_i_currModuleNumbTaskA].NoEmergencyStop 	:= p_APP_Zelle.l_fb_CellManagement.i_b_NothaltOK;
 _ModulInternal[_i_currModuleNumbTaskA].b_manualDialled 	:= l_b_ManualSelection;
-_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := gvSYS.g_b_SysPeriEnableDepal;
+_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := gvSYS.g_b_SysPeriEnable;
 _modulInternal[_i_currModuleNumbTaskA].Start_direct 	:= l_b_StartDirect;
 ]]></ST>
       </Implementation>

@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="F_BuildWcString" Id="{817291c4-e8ef-42c5-b1af-9acc47f98d1d}" SpecialFunc="None">
+  <POU Name="F_BuildWcString" Id="{ec9c909e-d769-4885-a10c-440c5675dd1c}" SpecialFunc="None">
     <Declaration><![CDATA[(*
 ==========================================================
 // Diese Function erzeugt aus bis zu 8 Einzelstrings einen WildCard-String, welcher das Trennzeichen ÿ verwendet
@@ -8,62 +8,136 @@
 
 :V1.0 AW 241220:
 	- Function neu entwickelt, Generierung eines WildCard-Strings aus bis zu 8 Einzelstrings
-	
+
+:V1.0 alt 250417:
+	- Laufzeit optimiert. Vorher 0.0046ms danach 0.0018ms
 *(c) 2017 FPT Systems GmbH*
 *)
 
 FUNCTION F_BuildWcString : STRING(255)
 VAR_INPUT
-	  i_str_Wildcard1         :STRING(255) := '';	// Wildcard 1
-	  i_str_Wildcard2         :STRING(255) := '';	// Wildcard 2
-	  i_str_Wildcard3         :STRING(255) := '';	// Wildcard 3
-	  i_str_Wildcard4         :STRING(255) := '';	// Wildcard 4
-	  i_str_Wildcard5         :STRING(255) := '';	// Wildcard 5
-	  i_str_Wildcard6         :STRING(255) := '';	// Wildcard 6
-	  i_str_Wildcard7         :STRING(255) := '';	// Wildcard 7
-	  i_str_Wildcard8         :STRING(255) := '';	// Wildcard 8
+	i_str_Wildcard1         	:STRING(255) := '';	// Wildcard 1
+	i_str_Wildcard2         	:STRING(255) := '';	// Wildcard 2
+	i_str_Wildcard3         	:STRING(255) := '';	// Wildcard 3
+	i_str_Wildcard4         	:STRING(255) := '';	// Wildcard 4
+	i_str_Wildcard5         	:STRING(255) := '';	// Wildcard 5
+	i_str_Wildcard6         	:STRING(255) := '';	// Wildcard 6
+	i_str_Wildcard7         	:STRING(255) := '';	// Wildcard 7
+	i_str_Wildcard8         	:STRING(255) := '';	// Wildcard 8
+END_VAR                     	
+VAR                         	
+	l_i_LenWc1					:INT; 		//Länge des Strings der übergeben wurde
+	l_i_LenWc2					:INT; 		//Länge des Strings der übergeben wurde
+	l_i_LenWc3					:INT; 		//Länge des Strings der übergeben wurde
+	l_i_LenWc4					:INT; 		//Länge des Strings der übergeben wurde
+	l_i_LenWc5					:INT; 		//Länge des Strings der übergeben wurde
+	l_i_LenWc6					:INT; 		//Länge des Strings der übergeben wurde
+	l_i_LenWc7					:INT; 		//Länge des Strings der übergeben wurde
+	l_i_LenWc8					:INT; 		//Länge des Strings der übergeben wurde
+	l_str_targetString			:STRING(255); 	//Zusammengesetzter String der zurück gegeben werden soll
+	l_ptr_TargetString 			:PVOID ;	//Speicheradresse vom Zielstring
+	l_ptr_adr_lc_str_Seperator	:PVOID ;	//Speicheradresse des Trennzeichens
+	l_i_F_BuildWcStringOffset 	:INT;		//Adressoffset um auf die richtige Position im String zu schreiben
 END_VAR
-	
 VAR CONSTANT
-	  lc_i_MaxInputStringLen  :INT		:= 248;	// Maximale Länge der Inputs Strings (255 - 7 Trennzeichen = 248)
+	  lc_i_MaxInputStringLen  :INT			:= 248;	// Maximale Länge der Inputs Strings (255 - 7 Trennzeichen = 248)
 	  lc_str_Seperator        :STRING(1)	:= 'ÿ';	// Trennzeichen, welches zwischen die einzelnen Strings geschrieben wird
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Check String Length
-IF 	(		LEN(i_str_Wildcard1)
-		+	LEN(i_str_Wildcard2)
-		+	LEN(i_str_Wildcard3)
-		+	LEN(i_str_Wildcard4)
-		+	LEN(i_str_Wildcard5)
-		+	LEN(i_str_Wildcard6)
-		+	LEN(i_str_Wildcard7)
-		+	LEN(i_str_Wildcard8)
+      <ST><![CDATA[l_i_LenWc1 := LEN(i_str_Wildcard1);
+l_i_LenWc2 := LEN(i_str_Wildcard2);
+l_i_LenWc3 := LEN(i_str_Wildcard3);
+l_i_LenWc4 := LEN(i_str_Wildcard4);
+l_i_LenWc5 := LEN(i_str_Wildcard5);
+l_i_LenWc6 := LEN(i_str_Wildcard6);
+l_i_LenWc7 := LEN(i_str_Wildcard7);
+l_i_LenWc8 := LEN(i_str_Wildcard8);
+
+
+// Check String Length
+IF 	(		l_i_LenWc1
+		+	l_i_LenWc2
+		+	l_i_LenWc3
+		+	l_i_LenWc4
+		+	l_i_LenWc5
+		+	l_i_LenWc6
+		+	l_i_LenWc7
+		+	l_i_LenWc8
 	) > lc_i_MaxInputStringLen
 THEN
 	// Eingangsstrings zu lang, Leerstring ausgeben
 	F_BuildWcString	:= '';
 ELSE
 	// Ausgabestring zusammen bauen
-	F_BuildWcString	:= CONCAT(i_str_Wildcard1, lc_str_Seperator);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, i_str_Wildcard2);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, lc_str_Seperator);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, i_str_Wildcard3);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, lc_str_Seperator);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, i_str_Wildcard4);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, lc_str_Seperator);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, i_str_Wildcard5);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, lc_str_Seperator);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, i_str_Wildcard6);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, lc_str_Seperator);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, i_str_Wildcard7);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, lc_str_Seperator);
-	F_BuildWcString	:= CONCAT(F_BuildWcString, i_str_Wildcard8);
+	
+	//Pointer erstellen
+	l_ptr_TargetString 				:= ADR(l_str_targetString);
+	l_ptr_adr_lc_str_Seperator	 	:= ADR(lc_str_Seperator);
+	l_i_F_BuildWcStringOffset 		:= 0;
+	MEMSET(l_ptr_TargetString,0,255);
+	(* Wildcard 1 *)
+	IF l_i_LenWc1 > 0 THEN
+		MEMCPY(l_ptr_TargetString,ADR(i_str_Wildcard1),TO_DWORD(l_i_LenWc1));
+		l_i_F_BuildWcStringOffset := l_i_LenWc1;
+	END_IF
+	(* Trennzeichen *)
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),l_ptr_adr_lc_str_Seperator,1);
+	l_i_F_BuildWcStringOffset :=  l_i_F_BuildWcStringOffset+1;
+	(* Wildcard 2 *)
+	IF l_i_LenWc2 > 0 THEN
+		MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),ADR(i_str_Wildcard2),TO_DWORD(l_i_LenWc2));
+		l_i_F_BuildWcStringOffset := l_i_F_BuildWcStringOffset+ l_i_LenWc2;
+	END_IF
+	(* Trennzeichen *)
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),l_ptr_adr_lc_str_Seperator,1);
+	l_i_F_BuildWcStringOffset :=  l_i_F_BuildWcStringOffset+1;
+	(* Wildcard 3 *)
+	IF  l_i_LenWc3 > 0 THEN 
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),ADR(i_str_Wildcard3),TO_DWORD(l_i_LenWc3));
+	l_i_F_BuildWcStringOffset := l_i_F_BuildWcStringOffset+ l_i_LenWc3;
+	END_IF
+	(* Trennzeichen *)
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),l_ptr_adr_lc_str_Seperator,1);
+	l_i_F_BuildWcStringOffset :=  l_i_F_BuildWcStringOffset+1;
+	(* Wildcard 4 *)
+	IF l_i_LenWc4 > 0 THEN
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),ADR(i_str_Wildcard4),TO_DWORD(l_i_LenWc4));
+	l_i_F_BuildWcStringOffset := l_i_F_BuildWcStringOffset + l_i_LenWc4;
+	END_IF
+	(* Trennzeichen *)
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),l_ptr_adr_lc_str_Seperator,1);
+	l_i_F_BuildWcStringOffset :=  l_i_F_BuildWcStringOffset+1;
+	(* Wildcard 5 *)
+	IF l_i_LenWc5 > 0 THEN
+		MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),ADR(i_str_Wildcard5),TO_DWORD(l_i_LenWc5));
+		l_i_F_BuildWcStringOffset := l_i_F_BuildWcStringOffset + l_i_LenWc5;
+	END_IF
+	(* Trennzeichen *)
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),l_ptr_adr_lc_str_Seperator,1);
+	l_i_F_BuildWcStringOffset :=  l_i_F_BuildWcStringOffset+1;
+	(* Wildcard 6 *)
+	IF l_i_LenWc6 > 0 THEN
+		MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),ADR(i_str_Wildcard6),TO_DWORD(l_i_LenWc6));
+		l_i_F_BuildWcStringOffset := l_i_F_BuildWcStringOffset + l_i_LenWc6;
+	END_IF
+	(* Trennzeichen *)
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),l_ptr_adr_lc_str_Seperator,1);
+	l_i_F_BuildWcStringOffset :=  l_i_F_BuildWcStringOffset+1;
+	(* Wildcard 7 *)
+	IF l_i_LenWc7 > 0 THEN
+		MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),ADR(i_str_Wildcard7),TO_DWORD(l_i_LenWc7));
+		l_i_F_BuildWcStringOffset := l_i_F_BuildWcStringOffset + l_i_LenWc7;
+	END_IF
+	(* Trennzeichen *)
+	MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),l_ptr_adr_lc_str_Seperator,1);
+	l_i_F_BuildWcStringOffset :=  l_i_F_BuildWcStringOffset+1;
+	(* Wildcard 8 *)
+	IF l_i_LenWc8 > 0 THEN
+		MEMCPY(l_ptr_TargetString + TO_DWORD(l_i_F_BuildWcStringOffset),ADR(i_str_Wildcard8),TO_DWORD(l_i_LenWc8));	
+	END_IF
+	F_BuildWcString := l_str_targetString;
 END_IF]]></ST>
     </Implementation>
-    <LineIds Name="F_BuildWcString">
-      <LineId Id="3" Count="28" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>
