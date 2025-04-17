@@ -29,7 +29,6 @@ VAR_INPUT
 															                          //Steigende Flanke -> Meldungen werden quittiert.
 	 i_b_CentralMessageConfirmRequest                           :BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um in diesem Bereich Meldungen zu quittieren.
 															                          //Steigende Flanke -> Meldungen werden quittiert.
-
 																												
 	(* Modulstarttaster *)										
 	 i_b_StartButton_1                                          :BOOL;
@@ -62,7 +61,9 @@ VAR_INPUT
 	 i_b_StartButton_VB                                         :BOOL;
 	 i_b_AutomaticSelection_VB                                  :BOOL:=TRUE;
 	 i_b_ManualSelection_VB                                     :BOOL;
-	                                                            
+
+	 i_b_NoEmergencyStop										:BOOL;
+	 i_b_NoEmergencyBreak										:BOOL;                                                           
 END_VAR                                                         
 VAR_OUTPUT                                                      
 	 o_b_ModuleLamp_1                                           :BOOL;	(* Modullampe *)
@@ -426,15 +427,14 @@ l_fb_TpCentralMessageConfirmReq.IN:= FALSE;
 	RETURN; 
 END_IF
 
-_ModulInternal[_i_currModuleNumbTaskA].StepForward		:= l_b_StepForward;
+_modulInternal[_i_currModuleNumbTaskA].StepForward		:= l_b_StepForward;
 _modulInternal[_i_currModuleNumbTaskA].EnableHandling 	:= TRUE;
 _modulInternal[_i_currModuleNumbTaskA].Automatic		:= l_b_Automatic;//l_b_automatic; //l_b_FPT_automatic;
-_ModulInternal[_i_currModuleNumbTaskA].ProgramStop 		:= l_stc_GroupState.State.bit_GroupError;
-_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyStop 	:= p_APP_Zelle.l_fb_CellManagement.i_b_NothaltOK;
-_ModulInternal[_i_currModuleNumbTaskA].b_manualDialled 	:= l_b_ManualSelection;
-_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := gvSYS.g_b_SysPeriEnable;
-_modulInternal[_i_currModuleNumbTaskA].Start_direct 	:= l_b_StartDirect;
-]]></ST>
+_modulInternal[_i_currModuleNumbTaskA].ProgramStop 		:= l_stc_GroupState.State.bit_GroupError;
+_modulInternal[_i_currModuleNumbTaskA].NoEmergencyStop 	:= i_b_NoEmergencyStop;
+_modulInternal[_i_currModuleNumbTaskA].b_manualDialled 	:= l_b_ManualSelection;
+_modulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := i_b_NoEmergencyBreak;
+_modulInternal[_i_currModuleNumbTaskA].Start_direct 	:= l_b_StartDirect;]]></ST>
       </Implementation>
     </Action>
     <Action Name="a_ResetSSW" Id="{62344de3-1e47-4f9f-abe1-39676fd202fa}">
