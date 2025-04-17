@@ -36,7 +36,8 @@ VAR
    {attribute 'noinit'} 
   	l_str_Path                  :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 	
 	l_fb_TonError				:TON:=(PT:=T#2S); //Nach Ablauf dieser Zeit wird im Fehlerfall erneut versucht die BMK auszulesen.		   
-	l_udi_OnlineChangeCntLast   :UDINT :=4294967295;	 
+	l_udi_OnlineChangeCntLast   :UDINT :=4294967295;	
+
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -51,8 +52,11 @@ END_VAR
 	//BMK Information holen
 	A_GetRefInfos();
 	//Fehlermeldungen ausgeben
-	M_Msg();
-END_IF]]></ST>
+	IF P_Error THEN
+		M_Msg();
+	END_IF
+END_IF
+]]></ST>
     </Implementation>
     <Action Name="A_GetRefInfos" Id="{dba85c11-b218-429d-a7a7-ad37b05df053}">
       <Implementation>
@@ -105,7 +109,7 @@ CASE l_i_StepCounterGetRefInfo OF
 						IF l_fb_ExtractBMKInfo.o_b_NoValidHandle THEN
 							o_str_BMK			:= gvBMKErrors.gc_str_NotLinked;
 						ELSE
-							o_str_BMK			:= gvBMKErrors.gc_str_ErrSensorPosIn;
+							o_str_BMK			:= l_fb_ExtractBMKInfo.o_str_ErrText;
 						END_IF
 					END_IF
 					
@@ -137,7 +141,7 @@ END_IF
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Fehler Lesen/Extrahieren BMK/SymbolInfo
-o_str_ErrorString := concat('error while reading mmi: ',o_str_BMK);
+o_str_ErrorString := concat('error while reading BMK: ',o_str_BMK);
 IF __ISVALIDREF(i_ref_stc_MsgControl) THEN
 	IF NOT l_fb_MessageConfigErr.P_IsSetUp
 	THEN
@@ -157,25 +161,21 @@ IF __ISVALIDREF(i_ref_stc_MsgControl) THEN
 										i_str_Wildcard8	:= ''),
 			i_ref_stc_MsgControl	:= i_ref_stc_MsgControl);
 	END_IF	
-   l_fb_MessageConfigErr(i_b_Activate := P_Error);
+   l_fb_MessageConfigErr(i_b_Activate := TRUE);
 	// Fehler Lesen/Extrahieren BMK/SymbolInfo
 	// Fehlerausgabe im M_Msg
-	IF 		i_ref_stc_MsgControl.b_Ack
-		AND P_Error
-	THEN
+	IF i_ref_stc_MsgControl.b_Ack AND P_Error THEN
 		M_ResetError();
+		l_fb_MessageConfigErr(i_b_Activate := FALSE);
 		l_fb_ExtractBMKInfo(i_b_Start := FALSE);
 	END_IF
 ELSE
 	//Wenn keine gültige Meldungsschnittstelle übergeben wurde, dann Fehler intern behandeln
-	IF l_i_StepCounterGetRefInfo = scGetRef_Error THEN
-		// Fehler Lesen/Extrahieren BMK/SymbolInfo
-		// Fehlerausgabe im M_Msg
-		l_fb_TonError(in:=TRUE);
-		IF l_fb_TonError.Q THEN
-			l_fb_TonError(in:=FALSE);
-			M_ResetError();
-		END_IF
+	// Fehler Lesen/Extrahieren BMK/SymbolInfo
+	l_fb_TonError(in:=TRUE);
+	IF l_fb_TonError.Q THEN
+		l_fb_TonError(in:=FALSE);
+		M_ResetError();
 	END_IF
 END_IF
 ]]></ST>
@@ -200,31 +200,5 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
-    <LineIds Name="FxIOWithBmk">
-      <LineId Id="3" Count="11" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxIOWithBmk.A_GetRefInfos">
-      <LineId Id="2" Count="55" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="FxIOWithBmk.M_GetBMK">
-      <LineId Id="3" Count="5" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxIOWithBmk.M_Msg">
-      <LineId Id="3" Count="24" />
-      <LineId Id="44" Count="1" />
-      <LineId Id="28" Count="13" />
-      <LineId Id="2" Count="0" />
-      <LineId Id="48" Count="0" />
-    </LineIds>
-    <LineIds Name="FxIOWithBmk.M_ResetError">
-      <LineId Id="3" Count="0" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxIOWithBmk.P_Error.Get">
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>
