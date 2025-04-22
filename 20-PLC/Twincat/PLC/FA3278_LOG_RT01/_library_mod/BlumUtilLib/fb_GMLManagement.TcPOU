@@ -1,0 +1,379 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_GMLManagement" Id="{ec14cc15-bf0d-4170-ade8-9486220d0f60}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_GMLManagement EXTENDS FxComponent_V2_mod
+VAR_INPUT
+	i_i_NumberOfGML_Program         :INT :=  -1; 
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	o_i_ParamCheckLastError         :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	o_i_ParamCheckLastUniqueID      :INT;
+	{attribute 'OPC.UA.DA' := '1'}
+	o_i_ParamCheckLastObjectID      :INT;
+END_VAR
+VAR
+	//Meldungen aus Fehlerhafter GML Konfiguration
+	l_fb_ErrNotImplemented          :FxMessage_V1;		//Fehler bei der Parameterüberprüfung (wird direkt in Methode "M_ExtCmdExecute" gesetzt)
+	l_fb_ErrAutoInactive            :FxMessage_V1;		//Fehler Item-Typ nicht implementiert (wird direkt in Methode "M_ExtCmdExecute" gesetzt)
+	l_fb_ErrExtCmdInactive          :FxMessage_V1;		//Fehler Automatik nicht aktiv (wird direkt in Methode "M_ExtCmdExecute" gesetzt)
+	l_fb_ErrInvalidCompItemNo       :FxMessage_V1;		//Fehler ExtCmd-Schnittstelle nicht aktiv (wird direkt in Methode "M_ExtCmdExecute" gesetzt)
+	l_fb_ErrInvalidItemCmd          :FxMessage_V1;		//Fehler Component Item nicht bekannt (wird direkt in Methode "M_ExtCmdExecute" gesetzt)
+	l_fb_ErrInvalidItemType         :FxMessage_V1;		//Fehler Item-Kommando ungültig/nicht bekannt (wird direkt in Methode "M_ExtCmdExecute" gesetzt)
+	l_fb_ErrParamCheck              :FxMessage_V1;		//Fehler Item-Typ nicht passend (wird direkt in Methode "M_ExtCmdExecute" gesetzt)
+	
+	l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V3;
+	l_fb_FTrigErrParamCheck         :F_TRIG;
+	l_fb_RTrigResetSswAndFunctions	:R_TRIG;		
+	
+	l_b_AutoCycleActive             :BOOL;
+	l_b_ResetActive                 :BOOL;
+	l_b_AutoActive                  :BOOL;
+	
+	l_i_TemInfDrive                 :INT;
+	l_i_InfOverride                 :INT;
+END_VAR
+
+VAR CONSTANT
+	lc_i_MaxNrOfPathFields          :INT:=10;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//Automatischews Umschalten von mit zu ohne GML 
+IF i_b_ExtCmdActive THEN 
+	//----------------------------------------------------------
+	//Aktionen
+	SUPER^.M_Execute(); //Aufruf Basisklasse
+	A_GeneralST();
+	M_MsgErr();
+ELSE 
+	//Aktionen
+	SUPER^.M_Execute(); //Aufruf Basisklasse
+	o_stc_StatusPar.b_InitialPosition :=TRUE;
+END_IF
+
+
+]]></ST>
+    </Implementation>
+    <Action Name="A_GeneralST" Id="{8cb0b096-0b97-496d-91a3-c0bf6bfb9db4}">
+      <Implementation>
+        <ST><![CDATA[
+
+l_fb_FxCmdToAutoCycle(
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	i_b_ModeSingle:= , 
+	i_b_CmdCycleStep:= , 
+	i_b_CmdAutoStop:= , 
+	i_b_CmdResetStop:= , 
+	i_b_Disable:= , 
+	o_b_AutoActive=> l_b_AutoActive, 
+	o_b_AutoCycleActive=> o_stc_StatusPar.b_AutoCycleActive, 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive, 
+	o_b_TrgAutoCycle=> , 
+	o_b_TrgAutoCycleStart=> , 
+	o_b_TrgAutoCycleStop=> , 
+	o_b_TrgReset=> , 
+	o_b_TrgResetStart=> , 
+	o_b_TrgResetStop=> );
+
+	IF NOT _modulInternal[_i_currModuleNumbTaskA].InitialHandlingReady THEN
+		_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1	:= 30002;
+		_fb_displayErrRepA.i_str_e_text1			:= '';
+		_fb_displayErrRepA.i_i_e_mode				:= tErrorMode.Error;
+		_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
+		_fb_displayErrRepA.i_b_start				:= TRUE;
+		_fb_displayErrRepA();
+	END_IF
+	
+	
+	(* Überwachung ob Grundstellungsfahrt ausgelöst wird, dann auch "b_InitialPosition" der Komponente löschen *)
+	l_fb_RTrigResetSswAndFunctions(CLK:= _ModulInternal[_i_currModuleNumbTaskA].ResetSswAndFunctions);
+	IF l_fb_RTrigResetSswAndFunctions.Q THEN
+		o_stc_StatusPar.b_InitialPosition := FALSE;
+	END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_ExtCmdExecute" Id="{946e3400-7a80-4882-9086-8c326ad21617}">
+      <Declaration><![CDATA[METHOD PUBLIC M_ExtCmdExecute : BOOL
+VAR_IN_OUT
+	                                     io_fb_Comp:FxComponent_V2_mod;
+	                                     io_ParameterStructure:tPS_FxExtCmdCompItem_UR;
+	                                     io_Gml_DataSet:tGmlStruct;
+END_VAR
+VAR
+	                                     l_stc_FxAECmd:stc_FxExtCmdParam;
+	                                     l_i_ErrCode:INT;
+	                                     l_b_Ok:BOOL;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[l_b_Ok := TRUE;
+l_i_ErrCode := gvFxExtCmd.gc_i_CmdretSuccess;
+
+//todo_Hg test
+IF NOT io_Gml_DataSet.Reset THEN
+	IF (
+			io_fb_Comp.o_stc_StatusPar.b_AutoCycleActive 
+			OR (io_Gml_DataSet.ChanWoSfWoAuto OR (io_Gml_DataSet.ChanWoSfWoAutoIfPst0 AND NOT io_fb_Comp.l_ptr_ParentGroup^.o_by_GroupState.5 (*GroupError*)))
+		) 
+		OR io_fb_Comp.o_stc_StatusPar.b_ResetActive 
+	THEN
+	
+		//Erzeugung des Kommandos aufgrund der GML-Übergabeparameter  
+		l_b_Ok := M_ParamStrucToExtCmdParam(i_ParamStruc:=io_ParameterStructure, o_stc_CMD=>l_stc_FxAECmd);
+		IF NOT l_b_Ok THEN
+			l_i_ErrCode := gvFxExtCmd.gc_i_CmdretErrParamcheck;	
+		END_IF;
+					
+		IF l_b_Ok THEN
+			//Weiterleitung des Kommandos an das FxComponent-Objekt  
+			l_b_Ok := io_fb_Comp.M_ExecExtCommand(i_stc_CMD:=l_stc_FxAECmd, o_b_Ready=>io_Gml_DataSet.Ready , o_i_ErrCode=>l_i_ErrCode);
+		END_IF;
+		
+		IF NOT l_b_Ok THEN
+			o_i_ParamCheckLastError := l_i_ErrCode;
+			o_i_ParamCheckLastUniqueID := io_Gml_DataSet.UniqueID;
+			o_i_ParamCheckLastObjectID := io_Gml_DataSet.ObjectID;
+			CASE l_i_ErrCode OF
+				-1: //Item-Typ nicht implementiert
+					l_fb_ErrNotImplemented.i_b_Activate := TRUE;
+				-2: //Automatik nicht aktiv
+					l_fb_ErrAutoInactive.i_b_Activate := TRUE;
+				-3: //ExtCmd-Schnittstelle nicht aktiv
+					l_fb_ErrExtCmdInactive.i_b_Activate := TRUE;
+				-4: //Component Item nicht bekannt
+					l_fb_ErrInvalidCompItemNo.i_b_Activate := TRUE;
+				-5: //Item-Kommando ungültig/nicht bekannt
+					l_fb_ErrInvalidItemCmd.i_b_Activate := TRUE;
+				-6: //Item-Typ nicht passend
+					l_fb_ErrInvalidItemType.i_b_Activate := TRUE;
+				-7: //Fehler bei der Parameterprüfung
+					l_fb_ErrParamCheck.i_b_Activate := TRUE;
+			END_CASE;
+			
+		END_IF;
+		
+		//Grundstellung zurücksetzen, sobald einmal ein Kommando aufgerufen wurde
+		o_stc_StatusPar.b_InitialPosition := FALSE; 
+	
+	END_IF;
+END_IF;
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{f3086ced-bb23-4b6b-851d-9380c9be6a3f}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse
+//Intervall für das Ausgeben von GML Meldungen auf die SPS Zykluszeit setzen. Verhindert das Aufflackern von Meldungen wie z.B. 
+//"Funktionsgruppe PFT - 31103: Ablaufschritt in GML-Zeichnung ''p_i3_handling'' ausgeblendet (Object 109)"
+_t_gml_stateUpdateInterval := REAL_TO_TIME(gvSYS.g_fb_TcSystemManagement.o_r_CycleTime);]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgErr" Id="{30e51de6-5ef6-4606-bfc1-a12e3c3aeb19}">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+// Item-Typ nicht implementiert
+IF NOT l_fb_ErrNotImplemented.P_IsSetUp
+THEN
+	l_fb_ErrNotImplemented.M_SetupErr(
+		i_di_MsgNo				:= 5000,
+		i_str_Text				:= 'Item-Typ nicht implementiert',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_ErrNotImplemented();
+
+l_fb_ErrNotImplemented.i_b_Activate := FALSE;
+															
+// Automatik nicht aktiv
+IF NOT l_fb_ErrAutoInactive.P_IsSetUp
+THEN
+	l_fb_ErrAutoInactive.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'Automatik nicht aktiv',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_ErrAutoInactive();
+
+l_fb_ErrAutoInactive.i_b_Activate := FALSE;
+
+// ExtCmd-Schnittstelle nicht aktiv
+IF NOT l_fb_ErrExtCmdInactive.P_IsSetUp
+THEN
+	l_fb_ErrExtCmdInactive.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'ExtCmd-Schnittstelle nicht aktiv',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_ErrExtCmdInactive();
+
+l_fb_ErrExtCmdInactive.i_b_Activate := FALSE;
+
+// Component Item nicht bekannt
+IF NOT l_fb_ErrInvalidCompItemNo.P_IsSetUp
+THEN
+	l_fb_ErrInvalidCompItemNo.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'Component Item nicht bekannt',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_ErrInvalidCompItemNo();
+
+l_fb_ErrInvalidCompItemNo.i_b_Activate := FALSE;
+
+// Item-Kommando ungültig/nicht bekannt
+IF NOT l_fb_ErrInvalidItemCmd.P_IsSetUp
+THEN
+	l_fb_ErrInvalidItemCmd.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'Item-Kommando ungültig/nicht bekannt',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_ErrInvalidItemCmd();
+
+l_fb_ErrInvalidItemCmd.i_b_Activate := FALSE;
+
+// Item-Typ nicht passend
+IF NOT l_fb_ErrInvalidItemType.P_IsSetUp
+THEN
+	l_fb_ErrInvalidItemType.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'Item-Typ nicht passend',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_ErrInvalidItemType();
+
+l_fb_ErrInvalidItemType.i_b_Activate := FALSE;
+
+// Fehler bei der Parameterprüfung
+IF NOT l_fb_ErrParamCheck.P_IsSetUp
+THEN
+	l_fb_ErrParamCheck.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'Fehler bei der Parameterprüfung',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_ErrParamCheck();
+
+l_fb_ErrParamCheck.i_b_Activate := FALSE;
+													
+															
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ParamStrucToExtCmdParam" Id="{ad7b4f3e-1796-4317-92d6-cec8cf027b1a}">
+      <Declaration><![CDATA[METHOD PRIVATE M_ParamStrucToExtCmdParam: BOOL
+VAR_INPUT
+	    i_ParamStruc:tPS_FxExtCmdCompItem_UR;
+END_VAR
+VAR_OUTPUT
+	       o_stc_CMD:stc_FxExtCmdParam;
+END_VAR
+VAR
+	       l_b_OK:BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+//Erzeugung des GML-Kommandos aus der Parameterstruktur  
+
+l_b_OK:=TRUE;
+o_stc_CMD.i_CompItemNo:=i_ParamStruc.I_nItemIndex;
+o_stc_CMD.i_CompItemType:=i_ParamStruc.I_CompType;
+o_stc_CMD.b_WaitForExecuted:=i_ParamStruc.A_WaitForExecuted;
+CASE i_ParamStruc.I_CompType OF
+	gvFxExtCmd.gc_i_CompitemtypeUniversal: // Universal
+	gvFxExtCmd.gc_i_CompitemtypeMot: //Motor
+		o_stc_CMD.i_ItemCmd:=i_ParamStruc.A_MotorCmd;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_MotorCmd>=0);
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_MotorCmd<=3);
+
+		o_stc_CMD.a_i_ParamInt[1]:=i_ParamStruc.A_nAcc;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_nAcc>0);
+
+		o_stc_CMD.a_i_ParamInt[2]:=i_ParamStruc.A_nVel;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_nVel>0);
+
+		o_stc_CMD.a_t_ParamTime[1]:=i_ParamStruc.A_nTimeOut;
+	gvFxExtCmd.gc_i_CompitemtypeCyl: //Zylinder
+		o_stc_CMD.i_ItemCmd:=i_ParamStruc.A_CylCmd;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_CylCmd>=0);
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_CylCmd<3);
+
+		o_stc_CMD.a_t_ParamTime[1]:=i_ParamStruc.A_nTimeOut;
+		
+	gvFxExtCmd.gc_i_CompitemtypeVac: //Vakuum
+		o_stc_CMD.i_ItemCmd:=i_ParamStruc.A_VacCmd;
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_VacCmd>=0);
+		l_b_OK := l_b_OK AND (i_ParamStruc.A_VacCmd<4);
+		o_stc_CMD.a_t_ParamTime[2]:=i_ParamStruc.A_nPulseAbblasen;
+	ELSE
+		l_b_OK:=FALSE;
+END_CASE
+M_ParamStrucToExtCmdParam:=l_b_OK;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SetInitialPosition" Id="{0037dd18-675c-4034-ac82-fcc23877c163}">
+      <Declaration><![CDATA[METHOD PUBLIC M_SetInitialPosition : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// nur zulässig während aktivem gvFlexPack.g_b_Reset-Vorgang
+o_stc_StatusPar.b_InitialPosition := TRUE;
+M_SetInitialPosition := TRUE;
+_ModulInternal[_i_currModuleNumbTaskA].InitialHandlingReady	:= TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
