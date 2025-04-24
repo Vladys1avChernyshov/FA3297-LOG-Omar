@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="p_KommRob" Id="{0df5ac76-f7b9-4c1b-8362-e01479ea2251}" SpecialFunc="None">
-    <Declaration><![CDATA[PROGRAM p_KommRob
+  <POU Name="p_Komm_M54" Id="{0df5ac76-f7b9-4c1b-8362-e01479ea2251}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_Komm_M54
 VAR_INPUT
 	i_b_Zu1VorbereitungAktiv	: BOOL;
 	i_b_Zu1FreigabeBearbeitung	: BOOL;
@@ -87,13 +87,13 @@ a_AdsSend();]]></ST>
       <Implementation>
         <ST><![CDATA[   IF _AppInfo.OnlineChangeCnt <> l_udi_Occ THEN
 (* USER *)
-		l_str_VariableNameDestination:= 'gvLOG_IN.i_stc_InterfaceLogToRob';					(* Zielstruktur/variable *)	
-		l_pvo_AddressOfDataSource:= ADR(gvPP_OUT.o_stc_InterfaceLogToRob);							(* Quellstruktur/variable *)
-		l_udi_LenghtOfDataToWrite:= SIZEOF(gvPP_OUT.o_stc_InterfaceLogToRob);						(* Quellstruktur/variable *)	
+		l_str_VariableNameDestination:= 'gvLOG_IN.i_stc_Receive_Data';					(* Zielstruktur/variable *)	
+		l_pvo_AddressOfDataSource:= ADR(gvPP_OUT.o_stc_Send_Data);							(* Quellstruktur/variable *)
+		l_udi_LenghtOfDataToWrite:= SIZEOF(gvPP_OUT.o_stc_Send_Data);						(* Quellstruktur/variable *)	
 	
 		l_a_BroadcastDataTo[1].netIdOfTargetMachine:= '10.91.123.3.1.1';				(* NetID vom A-LAN *)
 		l_a_BroadcastDataTo[1].portOfTargetRuntime:= 852;								(* RT1=851 RT2=852 RT3=853 RTx=8xx *)
-		l_a_BroadcastDataTo[1].str_transmissionname:= 'LOG to ROB';						(* Zielname der PLC und RT *)
+		l_a_BroadcastDataTo[1].str_transmissionname:= 'LOG to M54';						(* Zielname der PLC und RT *)
 		
 	(* USER *)
 
@@ -259,80 +259,80 @@ l_fb_CommPpIn(
         <ST><![CDATA[//Kommunikation Logistik -> Palettierroboter
 l_fb_CommPpOut(
 	i_i_InPalType:= p_APP_grApplication.l_i_Palettentyp, 
-(*	i_b_A1_0:= gvIO.i_b_71_111_1K1DI_2_Wahlschalter_Hand_Auto_auf_Auto, 
-	i_b_A1_1:= gvIO.i_b_71_111_1K1DI_1_Wahlschalter_Hand_Auto_auf_Hand, 
-	i_b_A1_2:= gvIO.i_b_71_111_1K1DI_4_Start_Modul_70, 
-	i_b_A1_3:= gvIO.i_b_71_112_1K1DI_2_Wahlschalter_Hand_Auto_auf_Auto, 
-	i_b_A1_4:= gvIO.i_b_71_112_1K1DI_1_Wahlschalter_Hand_Auto_auf_Hand, 
-	i_b_A1_5:= gvIO.i_b_71_112_1K1DI_4_Start_Modul_70, 
-	i_b_A1_6:= gvIO.i_b_71_113_1K1DI_2_Wahlschalter_Hand_Auto_auf_Auto, 
-	i_b_A1_7:= gvIO.i_b_71_113_1K1DI_1_Wahlschalter_Hand_Auto_auf_Hand, 
+	i_b_A1_0:= gvIO.i_b_53_111_1K1DIO_1_Wahlschalter_Hand_Auto_auf_Hand, 
+	i_b_A1_1:= gvIO.i_b_53_111_1K1DIO_2_Wahlschalter_Hand_Auto_auf_Auto, 
+	i_b_A1_2:= gvIO.i_b_53_112_1K1DIO_2_Start_M54, 
+	i_b_A1_3:= gvIO.i_b_52_111_1K1DIO_1_Wahlschalter_Hand_Auto_auf_Hand, 
+	i_b_A1_4:= gvIO.i_b_52_111_1K1DIO_2_Wahlschalter_Hand_Auto_auf_Auto, 
+	i_b_A1_5:= gvIO.i_b_52_111_1K1DIO_5_Start_M54, 
+	i_b_A1_6:= gvIO.i_b_60_113_1K1DIO_1_Wahlschalter_Hand_Auto_auf_Hand, 
+	i_b_A1_7:= gvIO.i_b_60_113_1K1DIO_2_Wahlschalter_Hand_Auto_auf_Auto, 
 
-	i_b_A2_0:= gvIO.i_b_71_113_1K1DI_4_Start_Modul_70, 
+	i_b_A2_0:= gvIO.i_b_60_113_1K1DIO_5_Start_M60, 
 	i_b_A2_1:= p_OperationModeSelection_i1.o_b_CentralAutomaticStartRequest, 
 	i_b_A2_2:= p_OperationModeSelection_i1.o_b_CentralAutomaticStopRequest, 
 	i_b_A2_3:= p_OperationModeSelection_i1.o_b_CentralResetRequest, 
 	i_b_A2_4:= p_OperationModeSelection_i1.o_b_CentralMessageConfirmRequest, 
-	i_b_A2_5:= p_OperationModeSelection_i3.o_b_CentralAutomaticStartRequest, 
-	i_b_A2_6:= p_OperationModeSelection_i3.o_b_CentralAutomaticStopRequest, 
-	i_b_A2_7:= p_OperationModeSelection_i3.o_b_CentralResetRequest, 
+	i_b_A2_5:= p_OperationModeSelection_i2.o_b_CentralAutomaticStartRequest, 
+	i_b_A2_6:= p_OperationModeSelection_i2.o_b_CentralAutomaticStopRequest, 
+	i_b_A2_7:= p_OperationModeSelection_i2.o_b_CentralResetRequest, 
 
-	i_b_A3_0:= p_OperationModeSelection_i3.o_b_CentralMessageConfirmRequest, 
-	i_b_A3_1:= p_OperationModeSelection_APP.o_b_CentralAutomaticStartRequest, 
-	i_b_A3_2:= p_OperationModeSelection_APP.o_b_CentralAutomaticStopRequest, 
-	i_b_A3_3:= p_OperationModeSelection_APP.o_b_CentralResetRequest, 
-	i_b_A3_4:= p_OperationModeSelection_APP.o_b_CentralMessageConfirmRequest, 
-	i_b_A3_5:= _interface_IR04VPA_to_FPT.b_Multipack_Aktiv, 
-	i_b_A3_6:= M71_HMI.Order.b_manual_start, 
-	i_b_A3_7:= , 
+	i_b_A3_0:= p_OperationModeSelection_i2.o_b_CentralMessageConfirmRequest, 
+	i_b_A3_1:= p_OperationModeSelection_i3.o_b_CentralAutomaticStartRequest, 
+	i_b_A3_2:= p_OperationModeSelection_i3.o_b_CentralAutomaticStopRequest, 
+	i_b_A3_3:= p_OperationModeSelection_i3.o_b_CentralResetRequest, 
+	i_b_A3_4:= p_OperationModeSelection_i3.o_b_CentralMessageConfirmRequest, 
+	i_b_A3_5:= p_OperationModeSelection_i4.o_b_CentralAutomaticStartRequest, 
+	i_b_A3_6:= p_OperationModeSelection_i4.o_b_CentralAutomaticStopRequest, 
+	i_b_A3_7:= p_OperationModeSelection_i4.o_b_CentralResetRequest, 
 
-	i_b_A4_0:= i_b_Zu2VorbereitungAktiv, 
-	i_b_A4_1:= i_b_Zu2FreigabeBearbeitung, 
-	i_b_A4_2:= i_b_Zu2Stau, 
-	i_b_A4_3:= i_b_Zu2ProduktNio, 
-	i_b_A4_4:= p_groupManagement_M72.o_b_LogZu2Leer OR M71_HMI.Order.b_manual_start(*damit Manuell auch bei Voller Pufferstrecke gerüstet werden kann*), 
-	i_b_A4_5:= , 
-	i_b_A4_6:= , 
-	i_b_A4_7:= , 
+	i_b_A4_0:= p_OperationModeSelection_i4.o_b_CentralMessageConfirmRequest, 
+	i_b_A4_1:= p_OperationModeSelection_i5.o_b_CentralAutomaticStartRequest, 
+	i_b_A4_2:= p_OperationModeSelection_i5.o_b_CentralAutomaticStopRequest, 
+	i_b_A4_3:= p_OperationModeSelection_i5.o_b_CentralResetRequest, 
+	i_b_A4_4:= p_OperationModeSelection_i5.o_b_CentralMessageConfirmRequest, 
+	i_b_A4_5:= p_OperationModeSelection_APP.o_b_CentralAutomaticStartRequest, 
+	i_b_A4_6:= p_OperationModeSelection_APP.o_b_CentralAutomaticStopRequest, 
+	i_b_A4_7:= p_OperationModeSelection_APP.o_b_CentralResetRequest, 
 
-	i_b_A5_0:= p_M71_Excalibur.l_fb_Excalibur.o_b_Active, 
-	i_b_A5_1:= p_M71_Excalibur.l_fb_Excalibur.o_b_RcLayerInpos, 
-	i_b_A5_2:= i_b_Zu1VorbereitungAktiv, 
-	i_b_A5_3:= i_b_Zu1FreigabeBearbeitung, 
-	i_b_A5_4:= i_b_Zu1Stau, 
-	i_b_A5_5:= i_b_Zu1ProduktNio, 
-	i_b_A5_6:= p_groupManagement_M72.o_b_LogZu1Leer OR M71_HMI.Order.b_manual_start(*damit Manuell auch bei Voller Pufferstrecke gerüstet werden kann*), 
-	i_b_A5_7:= , 
+	i_b_A5_0:= p_OperationModeSelection_APP.o_b_CentralMessageConfirmRequest, 
+	i_b_A5_1:= i_b_Zu2VorbereitungAktiv, 
+	i_b_A5_2:= i_b_Zu2FreigabeBearbeitung, 
+	i_b_A5_3:= i_b_Zu2Stau, 
+	i_b_A5_4:= i_b_Zu2ProduktNio, 
+	i_b_A5_5:= p_groupManagement_M52.o_b_LogZu2Leer OR M60_HMI.Order.b_manual_start(*damit Manuell auch bei Voller Pufferstrecke gerüstet werden kann*), 
+	i_b_A5_6:= _interface_IR04VPA_to_FPT.b_Multipack_Aktiv, 
+	i_b_A5_7:= M60_HMI.Order.b_manual_start, 
 
-	i_b_A6_0:= p_M71_218_Palettierplatz_1.o_b_RcPalInPosPp1, 
-	i_b_A6_1:= p_M71_218_Palettierplatz_1.o_b_RcWsEnablePp1, 
-	i_b_A6_2:= p_M71_218_Palettierplatz_1.o_b_RcPalDonePp1, 
-	i_b_A6_3:= p_M71_218_Palettierplatz_1.o_b_RcManPalChangeReqPp1, 
-	i_b_A6_4:= p_M71_218_Palettierplatz_1.o_b_RcManPalChangeEndPp1, 
-	i_b_A6_5:= p_groupManagement_M71.o_b_LogPp1Leer, 
-	i_b_A6_6:= , 
-	i_b_A6_7:= , 
+	i_b_A6_0:= p_M60_Excalibur.l_fb_Excalibur.o_b_Active, 
+	i_b_A6_1:= p_M60_Excalibur.l_fb_Excalibur.o_b_RcLayerInpos, 
+	i_b_A6_2:= i_b_Zu1VorbereitungAktiv, 
+	i_b_A6_3:= i_b_Zu1FreigabeBearbeitung, 
+	i_b_A6_4:= i_b_Zu1Stau, 
+	i_b_A6_5:= i_b_Zu1ProduktNio, 
+	i_b_A6_6:= p_groupManagement_M52.o_b_LogZu1Leer OR M60_HMI.Order.b_manual_start(*damit Manuell auch bei Voller Pufferstrecke gerüstet werden kann*), 
+	i_b_A6_7:= ,
 
-	i_b_A7_0:= p_M71_230_Palettierplatz_2.o_b_RcPalInPosPp2, 
-	i_b_A7_1:= p_M71_230_Palettierplatz_2.o_b_RcWsEnablePp2, 
-	i_b_A7_2:= p_M71_230_Palettierplatz_2.o_b_RcPalDonePp2, 
-	i_b_A7_3:= p_M71_230_Palettierplatz_2.o_b_RcManPalChangeReqPp2, 
-	i_b_A7_4:= p_M71_230_Palettierplatz_2.o_b_RcManPalChangeEndPp2, 
-	i_b_A7_5:= p_groupManagement_M71.o_b_LogPp2Leer, 
+//	i_b_A7_0:= p_M71_218_Palettierplatz_1.o_b_RcPalInPosPp1, 
+//	i_b_A7_1:= p_M71_218_Palettierplatz_1.o_b_RcWsEnablePp1, 
+//	i_b_A7_2:= p_M71_218_Palettierplatz_1.o_b_RcPalDonePp1, 
+//	i_b_A7_3:= p_M71_218_Palettierplatz_1.o_b_RcManPalChangeReqPp1, 
+//	i_b_A7_4:= p_M71_218_Palettierplatz_1.o_b_RcManPalChangeEndPp1, 
+	i_b_A7_5:= p_groupManagement_M60.o_b_LogPp1Leer, 
 	i_b_A7_6:= , 
 	i_b_A7_7:= , 
 
-	i_b_A8_0:= gvIO.i_b_72_140_B1_ABF_Stopper_links_unten, 
-	i_b_A8_1:= gvIO.i_b_72_240_B1_ABF_Stopper_rechts_unten, 
-	i_b_A8_2:= , 
-	i_b_A8_3:= , 
-	i_b_A8_4:= , 
-	i_b_A8_5:= , 
+//	i_b_A8_0:= p_M71_230_Palettierplatz_2.o_b_RcPalInPosPp2, 
+//	i_b_A8_1:= p_M71_230_Palettierplatz_2.o_b_RcWsEnablePp2, 
+//	i_b_A8_2:= p_M71_230_Palettierplatz_2.o_b_RcPalDonePp2, 
+//	i_b_A8_3:= p_M71_230_Palettierplatz_2.o_b_RcManPalChangeReqPp2, 
+//	i_b_A8_4:= p_M71_230_Palettierplatz_2.o_b_RcManPalChangeEndPp2, 
+	i_b_A8_5:= p_groupManagement_M60.o_b_LogPp2Leer, 
 	i_b_A8_6:= , 
 	i_b_A8_7:= , 
 
-	i_b_A9_0:= gvIO.i_b_71_KK1_1K1DI_5_ABF_NIO_Ablage_belegt, 
-	i_b_A9_1:= gvIO.i_b_70_139_S1_LDT_Taster_lose_Teile_entnehmen_Modul_70, 
+//	i_b_A9_0:= gvIO.i_b_72_140_B1_ABF_Stopper_links_unten, 
+//	i_b_A9_1:= gvIO.i_b_72_240_B1_ABF_Stopper_rechts_unten, 
 	i_b_A9_2:= , 
 	i_b_A9_3:= , 
 	i_b_A9_4:= , 
@@ -340,18 +340,19 @@ l_fb_CommPpOut(
 	i_b_A9_6:= , 
 	i_b_A9_7:= , 
 
-	i_b_A10_0:= , 
-	i_b_A10_1:= , 
+//	i_b_A10_0:= gvIO.i_b_71_KK1_1K1DI_5_ABF_NIO_Ablage_belegt, 
+//	i_b_A10_1:= gvIO.i_b_70_139_S1_LDT_Taster_lose_Teile_entnehmen_Modul_70, 
 	i_b_A10_2:= , 
 	i_b_A10_3:= , 
-	i_b_A10_4:= , *)
+	i_b_A10_4:= , 
 	i_b_A10_5:= p_APP_Zelle.l_fb_CellManagement.o_b_CheckLamps, 
 	i_b_A10_6:= p_APP_Zelle.o_b_Pulse2Hz, 
 	i_b_A10_7:= p_APP_Zelle.o_b_Pulse4Hz, 
-	o_a_by_Bridge=> gvPP_OUT.o_a_by_PpOutArr);
+ 
+	o_a_by_Bridge=> gvPP_OUT.o_stc_Send_Data.o_a_by_PpOutArr);
 
 //Ordernummer übergeben
-gvPP_OUT.o_stc_InterfaceLogToRob.str_OrderProcessNumber := _interface_IR04G_to_FPT.str_OrderProcessNumber;
+gvPP_OUT.o_stc_Send_Data.o_stc_InterfaceLogToRob.str_OrderProcessNumber := _interface_IR04G_to_FPT.str_OrderProcessNumber;
 (*
 //Gebindedaten übergeben
 gvPP_OUT.o_stc_InterfaceLogToRob.stc_ProdDatAbnahmebandLinks := gvM72_i3_GFT.gp_stc_ProdDatAbnahmebandLinks;
