@@ -1,0 +1,369 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_Komm_M61" Id="{42dc8efc-1460-41bf-812b-82f92ee07d07}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_Komm_M61
+VAR_INPUT
+	i_b_Zu1VorbereitungAktiv	: BOOL;
+	i_b_Zu1FreigabeBearbeitung	: BOOL;
+	i_b_Zu1Stau					: BOOL;
+	i_b_Zu1ProduktNio			: BOOL;
+	i_b_Zu1Leer					: BOOL;
+	i_b_Zu2VorbereitungAktiv	: BOOL;
+	i_b_Zu2FreigabeBearbeitung	: BOOL;
+	i_b_Zu2Stau					: BOOL;
+	i_b_Zu2ProduktNio			: BOOL;
+	i_b_Zu2Leer					: BOOL;
+END_VAR
+VAR
+	
+	//Schnitstelle Rob 
+	l_fb_CommPpIn	: LOG_PP_IN;
+	l_fb_CommPpOut	: LOG_PP_OUT;
+
+	l_by_R1GroupState			: BYTE;
+	l_b_Pp1TaktPalette			: BOOL;
+	l_b_Pp1PalChangeReq			: BOOL;
+	l_b_Pp1Enable				: BOOL;
+	l_b_Pp1RobInWorkspace		: BOOL;
+	l_b_Pp1LeerfahrenAktiv		: BOOL;
+	l_b_Pp1TaktPaletteAnonym	: BOOL;
+	l_b_Pp2TaktPalette			: BOOL;
+	l_b_Pp2PalChangeReq			: BOOL;
+	l_b_Pp2Enable				: BOOL;
+	l_b_Pp2RobInWorkspace		: BOOL;
+	l_b_Pp2LeerfahrenAktiv		: BOOL;
+	l_b_Pp2TaktPaletteAnonym	: BOOL;
+	l_by_R2GroupState			: BYTE;
+	l_b_Dp1TaktPalette			: BOOL;
+	l_b_Dp1PalChangeReq			: BOOL;
+	l_b_Dp1Enable				: BOOL;
+	l_b_Dp1RobInWorkspace		: BOOL;
+	l_b_Dp1LeerfahrenAktiv		: BOOL;
+	l_b_Dp1TaktPaletteAnonym	: BOOL;
+	l_b_Zu1RobInWorkspace		: BOOL;
+	l_b_Zu1WsEnable				: BOOL;
+	l_b_Zu1BearbeitungFertig	: BOOL;
+	l_b_Zu2RobInWorkspace		: BOOL;
+	l_b_Zu2WsEnable				: BOOL;
+	l_b_Zu2BearbeitungFertig	: BOOL;
+	l_b_ExcaliburEnable			: BOOL;
+	l_b_Gebindelaenge7xx		: BOOL;
+	l_b_NoEmergencyStopRoboter	: BOOL;
+	
+	l_b_R1GroupError	: BOOL;	// R1 Group Error aktiv
+	l_b_R1GroupWarning	: BOOL;	// R1 Group Warning aktiv
+	l_b_R1EnableNextPos	: BOOL;
+	l_b_R1PeriEnable	: BOOL;
+	l_b_R1KeyModeExt	: BOOL; // R1 Schlüsselschalter auf EXT
+END_VAR
+//Order Daten zu Roboter via ADS
+VAR
+	 l_a_BroadcastDataTo                                         :ARRAY [1..lc_i_Transmissions] OF t_broadcastDataTo;					(* Konfiguration Übertragungen *)
+	 l_a_fb_AdsDataTransferCiWrite                               :ARRAY [1..lc_i_Transmissions] OF fb_adsDataTransferFptWrite;		(* Übertragungen *)		
+	 l_str_VariableNameDestination                               :STRING(MAX_STRING_LENGTH);		(* Name der Ziel Variable *)
+	 l_pvo_AddressOfDataSource                                   :PVOID;									(* Adresse der Datenquelle *)
+	 l_udi_LenghtOfDataToWrite                                   :UDINT;									(* Länge der Daten die geschrieben werden soll *)		
+	 l_i_I                                                       :INT;										(* Schleife *)
+	 l_i_Sc                                                      :INT:= 0;								(* Schrittkette *)
+	 l_w_Crc                                                     :WORD;									(* CRC Quellstruktur/variable  *)
+	 l_w_CrcLastTransmission                                     :WORD;									(* CRC Quellstruktur/variable  *)
+	 l_udi_Occ                                                   :UDINT:= 1234567890;					(* OnlineChangeCounter *)		
+END_VAR
+
+
+VAR CONSTANT
+	 lc_i_Transmissions                                          :INT:= 10;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//Daten von der Roboter PLC(Runtime) lesen
+a_Read();
+//Daten zu der Roboter PLC(Runtime) schreiben
+a_Write();
+//Orderdata zu der Roboter PLC(Runtime) schreiben
+a_AdsSend();]]></ST>
+    </Implementation>
+    <Action Name="a_AdsSend" Id="{d0e487d4-55a5-474a-8854-458c837ca5bd}">
+      <Implementation>
+        <ST><![CDATA[   IF _AppInfo.OnlineChangeCnt <> l_udi_Occ THEN
+(* USER *)
+		l_str_VariableNameDestination:= 'gvLOG_IN.i_stc_Receive_Data';					(* Zielstruktur/variable *)	
+		l_pvo_AddressOfDataSource:= ADR(gvPP_OUT.o_stc_Send_Data);							(* Quellstruktur/variable *)
+		l_udi_LenghtOfDataToWrite:= SIZEOF(gvPP_OUT.o_stc_Send_Data);						(* Quellstruktur/variable *)	
+	
+		l_a_BroadcastDataTo[1].netIdOfTargetMachine:= '10.91.123.3.1.1';				(* NetID vom A-LAN *)
+		l_a_BroadcastDataTo[1].portOfTargetRuntime:= 853;								(* RT1=851 RT2=852 RT3=853 RTx=8xx *)
+		l_a_BroadcastDataTo[1].str_transmissionname:= 'LOG to M61';						(* Zielname der PLC und RT *)
+		
+	(* USER *)
+
+		l_udi_Occ := _AppInfo.OnlineChangeCnt;
+    END_IF
+
+	(* Übertragung *)	
+	CASE l_i_Sc OF
+	
+		0: (* Init *)
+			FOR l_i_I:= 1 TO lc_i_Transmissions DO
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_enable:= FALSE;
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_execute:= FALSE;			
+			END_FOR
+			l_i_Sc:= 10;
+	
+		10: (* Konfiguration *)
+			FOR l_i_I:= 1 TO lc_i_Transmissions DO
+				IF l_a_BroadcastDataTo[l_i_I].str_transmissionname <> '' THEN
+					l_a_fb_AdsDataTransferCiWrite[l_i_I].i_netIdOfTargetMachine:= l_a_BroadcastDataTo[l_i_I].netIdOfTargetMachine;	
+					l_a_fb_AdsDataTransferCiWrite[l_i_I].i_portOfTargetRuntime:= l_a_BroadcastDataTo[l_i_I].portOfTargetRuntime;	
+					l_a_fb_AdsDataTransferCiWrite[l_i_I].i_str_transmissionname:= l_a_BroadcastDataTo[l_i_I].str_transmissionname;	
+					l_a_fb_AdsDataTransferCiWrite[l_i_I].i_str_variableName:= l_str_VariableNameDestination;
+					l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_enable:= TRUE;
+				END_IF		
+			END_FOR
+			l_i_Sc:= 20;
+			
+		20: (* Daten haben sich geändert *)	
+			IF l_pvo_AddressOfDataSource > 0 AND l_udi_LenghtOfDataToWrite > 0 THEN
+				l_w_Crc:=	F_DATA_TO_CRC16_CCITT(pData:= l_pvo_AddressOfDataSource, cbData:= l_udi_LenghtOfDataToWrite, crc:= 16#4647);
+				IF l_w_CrcLastTransmission <> l_w_Crc THEN
+					l_w_CrcLastTransmission:= l_w_Crc;
+					l_i_Sc:= 30;
+				END_IF
+			END_IF	
+					
+		30: (* Daten sofort übertragen *)
+			FOR l_i_I:= 1 TO lc_i_Transmissions DO
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_execute:= l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_enable;			
+			END_FOR
+			l_i_Sc:= 40;
+		
+		40: (* execute zurücknehmen *)
+			FOR l_i_I:= 1 TO lc_i_Transmissions DO
+				l_a_fb_AdsDataTransferCiWrite[l_i_I].i_b_execute:= FALSE;			
+			END_FOR
+			l_i_Sc:= 20;
+	
+	END_CASE
+	
+	(* Instanzaufrufe *)
+	FOR l_i_I:= 1 TO lc_i_Transmissions DO
+		l_a_fb_AdsDataTransferCiWrite[l_i_i]( i_pvo_addressOfDataSource:= l_pvo_AddressOfDataSource,	
+											i_udi_lenghtOfDataToWrite:= l_udi_LenghtOfDataToWrite,
+											i_b_msgConfirm:= gvSYS.g_b_UiSysMsgConfirm);
+	END_FOR
+
+	(*ADS Error*)
+	gvSYS.g_b_SysADSError := l_a_fb_AdsDataTransferCiWrite[1].o_b_error AND NOT gvAPP.g_stc_AppControlPar.stc_SysInfo.b_MsgConfirm;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_Read" Id="{829bafdc-4565-4901-b863-c34b208e9437}">
+      <Implementation>
+        <ST><![CDATA[//Kommunikation Palettierroboter -> Logistik
+l_fb_CommPpIn(
+	i_a_by_Bridge:= gvPP_IN.i_a_by_PpInArr, 
+	o_by_GroupState=> l_by_R1GroupState, 
+	o_b_A1_0=> l_b_Pp1TaktPalette, 
+	o_b_A1_1=> l_b_Pp1Enable, 
+	o_b_A1_2=> l_b_Pp1RobInWorkspace, 
+	o_b_A1_3=> l_b_Pp1LeerfahrenAktiv, 
+	o_b_A1_4=> l_b_Pp1TaktPaletteAnonym, 
+	o_b_A1_5=> , 
+	o_b_A1_6=> , 
+	o_b_A1_7=> , 
+
+	o_b_A2_0=> l_b_Pp2TaktPalette,       
+	o_b_A2_1=> l_b_Pp2Enable,            
+	o_b_A2_2=> l_b_Pp2RobInWorkspace,    
+	o_b_A2_3=> l_b_Pp2LeerfahrenAktiv,   
+	o_b_A2_4=> l_b_Pp2TaktPaletteAnonym, 
+	o_b_A2_5=> , 
+	o_b_A2_6=> , 
+	o_b_A2_7=> , 
+
+	o_b_A3_0=> l_b_Zu1WsEnable, 
+	o_b_A3_1=> l_b_Zu1RobInWorkspace, 
+	o_b_A3_2=> l_b_Zu1BearbeitungFertig, 
+	o_b_A3_3=> , 
+	o_b_A3_4=> , 
+	o_b_A3_5=> , 
+	o_b_A3_6=> , 
+	o_b_A3_7=> , 
+
+	o_b_A4_0=> l_b_Zu2WsEnable,          
+	o_b_A4_1=> l_b_Zu2RobInWorkspace,    
+	o_b_A4_2=> l_b_Zu2BearbeitungFertig, 
+	o_b_A4_3=> , 
+	o_b_A4_4=> , 
+	o_b_A4_5=> , 
+	o_b_A4_6=> , 
+	o_b_A4_7=> , 
+
+	o_b_A5_0=> l_b_ExcaliburEnable, 
+	o_b_A5_1=> , 
+	o_b_A5_2=> , 
+	o_b_A5_3=> , 
+	o_b_A5_4=> , 
+	o_b_A5_5=> , 
+	o_b_A5_6=> , 
+	o_b_A5_7=> , 
+
+	o_b_A6_0=> gvPP_IN.g_b_CentralAutomaticStartRequest_M61, 
+	o_b_A6_1=> gvPP_IN.g_b_CentralAutomaticStopRequest_M61, 
+	o_b_A6_2=> gvPP_IN.g_b_CentralResetRequest_M61, 
+	o_b_A6_3=> gvPP_IN.g_b_CentralMessageConfirmRequest_M61, 
+//	o_b_A6_4=> gvIO.o_b_71_111_1K1DO_4_Start_Modul_61, 
+//	o_b_A6_5=> gvIO.o_b_71_112_1K1DO_4_Start_Modul_61, 
+//	o_b_A6_6=> gvIO.o_b_71_113_1K1DO_4_Start_Modul_61, 
+	o_b_A6_7=> , 
+
+	o_b_A7_0=> l_b_NoEmergencyStopRoboter, 
+	o_b_A7_1=> , 
+	o_b_A7_2=> , 
+	o_b_A7_3=> , 
+	o_b_A7_4=> , 
+	o_b_A7_5=> , 
+	o_b_A7_6=> , 
+	o_b_A7_7=> , 
+
+	o_b_A8_0=> , 
+	o_b_A8_1=> , 
+	o_b_A8_2=> , 
+	o_b_A8_3=> , 
+	o_b_A8_4=> , 
+	o_b_A8_5=> , 
+	o_b_A8_6=> , 
+	o_b_A8_7=> , 
+
+	o_b_A9_0=> l_b_Gebindelaenge7xx, 
+	o_b_A9_1=> , 
+	o_b_A9_2=> , 
+	o_b_A9_3=> , 
+	o_b_A9_4=> , 
+	o_b_A9_5=> , 
+	o_b_A9_6=> , 
+	o_b_A9_7=> , 
+
+	o_b_A10_0=> l_b_R1GroupError, 
+	o_b_A10_1=> l_b_R1GroupWarning, 
+	o_b_A10_2=> , 
+	o_b_A10_3=> , 
+	o_b_A10_4=> l_b_R1EnableNextPos, 
+	o_b_A10_5=> , 
+	o_b_A10_6=> l_b_R1PeriEnable, 
+	o_b_A10_7=> l_b_R1KeyModeExt);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_Write" Id="{da068a0a-15b4-4acc-91df-f1ad5eb05364}">
+      <Implementation>
+        <ST><![CDATA[//Kommunikation Logistik -> Palettierroboter
+l_fb_CommPpOut(
+	i_i_InPalType:= p_APP_grApplication.l_i_Palettentyp, 
+	i_b_A1_0:= gvIO.i_b_53_111_1K1DIO_1_Wahlschalter_Hand_Auto_auf_Hand, 
+	i_b_A1_1:= gvIO.i_b_53_111_1K1DIO_2_Wahlschalter_Hand_Auto_auf_Auto, 
+	i_b_A1_2:= gvIO.i_b_53_112_1K1DIO_2_Start_M54, 
+	i_b_A1_3:= gvIO.i_b_52_111_1K1DIO_1_Wahlschalter_Hand_Auto_auf_Hand, 
+	i_b_A1_4:= gvIO.i_b_52_111_1K1DIO_2_Wahlschalter_Hand_Auto_auf_Auto, 
+	i_b_A1_5:= gvIO.i_b_52_111_1K1DIO_5_Start_M54, 
+	i_b_A1_6:= gvIO.i_b_60_113_1K1DIO_1_Wahlschalter_Hand_Auto_auf_Hand, 
+	i_b_A1_7:= gvIO.i_b_60_113_1K1DIO_2_Wahlschalter_Hand_Auto_auf_Auto, 
+
+	i_b_A2_0:= gvIO.i_b_60_113_1K1DIO_5_Start_M60, 
+	i_b_A2_1:= p_OperationModeSelection_i1.o_b_CentralAutomaticStartRequest, 
+	i_b_A2_2:= p_OperationModeSelection_i1.o_b_CentralAutomaticStopRequest, 
+	i_b_A2_3:= p_OperationModeSelection_i1.o_b_CentralResetRequest, 
+	i_b_A2_4:= p_OperationModeSelection_i1.o_b_CentralMessageConfirmRequest, 
+	i_b_A2_5:= p_OperationModeSelection_i2.o_b_CentralAutomaticStartRequest, 
+	i_b_A2_6:= p_OperationModeSelection_i2.o_b_CentralAutomaticStopRequest, 
+	i_b_A2_7:= p_OperationModeSelection_i2.o_b_CentralResetRequest, 
+
+	i_b_A3_0:= p_OperationModeSelection_i2.o_b_CentralMessageConfirmRequest, 
+	i_b_A3_1:= p_OperationModeSelection_i3.o_b_CentralAutomaticStartRequest, 
+	i_b_A3_2:= p_OperationModeSelection_i3.o_b_CentralAutomaticStopRequest, 
+	i_b_A3_3:= p_OperationModeSelection_i3.o_b_CentralResetRequest, 
+	i_b_A3_4:= p_OperationModeSelection_i3.o_b_CentralMessageConfirmRequest, 
+	i_b_A3_5:= p_OperationModeSelection_i4.o_b_CentralAutomaticStartRequest, 
+	i_b_A3_6:= p_OperationModeSelection_i4.o_b_CentralAutomaticStopRequest, 
+	i_b_A3_7:= p_OperationModeSelection_i4.o_b_CentralResetRequest, 
+
+	i_b_A4_0:= p_OperationModeSelection_i4.o_b_CentralMessageConfirmRequest, 
+	i_b_A4_1:= p_OperationModeSelection_i5.o_b_CentralAutomaticStartRequest, 
+	i_b_A4_2:= p_OperationModeSelection_i5.o_b_CentralAutomaticStopRequest, 
+	i_b_A4_3:= p_OperationModeSelection_i5.o_b_CentralResetRequest, 
+	i_b_A4_4:= p_OperationModeSelection_i5.o_b_CentralMessageConfirmRequest, 
+	i_b_A4_5:= p_OperationModeSelection_APP.o_b_CentralAutomaticStartRequest, 
+	i_b_A4_6:= p_OperationModeSelection_APP.o_b_CentralAutomaticStopRequest, 
+	i_b_A4_7:= p_OperationModeSelection_APP.o_b_CentralResetRequest, 
+
+	i_b_A5_0:= p_OperationModeSelection_APP.o_b_CentralMessageConfirmRequest, 
+	i_b_A5_1:= i_b_Zu2VorbereitungAktiv, 
+	i_b_A5_2:= i_b_Zu2FreigabeBearbeitung, 
+	i_b_A5_3:= i_b_Zu2Stau, 
+	i_b_A5_4:= i_b_Zu2ProduktNio, 
+	i_b_A5_5:= p_groupManagement_M52.o_b_LogZu2Leer OR M60_HMI.Order.b_manual_start(*damit Manuell auch bei Voller Pufferstrecke gerüstet werden kann*), 
+	i_b_A5_6:= _interface_IR04VPA_to_FPT.b_Multipack_Aktiv, 
+	i_b_A5_7:= M60_HMI.Order.b_manual_start, 
+
+	i_b_A6_0:= p_M60_Excalibur.l_fb_Excalibur.o_b_Active, 
+	i_b_A6_1:= p_M60_Excalibur.l_fb_Excalibur.o_b_RcLayerInpos, 
+	i_b_A6_2:= i_b_Zu1VorbereitungAktiv, 
+	i_b_A6_3:= i_b_Zu1FreigabeBearbeitung, 
+	i_b_A6_4:= i_b_Zu1Stau, 
+	i_b_A6_5:= i_b_Zu1ProduktNio, 
+	i_b_A6_6:= p_groupManagement_M52.o_b_LogZu1Leer OR M60_HMI.Order.b_manual_start(*damit Manuell auch bei Voller Pufferstrecke gerüstet werden kann*), 
+	i_b_A6_7:= ,
+
+//	i_b_A7_0:= p_M71_218_Palettierplatz_1.o_b_RcPalInPosPp1, 
+//	i_b_A7_1:= p_M71_218_Palettierplatz_1.o_b_RcWsEnablePp1, 
+//	i_b_A7_2:= p_M71_218_Palettierplatz_1.o_b_RcPalDonePp1, 
+//	i_b_A7_3:= p_M71_218_Palettierplatz_1.o_b_RcManPalChangeReqPp1, 
+//	i_b_A7_4:= p_M71_218_Palettierplatz_1.o_b_RcManPalChangeEndPp1, 
+	i_b_A7_5:= p_groupManagement_M60.o_b_LogPp1Leer, 
+	i_b_A7_6:= , 
+	i_b_A7_7:= , 
+
+//	i_b_A8_0:= p_M71_230_Palettierplatz_2.o_b_RcPalInPosPp2, 
+//	i_b_A8_1:= p_M71_230_Palettierplatz_2.o_b_RcWsEnablePp2, 
+//	i_b_A8_2:= p_M71_230_Palettierplatz_2.o_b_RcPalDonePp2, 
+//	i_b_A8_3:= p_M71_230_Palettierplatz_2.o_b_RcManPalChangeReqPp2, 
+//	i_b_A8_4:= p_M71_230_Palettierplatz_2.o_b_RcManPalChangeEndPp2, 
+	i_b_A8_5:= p_groupManagement_M60.o_b_LogPp2Leer, 
+	i_b_A8_6:= , 
+	i_b_A8_7:= , 
+
+//	i_b_A9_0:= gvIO.i_b_72_140_B1_ABF_Stopper_links_unten, 
+//	i_b_A9_1:= gvIO.i_b_72_240_B1_ABF_Stopper_rechts_unten, 
+	i_b_A9_2:= , 
+	i_b_A9_3:= , 
+	i_b_A9_4:= , 
+	i_b_A9_5:= , 
+	i_b_A9_6:= , 
+	i_b_A9_7:= , 
+
+//	i_b_A10_0:= gvIO.i_b_71_KK1_1K1DI_5_ABF_NIO_Ablage_belegt, 
+//	i_b_A10_1:= gvIO.i_b_70_139_S1_LDT_Taster_lose_Teile_entnehmen_Modul_70, 
+	i_b_A10_2:= , 
+	i_b_A10_3:= , 
+	i_b_A10_4:= , 
+	i_b_A10_5:= p_APP_Zelle.l_fb_CellManagement.o_b_CheckLamps, 
+	i_b_A10_6:= p_APP_Zelle.o_b_Pulse2Hz, 
+	i_b_A10_7:= p_APP_Zelle.o_b_Pulse4Hz, 
+ 
+	o_a_by_Bridge=> gvPP_OUT.o_stc_Send_Data.o_a_by_PpOutArr);
+
+//Ordernummer übergeben
+gvPP_OUT.o_stc_Send_Data.o_stc_InterfaceLogToRob.str_OrderProcessNumber := _interface_IR04G_to_FPT.str_OrderProcessNumber;
+(*
+//Gebindedaten übergeben
+gvPP_OUT.o_stc_InterfaceLogToRob.stc_ProdDatAbnahmebandLinks := gvM72_i3_GFT.gp_stc_ProdDatAbnahmebandLinks;
+gvPP_OUT.o_stc_InterfaceLogToRob.stc_ProdDatAbnahmebandRechts := gvM72_i3_GFT.gp_stc_ProdDatAbnahmebandRechts;
+*)]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="ACT" Id="{d18e2509-c43d-49f3-92c6-583c054f778e}">
+      <Implementation>
+        <ST><![CDATA[]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>
