@@ -112,7 +112,7 @@ Handfunktionstastenbelegung (Totmannbetrieb):
 *)
 FUNCTION_BLOCK FxCompItemAxisNC_V4_mod EXTENDS FxCompItem_V2_mod
 VAR_IN_OUT
-	io_Axis	: AXIS_REF;
+	io_fb_Axis	: AXIS_REF;
 END_VAR
 VAR_INPUT
 	{attribute 'OPC.UA.DA' := '1'}
@@ -145,14 +145,15 @@ VAR_INPUT
 								// 4 = Referenzierung gegen einen Block
 								//  --> Zu beachten um die weiteren Referenzierungsmethoden zu nutzen muss unter Enc -> Parameter -> "Referenzsystem" auf "Incremental"
 								// 99 = Setzt den Kalibrierungszustand der Achse zurück. Es wird keine Bewegung ausgeführt und die Position bleibt unverändert
-
-	i_by_RefSearchDirection	: BYTE	:= 1;	// 0 = Suchrichtung Positiv und Syncrichtung Negativ; 1 = Suchrichtung Negativ und Syncrichtung Positiv
-	i_lr_RefPosition		: LREAL	:= 0;	// Absolute Referenzposition, auf die die Achse nach der Referenzfahrt gesetzt wird. Alternativ kann hier die Konstante DEFAULT_HOME_POSITION verwendet werden. Dadurch wird die im TwinCAT System Manager festgelegte „Referenzposition für Referenzierfahrt“ verwendet.
-	i_lr_RefMoveBack		: LREAL	:= 0;	// Distanz welche die Achse sich nach der Blockreferenzierung wieder von dem BLock entfernen soll (Achtung richtige Angabe +/-)
-	i_b_EnablePower 		: BOOL;			// Freigabe das die Power aktiviert wird (Regelung)
-	i_b_Enable				: BOOL;			// Allgemeine Achsfreigabe
-	i_b_EnablePos			: BOOL;			// Vorschubfreigabe in positive Richtung. Wirkt nur, wenn Enable = TRUE ist.
-	i_b_EnableNeg			: BOOL;			// Vorschubfreigabe in negative Richtung. Wirkt nur, wenn Enable = TRUE ist.
+	i_b_EncRefMode				: BYTE := 0;		//0 = Default; 1 = PlcCam; 2 = HardwareSync; 3 = HardwareLatchPos; 4 = HardwareLatchNeg; 5 = SoftwareSync; 6 = SoftDriveLatchPos; 7 = SoftDriveLatchNeg
+													//Parametriert, welches Signal für die Sync-Impuls-Suche verwendet wird. Weitere Informationen siehe Beckhoff
+	i_by_RefSearchDirection		: BYTE := 1;		//0 = Suchrichtung Positiv und Syncrichtung Negativ; 1 = Suchrichtung Negativ und Syncrichtung Positiv
+	i_lr_RefPosition			: LREAL := 0;		//Absolute Referenzposition, auf die die Achse nach der Referenzfahrt gesetzt wird. Alternativ kann hier die Konstante DEFAULT_HOME_POSITION verwendet werden. Dadurch wird die im TwinCAT System Manager festgelegte „Referenzposition für Referenzierfahrt“ verwendet.
+	i_lr_RefMoveBack			: LREAL := 0;		//Distanz welche die Achse sich nach der Blockreferenzierung wieder von dem BLock entfernen soll (Achtung richtige Angabe +/-)
+	i_b_EnablePower 			: BOOL;				//Freigabe das die Power aktiviert wird (Regelung)
+	i_b_Enable					: BOOL;				//Allgemeine Achsfreigabe
+	i_b_EnablePos				: BOOL;				//Vorschubfreigabe in positive Richtung. Wirkt nur, wenn Enable = TRUE ist.
+	i_b_EnableNeg				: BOOL;				//Vorschubfreigabe in negative Richtung. Wirkt nur, wenn Enable = TRUE ist.
 	
 	//Programm-Override (relevant für Positionieraufträge); Hand-Override (relevant für Jog-Mode) (ggf. reduziert aufgrund Zustimm-Betrieb)
 	i_i_OverrideExt			: INT;	// Override des übergeordneten Systems (z.B. eines Roboters)			
@@ -169,8 +170,25 @@ VAR_INPUT
 	i_lr_PosModeAcc		: LREAL;	// Beschleunigung (≥0). Bei einem Wert von 0 wirkt die Standardbeschleunigung aus der Achskonfiguration im System Manager.
 	i_lr_PosModeDec		: LREAL;	// Verzögerung (≥0). Bei einem Wert von 0 wirkt die Standardverzögerung aus der Achskonfiguration im System Manager.
 	i_lr_PosModeJerk	: LREAL;	// Ruck (≥0). Bei einem Wert von 0 wirkt der Standard-Ruck aus der Achskonfiguration im System Manager.
+	i_t_VzPowerOff				: TIME := T#500MS; 	//Verzögerungszeit bis zum Abschalten der Antriebsfreigabe beim Abfall der Steuerspannung, unter Berücksichtigung folgender Randbedingungen:
+												// Wert > Bremsrampe (Zeitdauer, die die Achse bis zum Erreichen des Stillstands benötigt)
+												// Wert < Abschaltverzögerung (Verzögertes Abfallen der Steuerspannung im Sicherheitsrelais)
+												// -> bei fehlerhaft eingestelltem Wert kann es zu Antriebsfehlern beim Stoppen der Achse bzw. beim Abfall der Steuerspannung kommen. 
+	i_t_VzPowerOn				: TIME := T#500MS; 	//Verzögerungszeit bis zum Einschalten der Antriebsfreigabe
+	i_b_ErrorMsgInactive		: BOOL;				//Erzeugen der Störmeldungen können unterbunden werden (Achse bleibt Trotzdem stehen in Fehlerfall)	
+	i_b_AxisInGroupPowerStatus	: BOOL;				//Signal PowerStatus wenn die Achse in einer Gruppe angesteuert wird
+	{attribute 'OPC.UA.DA' := '1'}
+	i_b_IBNModeActive 			: BOOL;				//Aktiviert den IBN-Modus
 END_VAR
 
+VAR_INPUT PERSISTENT
+	{attribute 'OPC.UA.DA' := '1'}
+	ip_lr_EncSoftEndMin 		: LREAL;
+	{attribute 'OPC.UA.DA' := '1'}
+	ip_lr_EncSoftEndMax 		: LREAL;
+	{attribute 'OPC.UA.DA' := '1'}
+	ip_lr_EncOffset 			: LREAL := 0.0;
+END_VAR
 
 VAR_OUTPUT
 	{attribute 'OPC.UA.DA' := '1'}
@@ -189,12 +207,30 @@ VAR_OUTPUT
 	o_lr_FoundPos 	: LREAL;	// Gefundene Position
 	o_dw_ErrID		: DWORD;	// Fehlernr. des aktuell anliegenden Fehlers (0=kein Fehler)
 END_VAR
+VAR PERSISTENT
+	lp_di_DistanceM				: DINT;				//Statistikinfo: Zurückgelegter Weg [m],[U]
+	lp_di_DurOnH				: DINT;				//Statistikinfo: Einschaltdauer [h]
 
+	lp_i_CmdLogIndex			: INT;				//Positon des nächsten Logeintrags
+	
+	//Parameter die geschrieben werden
+	{attribute 'OPC.UA.DA' := '1'}
+	lp_lr_EncOffsetSet		:LREAL;
+	{attribute 'OPC.UA.DA' := '1'}
+	lp_lr_EncSoftEndMinSet 	: LREAL;
+	{attribute 'OPC.UA.DA' := '1'}
+	lp_lr_EncSoftEndMaxSet 	: LREAL;
+	
+	//Parameter zum Einstellen
+	{attribute 'OPC.UA.DA' := '1'}
+	lp_lr_EncOffset			: LREAL := 0.0;	//Positon des nächsten Logeintrags
+	lp_a_stc_CmdLog		: ARRAY[1..lc_i_MaxSizeCmdLog] OF stc_FxAxisNCLogItem;	//MotionCommand-Logging-Array
+END_VAR
 VAR
 
 	//------------------------------------------------------
 	//A_General	
-	l_fb_Time 						: Tc2_Utilities.FB_LocalSystemTime;
+	l_fb_LocalSystemTime 			: FB_LocalSystemTime;
 	l_fb_TonAutoActive				: TON;		
 	l_b_ModeAutoActive				: BOOL;
 	l_b_OpModeValid					: BOOL;
@@ -262,7 +298,7 @@ VAR
 	//------------------------------------------------------
 	//A_Motion_02_HandAction	
 	l_fb_HandFuncJog	: FxHandFuncSelFunc_V4;
-	l_lr_HandFuncPos	: FxHandFuncSelFunc_V4;
+	l_fb_HandFuncPos	: FxHandFuncSelFunc_V4;
 	l_b_ManualMoveRef	: BOOL;
 	l_b_ManualMovePos	: BOOL;
 	l_b_ManualJogPos	: BOOL;
@@ -283,11 +319,11 @@ VAR
 	l_fb_TonStopDoneStd		: TON;
 	l_fb_TonStopAutoReset	: TON;		
 	
-	l_fb_Reset		: Tc2_MC2.MC_Reset;
-	l_fb_TpReset1	: TP;
+	l_fb_Reset				: Tc2_MC2.MC_Reset;
+	l_fb_TpReset1			: TP;
 
-	l_fb_SOEReset	: Tc2_NcDrive.FB_SoEReset;
-	l_fb_TpReset2	: TP;	
+	l_fb_SOEReset			: Tc2_NcDrive.FB_SoEReset;
+	l_fb_TpReset2			: TP;	
 		
 	//------------------------------------------------------
 	//A_Motion_10_Homing	
@@ -361,7 +397,7 @@ VAR
 	l_b_MoveBusyFWD_BWD		: BOOL;
 	l_b_MoveActiveFWD_BWD	: BOOL;
 	l_b_MoveErrorFWD_BWD	: BOOL;
-	l_b_MoveErrIDFWD_BWD	: UDINT;	
+	l_udi_MoveErrIDFWD_BWD	: UDINT;	
 	l_b_MCMoveLastFWD_BWD	: BOOL;		
 
 	
@@ -486,27 +522,6 @@ VAR
 
 END_VAR
 
-VAR PERSISTENT
-	//Parameter die geschrieben werden
-	{attribute 'OPC.UA.DA' := '1'}
-	lp_lr_EncOffsetSet		:LREAL;
-	{attribute 'OPC.UA.DA' := '1'}
-	lp_lr_EncSoftEndMinSet 	: LREAL;
-	{attribute 'OPC.UA.DA' := '1'}
-	lp_lr_EncSoftEndMaxSet 	: LREAL;
-	
-	//Parameter zum Einstellen
-	{attribute 'OPC.UA.DA' := '1'}
-	lp_lr_EncOffset	: LREAL := 0.0;
-	
-
-	lp_di_DistanceM	: DINT;	// Statistikinfo: Zurückgelegter Weg [m],[U]
-	lp_di_DurOnH	: DINT;	// Statistikinfo: Einschaltdauer [h]
-
-	lp_i_CmdLogIndex	: INT;														//Positon des nächsten Logeintrags
-	lp_a_stc_CmdLogArr	: ARRAY[1..lc_i_MaxSizeCmdLog] OF stc_FxAxisNCLogItem_V1;	//MotionCommand-Logging-Array
-
-END_VAR
 
 
 VAR CONSTANT
@@ -530,7 +545,7 @@ M_InDefinition();
 
 //----------------------------------------------------------
 //Aktionen
-io_Axis.ReadStatus();
+io_fb_Axis.ReadStatus();
 SUPER^.M_Execute(); //Aufruf Basisklasse
 A_General();
 
@@ -595,7 +610,7 @@ END_IF
 
 //----------------------------------------------------------
 //Aktuelle Uhrzeit auslesen
-l_fb_Time(
+l_fb_LocalSystemTime(
 	sNetID		:= , 
 	bEnable		:= TRUE, 
 	dwCycle		:= , 
@@ -675,16 +690,16 @@ o_stc_ItemInfo.by_State1:=0; 		//Achse inaktiv
 IF l_b_Error THEN
 	o_stc_ItemInfo.by_State1:=1;		//Achse im Fehlerzustand
 END_IF;
-IF o_b_Ready AND (NOT io_Axis.Status.Moving) THEN
+IF o_b_Ready AND (NOT io_fb_Axis.Status.Moving) THEN
 	o_stc_ItemInfo.by_State1:=2;		//Achse betriebsbereit, kein Auftrag aktiv 
 END_IF;
-IF io_Axis.Status.Operational AND io_Axis.Status.StandStill AND (NOT l_b_Error) THEN
+IF io_fb_Axis.Status.Operational AND io_fb_Axis.Status.StandStill AND (NOT l_b_Error) THEN
 	o_stc_ItemInfo.by_State1:=3;		//Achse im Stillstand
 END_IF;
-IF io_Axis.Status.Moving AND io_Axis.Status.PositiveDirection THEN
+IF io_fb_Axis.Status.Moving AND io_fb_Axis.Status.PositiveDirection THEN
 	o_stc_ItemInfo.by_State1:=4; 	//Achse in Bewegung, Drehrichtung positiv
 END_IF;
-IF io_Axis.Status.Moving AND io_Axis.Status.NegativeDirection THEN
+IF io_fb_Axis.Status.Moving AND io_fb_Axis.Status.NegativeDirection THEN
 	o_stc_ItemInfo.by_State1:=5; 	//Achse in Bewegung, Drehrichtung negativ
 END_IF
 
@@ -693,13 +708,13 @@ o_stc_ItemInfo.by_State2:=0;
 IF l_b_Error THEN
 	o_stc_ItemInfo.by_State2:=1;		//Achse im Fehlerzustand
 END_IF;
-IF NOT io_Axis.Status.Homed  THEN
+IF NOT io_fb_Axis.Status.Homed  THEN
 	o_stc_ItemInfo.by_State2:=2; 	//Referenzfahrt erforderlich
 END_IF;
-IF io_Axis.Status.HomingBusy THEN
+IF io_fb_Axis.Status.HomingBusy THEN
 	o_stc_ItemInfo.by_State2:=3; 	//Referenzfahrt aktiv
 END_IF;
-IF (io_Axis.Status.DiscreteMotion OR l_b_MotionBusy) AND (NOT io_Axis.Status.HomingBusy) THEN
+IF (io_fb_Axis.Status.DiscreteMotion OR l_b_MotionBusy) AND (NOT io_fb_Axis.Status.HomingBusy) THEN
 	o_stc_ItemInfo.by_State2:=4; 	//Positionierung aktiv
 END_IF;
 IF o_b_MovePosDone THEN
@@ -718,30 +733,30 @@ END_IF;
 o_dw_ErrID:=0;
 IF l_fb_MessageAxisErr.P_IsActive
 THEN
-	o_dw_ErrID := io_Axis.NcToPlc.ErrorCode;
+	o_dw_ErrID := io_fb_Axis.NcToPlc.ErrorCode;
 END_IF
 IF l_fb_MessageAxisCtrlErr.P_IsActive
 THEN
 	o_dw_ErrID := l_udi_FBErrCode;
 END_IF
 	
-o_b_Ready:=io_Axis.Status.Operational AND l_b_PowerStatus AND (NOT l_b_Error);
-o_b_HasRef:=io_Axis.Status.Homed;
+o_b_Ready:=io_fb_Axis.Status.Operational AND l_b_PowerStatus AND (NOT l_b_Error);
+o_b_HasRef:=io_fb_Axis.Status.Homed;
 //Achse im Stillstand Entweder wenn Stillstandsregelung aktiv, oder wenn Achse abgeschaltet
-o_b_Stopped:=io_Axis.Status.StandStill OR (NOT io_Axis.Status.Moving);
+o_b_Stopped:=io_fb_Axis.Status.StandStill OR (NOT io_fb_Axis.Status.Moving);
 
 //==========================================================
 //Allgemeine Achsfehler
 //==========================================================
 
 l_b_AxError:=FALSE; 
-IF io_Axis.Status.Error THEN
+IF io_fb_Axis.Status.Error THEN
 	//Achsfehler aktiv. Prüfen, ob es sich um einen Fehler handelt, der ausgeblendet werden soll.
 	l_b_AxError:=TRUE; 
 END_IF
 
 l_b_SOEError:=FALSE;
-IF io_Axis.Status.DriveDeviceError AND i_stc_Config.SOE_Axis THEN
+IF io_fb_Axis.Status.DriveDeviceError AND i_stc_Config.b_SOEAxis THEN
 	l_b_SOEError:=TRUE; 
 END_IF
 
@@ -757,11 +772,11 @@ IF l_b_ManualJogPos OR l_b_ManualJogNeg OR l_b_MCMoveRef THEN
 	//Handverfahren oder Referenzfahrt aktiv
 	o_b_InPos:=FALSE;
 END_IF
-IF io_Axis.Status.Moving  THEN
+IF io_fb_Axis.Status.Moving  THEN
 	//Achse in Bewegung 
 	o_b_InPos:=FALSE;
 END_IF
-IF (ABS(l_lr_MoveAbsPosLast-o_lr_ActPos) > i_stc_Config.nPosFenster) THEN
+IF (ABS(l_lr_MoveAbsPosLast-o_lr_ActPos) > i_stc_Config.lr_PosFenster) THEN
 	//Abweichung Istposition zu groß (z.B. durch manuelles verschieben) 
 	o_b_InPos:=FALSE;
 END_IF
@@ -787,12 +802,12 @@ IF l_b_Error OR ((l_udi_FBErrCode>0) AND (l_udi_FBErrCode<>18000)) THEN
 	o_b_OnPath:=FALSE;
 END_IF
 
-IF io_Axis.Status.Moving AND (NOT io_Axis.Status.Stopping) AND l_b_MotionNotReq AND (NOT l_b_Stop) THEN
+IF io_fb_Axis.Status.Moving AND (NOT io_fb_Axis.Status.Stopping) AND l_b_MotionNotReq AND (NOT l_b_Stop) THEN
 	//Achsverfahren über Twincat-Online-Anzeige
 	o_b_OnPath:=FALSE;
 END_IF
 
-l_fb_TonManualMoved(IN:=(ABS(o_stc_AxInf.lr_SetPos-o_lr_ActPos) > (i_stc_Config.nPosFenster*100)) AND l_b_MotionNotActive  AND o_b_Stopped, PT:=T#1S, Q=> , ET=> );
+l_fb_TonManualMoved(IN:=(ABS(o_stc_AxInf.lr_SetPos-o_lr_ActPos) > (i_stc_Config.lr_PosFenster*100)) AND l_b_MotionNotActive  AND o_b_Stopped, PT:=T#1S, Q=> , ET=> );
 IF l_fb_TonManualMoved.Q THEN
 	//Abweichung Istposition zu groß (z.B. durch manuelles verschieben) 
 	o_b_OnPath:=FALSE;
@@ -806,26 +821,26 @@ o_stc_AxInf.lr_ExtSetVel	:=0;
 o_stc_AxInf.lr_ExtSetAcc	:=0;
 IF l_b_ManualJogPos OR l_b_ManualJogNeg THEN
 	o_stc_AxInf.lr_ExtSetVel	:= l_lr_VelJog;
-	o_stc_AxInf.lr_ExtSetAcc	:= i_stc_Config.nJogModeAcc;
+	o_stc_AxInf.lr_ExtSetAcc	:= i_stc_Config.lr_JogModeAcc;
 END_IF
 IF l_b_MCMovePosAbs OR l_b_MCMoveFWD_BWD OR l_b_MCMovePosRel THEN
 	o_stc_AxInf.lr_ExtSetVel	:= l_lr_VelSoll;
 	o_stc_AxInf.lr_ExtSetAcc	:= l_lr_AccSoll;
 END_IF
-o_stc_AxInf.lr_ActAcc 		:= io_Axis.NcToPlc.ActAcc;
-o_stc_AxInf.lr_ActPos 		:= io_Axis.NcToPlc.ActPos;
-o_stc_AxInf.lr_ActVel 		:= io_Axis.NcToPlc.ActVelo;
-o_stc_AxInf.lr_SetAcc 		:= io_Axis.NcToPlc.SetAcc;
-o_stc_AxInf.lr_SetPos 		:= io_Axis.NcToPlc.SetPos;
-o_stc_AxInf.lr_SetVel 		:= io_Axis.NcToPlc.SetVelo;
-o_stc_AxInf.lr_PosDiff  	:= io_Axis.NcToPlc.PosDiff;
+o_stc_AxInf.lr_ActAcc 		:= io_fb_Axis.NcToPlc.ActAcc;
+o_stc_AxInf.lr_ActPos 		:= io_fb_Axis.NcToPlc.ActPos;
+o_stc_AxInf.lr_ActVel 		:= io_fb_Axis.NcToPlc.ActVelo;
+o_stc_AxInf.lr_SetAcc 		:= io_fb_Axis.NcToPlc.SetAcc;
+o_stc_AxInf.lr_SetPos 		:= io_fb_Axis.NcToPlc.SetPos;
+o_stc_AxInf.lr_SetVel 		:= io_fb_Axis.NcToPlc.SetVelo;
+o_stc_AxInf.lr_PosDiff  	:= io_fb_Axis.NcToPlc.PosDiff;
 o_stc_AxInf.b_Error			:= l_b_Error;
 o_stc_AxInf.udi_ErrorId		:= o_dw_ErrID;
 o_stc_AxInf.udi_ErrorSrc	:= l_udi_FBErrSource;
 o_stc_AxInf.b_HasRef 		:= o_b_HasRef;
 
-o_lr_ActPos	:= io_Axis.NcToPlc.ActPos;
-o_lr_ActVel	:= io_Axis.NcToPlc.ActVelo;
+o_lr_ActPos	:= io_fb_Axis.NcToPlc.ActPos;
+o_lr_ActVel	:= io_fb_Axis.NcToPlc.ActVelo;
 
 //==========================================================
 //Fehlermeldungen
@@ -876,7 +891,7 @@ IF l_b_MoveErrorRel THEN
 END_IF
 
 IF l_b_MoveErrorFWD_BWD THEN
-	l_udi_FBErrCode		:= l_b_MoveErrIDFWD_BWD;
+	l_udi_FBErrCode		:= l_udi_MoveErrIDFWD_BWD;
 	l_udi_FBErrSource	:= 22;
 END_IF
 
@@ -894,15 +909,15 @@ END_IF
 
 //----------------------------------------------------------
 //Überwachung Stillstand bzw. Maximalgeschwindigkeit  
-l_t_DelCheckStandStill := (i_stc_Config.nVzPowerOff*15)/10; //0.5-fache Reserve
+l_t_DelCheckStandStill := (i_stc_Config.t_VzPowerOff*15)/10; //0.5-fache Reserve
 l_fb_TonHandStandStill(IN:=l_stc_ControlPar.stc_SysInfo.b_ModeHand AND (NOT l_b_ModeAutoActive) AND l_b_HandStop, PT:=l_t_DelCheckStandStill, Q=> , ET=> );
 l_fb_TonAutoStandStill(IN:=l_stc_ControlPar.stc_SysInfo.b_ModeAuto AND (NOT l_b_ModeAutoActive) AND l_stc_ControlPar.b_PeriEnable, PT:=l_t_DelCheckStandStill, Q=> , ET=> );
 l_b_MovementNoCommand	:= FALSE;
 l_b_MovementNoAuto		:= FALSE;
 l_b_MovementSpeed		:= FALSE;
 
-IF NOT i_stc_Config.AxisInGroup AND (NOT l_b_OptimizeDriveViaNCWindow) THEN //kann verwendet werden, wenn die Achse direkt über das Twincat-NC-Fenster verfahren wird (zur Antriebsoptimierung) 
-	IF io_Axis.Status.Moving  AND l_stc_ControlPar.b_PeriEnable AND NOT (i_stc_Config.SlaveAxis AND io_Axis.Status.Coupled) THEN
+IF NOT i_stc_Config.b_AxisInGroup AND (NOT l_b_OptimizeDriveViaNCWindow) THEN //kann verwendet werden, wenn die Achse direkt über das Twincat-NC-Fenster verfahren wird (zur Antriebsoptimierung) 
+	IF io_fb_Axis.Status.Moving  AND l_stc_ControlPar.b_PeriEnable AND NOT (i_stc_Config.b_SlaveAxis AND io_fb_Axis.Status.Coupled) THEN
 		IF l_fb_TonHandStandStill.Q THEN
 			//Achse in Bewegung, obwohl kein Kommando aktiv
 			l_b_MovementNoCommand	:= TRUE;
@@ -919,7 +934,7 @@ IF NOT i_stc_Config.AxisInGroup AND (NOT l_b_OptimizeDriveViaNCWindow) THEN //ka
 
 	//Überwachung Maximalgeschwindigkeit im Testbetrieb (10% Reserve wegen eventuellen Überschwingern bei der Regelung)
 	IF i_b_TestMode AND l_stc_ControlPar.b_PeriEnable THEN
-		IF o_stc_AxInf.lr_ActVel > (DINT_TO_REAL(i_stc_Config.nMaxVelT1)*1.1) THEN
+		IF o_stc_AxInf.lr_ActVel > (DINT_TO_REAL(i_stc_Config.di_MaxVelT1)*1.1) THEN
 			//maximal zulässige Geschwindigkeit im T1-Betrieb überschritten
 			l_b_MovementSpeed	:= TRUE;
 			l_udi_FBErrCode		:= 0;
@@ -937,8 +952,8 @@ END_IF
 //Überwachung der Freigabebedingungen für Fahraufträge
 //==========================================================
 l_b_MoveEnable 				:= l_b_OpModeValid AND l_stc_ControlPar.b_PeriEnable AND i_b_Enable AND (NOT l_b_Stop);
-l_b_MoveManualJogNegEnable 	:= l_b_MoveEnable AND i_b_EnableNeg AND (NOT io_Axis.Status.SoftLimitMinExceeded) AND l_b_PowerStatus;
-l_b_MoveManualJogPosEnable 	:= l_b_MoveEnable AND i_b_EnablePos AND (NOT io_Axis.Status.SoftLimitMaxExceeded) AND l_b_PowerStatus;
+l_b_MoveManualJogNegEnable 	:= l_b_MoveEnable AND i_b_EnableNeg AND (NOT io_fb_Axis.Status.SoftLimitMinExceeded) AND l_b_PowerStatus;
+l_b_MoveManualJogPosEnable 	:= l_b_MoveEnable AND i_b_EnablePos AND (NOT io_fb_Axis.Status.SoftLimitMaxExceeded) AND l_b_PowerStatus;
 l_b_MovePosEnable 			:= l_b_MoveEnable AND (i_b_EnablePos OR i_b_EnableNeg);
 l_b_MoveRefEnable 			:= l_b_MoveEnable AND i_b_EnablePos AND i_b_EnableNeg;
 
@@ -948,7 +963,7 @@ l_b_MoveRefEnable 			:= l_b_MoveEnable AND i_b_EnablePos AND i_b_EnableNeg;
 //Einschaltdauer (Achse in Bewegung)
 l_fb_CountSecOn(
 	io_di_Count		:= l_di_DurOnSec,
-	i_b_Set			:=		io_Axis.Status.Moving
+	i_b_Set			:=		io_fb_Axis.Status.Moving
 						AND l_b_OpModeValid
 						AND l_stc_ControlPar.b_PeriEnable,
 	i_stc_TimeInfo	:= l_stc_ControlPar.stc_TimeInfo);
@@ -957,17 +972,17 @@ IF l_di_DurOnSec>DINT#3600 THEN
 	l_di_DurOnSec:=l_di_DurOnSec-DINT#3600;
 END_IF
 //Zurückgelegter Weg
-IF io_Axis.Status.Moving AND l_b_OpModeValid AND o_b_HasRef THEN
+IF io_fb_Axis.Status.Moving AND l_b_OpModeValid AND o_b_HasRef THEN
 	IF NOT l_b_PosLastValid THEN
 		//Speichern der aktuellen Position bei Bewegungsstart		
-		l_lr_PosLast:=io_Axis.NcToPlc.ActPos;
+		l_lr_PosLast:=io_fb_Axis.NcToPlc.ActPos;
 		l_lr_DistanceMM:=0;
 		l_b_PosLastValid:=TRUE;
 	END_IF
-	IF l_b_PosLastValid AND (ABS(l_lr_PosLast-io_Axis.NcToPlc.ActPos) > lc_i_MinAxPosDiff) THEN
-		l_lr_DistanceMM := l_lr_DistanceMM + ABS(l_lr_PosLast-io_Axis.NcToPlc.ActPos);
+	IF l_b_PosLastValid AND (ABS(l_lr_PosLast-io_fb_Axis.NcToPlc.ActPos) > lc_i_MinAxPosDiff) THEN
+		l_lr_DistanceMM := l_lr_DistanceMM + ABS(l_lr_PosLast-io_fb_Axis.NcToPlc.ActPos);
 		
-			CASE i_stc_Config.nAxType OF 	
+			CASE i_stc_Config.i_AxType OF 	
 				0: //lineare Achse, prüfen, ob 1m Verfahrweg überschritten wurde
 					IF l_lr_DistanceMM > 1000 THEN
 						lp_di_DistanceM	:= lp_di_DistanceM + 1; 
@@ -983,7 +998,7 @@ IF io_Axis.Status.Moving AND l_b_OpModeValid AND o_b_HasRef THEN
 				
 			END_CASE
 			
-		l_lr_PosLast:=io_Axis.NcToPlc.ActPos;
+		l_lr_PosLast:=io_fb_Axis.NcToPlc.ActPos;
 	END_IF
 ELSE
 	l_b_PosLastValid:=FALSE;
@@ -1078,12 +1093,12 @@ l_b_SollPosChanged	:= i_lr_PosModePosAbs <> l_lr_PosModePosLastAbs; //Signalisie
 
 l_fb_HandFuncJog(
 	i_stc_ControlPar		:= l_stc_ControlPar,
-	i_i_FuncNoCompare		:= i_stc_Config.nHandFuncNoStart,
+	i_i_FuncNoCompare		:= i_stc_Config.i_HandFuncNoStart,
 	i_b_IgnoreHandActive	:= FALSE);
 		
-l_lr_HandFuncPos(
+l_fb_HandFuncPos(
 	i_stc_ControlPar		:= l_stc_ControlPar,
-	i_i_FuncNoCompare		:= i_stc_Config.nHandFuncNoStart + 1,
+	i_i_FuncNoCompare		:= i_stc_Config.i_HandFuncNoStart + 1,
 	i_b_IgnoreHandActive	:= FALSE);
 
 l_b_HandStop := l_b_HandStop;
@@ -1092,10 +1107,10 @@ l_b_HandStop := l_stc_ControlPar.stc_SysInfo.b_ModeHand AND ((l_fb_HandFuncJog.o
 												l_fb_HandFuncJog.o_b_Action1 OR
 												l_fb_HandFuncJog.o_b_Action2 OR
 												l_fb_HandFuncJog.o_b_Action3 OR
-												l_lr_HandFuncPos.o_b_Action0 OR
-												l_lr_HandFuncPos.o_b_Action1 OR
-												l_lr_HandFuncPos.o_b_Action2 OR
-												l_lr_HandFuncPos.o_b_Action3 OR
+												l_fb_HandFuncPos.o_b_Action0 OR
+												l_fb_HandFuncPos.o_b_Action1 OR
+												l_fb_HandFuncPos.o_b_Action2 OR
+												l_fb_HandFuncPos.o_b_Action3 OR
 												i_b_JogBackard OR
 												i_b_JogForward OR
 												i_b_HandMovePos) = FALSE);
@@ -1106,8 +1121,8 @@ l_b_ManualJogPos:=l_fb_HandFuncJog.o_b_Action2 OR l_fb_HandFuncJog.o_b_Action3 O
 
 
 //Fahraufträge (Zielposition, Referenzfahrt)
-l_b_ManualMovePos:=l_lr_HandFuncPos.o_b_Action0 OR l_lr_HandFuncPos.o_b_Action1 OR i_b_HandMovePos;;
-l_b_ManualMoveRef:=l_lr_HandFuncPos.o_b_Action3;
+l_b_ManualMovePos:=l_fb_HandFuncPos.o_b_Action0 OR l_fb_HandFuncPos.o_b_Action1 OR i_b_HandMovePos;;
+l_b_ManualMoveRef:=l_fb_HandFuncPos.o_b_Action3;
 
 //Handfunktion auf Verriegelung prüfen; ggf. wieder zurücksetzen und Meldung anzeigen
 IF l_b_ManualJogNeg AND (NOT l_b_MoveManualJogNegEnable) THEN
@@ -1136,20 +1151,20 @@ END_IF;
 
 l_fb_TonDelayPowerOn(
 	IN	:= i_b_EnablePower, 
-	PT	:= i_stc_Config.nVzPowerOn, 
+	PT	:= i_stc_Config.t_VzPowerOn, 
 	Q	=> , 
 	ET	=> );
 
 l_fb_TofEnable(
 	IN	:= l_fb_TonDelayPowerOn.Q AND l_stc_ControlPar.b_PeriEnable AND l_b_OpModeValid AND NOT l_b_Error, 
-	PT	:= i_stc_Config.nVzPowerOff, 
+	PT	:= i_stc_Config.t_VzPowerOff, 
 	Q	=> , 
 	ET	=> );
 
-IF NOT i_stc_Config.AxisInGroup THEN	
+IF NOT i_stc_Config.b_AxisInGroup THEN	
 	
 	l_fb_Power(
-		Axis			:= io_Axis, 
+		Axis			:= io_fb_Axis, 
 		Enable			:= l_fb_TofEnable.Q, 
 		Enable_Positive	:= i_b_EnablePos, 
 		Enable_Negative	:= i_b_EnableNeg, 
@@ -1166,8 +1181,6 @@ END_IF
 //==========================================================
 //Achs-Reset NC-Fehler (notwendig im Fehlerfall)
 //==========================================================
-//Todo Autoquittierung von Fehler 18000 benötigt?
-//in V8 von TMr vorhanden
 
 l_fb_TpReset1(
 	IN	:= (l_stc_ControlPar.stc_SysInfo.b_MsgConfirm AND l_b_AxError) OR l_b_EXT_ReqQuitNCError, 
@@ -1177,7 +1190,7 @@ l_fb_TpReset1(
 
 
 l_fb_Reset(
-	Axis	:= io_Axis, 
+	Axis	:= io_fb_Axis, 
 	Execute	:= l_fb_TpReset1.Q, 
 	Done	=> , 
 	Busy	=> , 
@@ -1199,7 +1212,7 @@ l_fb_SOEReset(
 	sNetId		:= , 
 	bExecute	:= l_fb_TpReset2.Q, 
 	tTimeout	:= , 
-	Axis		:= io_Axis.NcToPlc, 
+	Axis		:= io_fb_Axis.NcToPlc, 
 	bBusy		=> , 
 	bError		=> , 
 	iAdsErrId	=> , 
@@ -1230,25 +1243,48 @@ CASE i_by_RefMode OF
 	
 	1: //Force Calibration
 		l_fb_Home.HomingMode := MC_HomingMode.MC_ForceCalibration;
-		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_DEFAULT;
 		
 	2: //Defaul Homing
 		l_fb_Home.HomingMode := MC_HomingMode.MC_DefaultHoming;
-		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_DEFAULT;
-		
+
 	3: //Direct
 		l_fb_Home.HomingMode := MC_HomingMode.MC_Direct;
-		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_DEFAULT;
-		
+
 	4: //Blockreferenzierung 
 		//Wird Extra Baustein Verwendet
 		l_fb_Home.HomingMode := MC_HomingMode.MC_ForceCalibration;
-		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_DEFAULT;
-	
+
 	99: //Reset Calibration
 		l_fb_Home.HomingMode := MC_HomingMode.MC_ResetCalibration;
+
+END_CASE
+
+CASE i_b_EncRefMode OF
+	
+	0: 	//Default
 		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_DEFAULT;
+	
+	1:	//PlcCam
+		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_PLCCAM;
+	
+	2:	//HardwareSync
+		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_HARDWARESYNC;	
+	
+	3:	//HardwareLatchPos
+		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_HARDWARELATCHPOS;		
+	
+	4:	//HardwareLatchNeg
+		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_HARDWARELATCHNEG;		
+	
+	5:	//SoftwareSync
+		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_SOFTWARESYNC;		
 		
+	6:	//SoftDriveLatchPos
+		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_SOFTDRIVELATCHPOS;			
+		
+	7:	//SoftDriveLatchNeg
+		l_fb_Home.Options.ReferenceMode :=  ENCODERREFERENCEMODE_SOFTDRIVELATCHNEG;			
+	
 END_CASE
 
 
@@ -1275,7 +1311,7 @@ END_CASE
 //=================================================================================
 
 l_fb_Home(
-	Axis			:= io_Axis, 
+	Axis			:= io_fb_Axis, 
 	Execute			:= l_b_MCMoveRef AND (i_by_RefMode >= 0) AND (i_by_RefMode <= 3) AND l_b_PowerStatus AND l_b_MoveRefEnable, 
 	Position		:= i_lr_RefPosition, 
 	HomingMode		:= , 
@@ -1291,21 +1327,21 @@ l_fb_Home(
 
 	
 l_fb_HomeStepBlock(
-	Axis					:= io_Axis, 
+	Axis					:= io_fb_Axis, 
 	Parameter				:= l_stc_HomingParam, 
 	Execute					:= l_b_MCMoveRef AND (i_by_RefMode = 4) AND l_b_PowerStatus AND l_b_MoveRefEnable, 
 	Direction				:= , 
-	Velocity				:= i_stc_Config.nRefBlockVel, 
-	Acceleration			:= i_stc_Config.nRefBlockAcc, 
-	Deceleration			:= i_stc_Config.nRefBlockDec, 
-	Jerk					:= i_stc_Config.nRefBlockJerk, 
+	Velocity				:= i_stc_Config.lr_RefBlockVel, 
+	Acceleration			:= i_stc_Config.lr_RefBlockAcc, 
+	Deceleration			:= i_stc_Config.lr_RefBlockDec, 
+	Jerk					:= i_stc_Config.lr_RefBlockJerk, 
 	SetPosition				:= i_lr_RefPosition, 
-	DetectionVelocityLimit	:= i_stc_Config.nRefBlockVelLimit, 
-	DetectionVelocityTime	:= i_stc_Config.nRefBlockVelTime, 
-	TimeLimit				:= i_stc_Config.nRefBlockTimeLimit, 
-	DistanceLimit			:= i_stc_Config.nRefBlockDistanceLimit, 
-	TorqueLimit				:= i_stc_Config.nRefBlockTorqueLimit, 
-	TorqueTolerance			:= i_stc_Config.nRefBlockTorqueTol, 
+	DetectionVelocityLimit	:= i_stc_Config.lr_RefBlockVelLimit, 
+	DetectionVelocityTime	:= i_stc_Config.t_RefBlockVelTime, 
+	TimeLimit				:= i_stc_Config.t_RefBlockTimeLimit, 
+	DistanceLimit			:= i_stc_Config.lr_RefBlockDistanceLimit, 
+	TorqueLimit				:= i_stc_Config.lr_RefBlockTorqueLimit, 
+	TorqueTolerance			:= i_stc_Config.lr_RefBlockTorqueTol, 
 	BufferMode				:= , 
 	Options					:= , 
 	Done					=> , 
@@ -1319,14 +1355,14 @@ l_fb_HomeStepBlock(
 l_fb_FtrigStepBlockBusy(CLK := l_fb_HomeStepBlock.Busy);
 	
 l_fb_FinishHoming(
-	Axis			:= io_Axis, 
+	Axis			:= io_fb_Axis, 
 	Parameter		:= l_stc_HomingParam, 
 	Execute			:= l_fb_HomeStepBlock.Done OR l_fb_FtrigStepBlockBusy.Q, 
 	Distance		:= i_lr_RefMoveBack, 
-	Velocity		:= i_stc_Config.nRefBlockVel, 
-	Acceleration	:= i_stc_Config.nRefBlockAcc, 
-	Deceleration	:= i_stc_Config.nRefBlockDec, 
-	Jerk			:= i_stc_Config.nRefBlockJerk, 
+	Velocity		:= i_stc_Config.lr_RefBlockVel, 
+	Acceleration	:= i_stc_Config.lr_RefBlockAcc, 
+	Deceleration	:= i_stc_Config.lr_RefBlockDec, 
+	Jerk			:= i_stc_Config.lr_RefBlockJerk, 
 	BufferMode		:= , 
 	Options			:= , 
 	Done			=> , 
@@ -1376,21 +1412,21 @@ END_IF
 //Geschwindigkeit setzen
 //=================================================================================
 // Handverfahren nur durch Override reduzieren
-l_lr_VelJog := i_stc_Config.nMaxVelT1; 
+l_lr_VelJog := i_stc_Config.di_MaxVelT1; 
 
 //=================================================================================
 //Aufruf Baustein
 //=================================================================================
 
 l_fb_MoveManual(
-	Axis			:= io_Axis, 
+	Axis			:= io_fb_Axis, 
 	JogForward		:= l_b_ManualJogPos, 
 	JogBackwards	:= l_b_ManualJogNeg, 
 	Mode			:= MC_JOGMODE_CONTINOUS, 
 	Position		:= , 
 	Velocity		:= l_lr_VelJog, 
-	Acceleration	:= i_stc_Config.nJogModeAcc, 
-	Deceleration	:= i_stc_Config.nJogModeAcc, 
+	Acceleration	:= i_stc_Config.lr_JogModeAcc, 
+	Deceleration	:= i_stc_Config.lr_JogModeAcc, 
 	Jerk			:= , 
 	Done			=> l_b_MoveDoneMan, 
 	Busy			=> l_b_MoveBusyMan, 
@@ -1464,7 +1500,7 @@ l_a_fb_MoveAbs[3].Execute 	:= i_b_Enable AND l_b_MCMovePosAbs AND (l_i_ActMovePo
 FOR l_i_I := 1 TO 3 DO
 	
 	l_a_fb_MoveAbs[l_i_I](
-		Axis			:= io_Axis, 
+		Axis			:= io_fb_Axis, 
 		Execute			:= , 
 		Position		:= i_lr_PosModePosAbs, 
 		Velocity		:= l_lr_VelSoll, 
@@ -1577,7 +1613,7 @@ END_IF
 //=================================================================================
 
 l_fb_MoveAxisRel(	 
-	Axis 			:= io_Axis,
+	Axis 			:= io_fb_Axis,
 	Execute 		:= i_b_Enable AND l_b_MCMovePosRel AND l_b_GeneralExecute,
 	Distance 		:= i_lr_PosModePosRel,
 	Velocity 		:= l_lr_VelSoll,
@@ -1657,7 +1693,7 @@ END_IF
 //=================================================================================
 
 l_fb_MoveAutoFWD_BWD(
-	Axis			:= io_Axis, 
+	Axis			:= io_fb_Axis, 
 	JogForward		:= l_b_ModeAutoActive AND i_b_AutoMoveFWD AND NOT i_b_AutoMoveBWD  AND (NOT l_b_Stop) AND l_b_PowerStatus, 
 	JogBackwards	:= l_b_ModeAutoActive AND NOT i_b_AutoMoveFWD AND i_b_AutoMoveBWD  AND (NOT l_b_Stop) AND l_b_PowerStatus, 
 	Mode			:= MC_JOGMODE_CONTINOUS, 
@@ -1671,7 +1707,7 @@ l_fb_MoveAutoFWD_BWD(
 	Active			=> l_b_MoveActiveFWD_BWD, 
 	CommandAborted	=> , 
 	Error			=> l_b_MoveErrorFWD_BWD, 
-	ErrorID			=> l_b_MoveErrIDFWD_BWD);
+	ErrorID			=> l_udi_MoveErrIDFWD_BWD);
 	
 l_b_MovePosDoneFWD_BWD:= l_b_MCMoveFWD_BWD AND l_b_MoveDoneFWD_BWD AND (NOT l_b_MoveBusyFWD_BWD);
 
@@ -1757,13 +1793,13 @@ END_FOR
 //Aufruf Baustein
 //=================================================================================
 
-IF NOT i_stc_Config.AxisInGroup THEN
+IF NOT i_stc_Config.b_AxisInGroup THEN
 
 	l_fb_Stop(
-		Axis			:= io_Axis, 
+		Axis			:= io_fb_Axis, 
 		Execute			:= l_b_Stop, 
-		Deceleration	:= i_stc_Config.nStopDec, 
-		Jerk			:= i_stc_Config.nStopJerk, 
+		Deceleration	:= i_stc_Config.lr_StopDec, 
+		Jerk			:= i_stc_Config.lr_StopJerk, 
 		Options			:= , 
 		Done			=> l_b_MoveStopDone, 
 		Busy			=> l_b_MoveStopBusy, 
@@ -1781,7 +1817,7 @@ END_IF
 //TON_StopAutoReset -> Automatisches Zurücksetzen des Stop-Signals im Fehlerfall
 
 l_fb_TonStopDoneStd(
-	IN	:= l_b_Stop AND NOT io_Axis.Status.Moving AND (l_b_MoveStopDone OR l_b_StopErr OR i_stc_Config.AxisInGroup), 
+	IN	:= l_b_Stop AND NOT io_fb_Axis.Status.Moving AND (l_b_MoveStopDone OR l_b_StopErr OR i_stc_Config.b_AxisInGroup), 
 	PT	:= T#100MS, 
 	Q	=> , 
 	ET	=> );
@@ -1843,14 +1879,14 @@ IF NOT l_b_FirstCycle AND l_b_ReadDone AND NOT l_fb_WriteParamLREAL.Error AND NO
 	l_b_EnableAuto := FALSE;
 
 	//Prüfe Softwareendschalter aktiv Min und Schreibe Parameter ggf.
-	IF ((l_stc_ParamAxis.bEncEnableSoftEndMinControl <> 1) AND ((i_stc_Config.nAxType = 0) OR (i_stc_Config.nAxType = 2)) OR (l_stc_ParamAxis.bEncEnableSoftEndMinControl <> 0) AND (i_stc_Config.nAxType = 1)) AND NOT l_b_WriteParamBool THEN
+	IF ((l_stc_ParamAxis.bEncEnableSoftEndMinControl <> 1) AND ((i_stc_Config.i_AxType = 0) OR (i_stc_Config.i_AxType = 2)) OR (l_stc_ParamAxis.bEncEnableSoftEndMinControl <> 0) AND (i_stc_Config.i_AxType = 1)) AND NOT l_b_WriteParamBool THEN
 		l_i_ParamNumberBool := EnableLimitNeg;
 		
-		IF (i_stc_Config.nAxType = 0) OR (i_stc_Config.nAxType = 2) THEN
+		IF (i_stc_Config.i_AxType = 0) OR (i_stc_Config.i_AxType = 2) THEN
 			l_b_ParamValueBool := TRUE;
 		END_IF
 		
-		IF (i_stc_Config.nAxType = 1) THEN
+		IF (i_stc_Config.i_AxType = 1) THEN
 			l_b_ParamValueBool := FALSE;
 		END_IF		
 		
@@ -1859,14 +1895,14 @@ IF NOT l_b_FirstCycle AND l_b_ReadDone AND NOT l_fb_WriteParamLREAL.Error AND NO
 	END_IF
 
 	//Prüfe Softwareendschalter aktiv Max und Schreibe Parameter ggf.
-	IF ((l_stc_ParamAxis.bEncEnableSoftEndMaxControl <> 1) AND ((i_stc_Config.nAxType = 0) OR (i_stc_Config.nAxType = 2)) OR (l_stc_ParamAxis.bEncEnableSoftEndMaxControl <> 0) AND (i_stc_Config.nAxType = 1)) AND NOT l_b_WriteParamBool THEN
+	IF ((l_stc_ParamAxis.bEncEnableSoftEndMaxControl <> 1) AND ((i_stc_Config.i_AxType = 0) OR (i_stc_Config.i_AxType = 2)) OR (l_stc_ParamAxis.bEncEnableSoftEndMaxControl <> 0) AND (i_stc_Config.i_AxType = 1)) AND NOT l_b_WriteParamBool THEN
 		l_i_ParamNumberBool := EnableLimitPos;
 		
-		IF (i_stc_Config.nAxType = 0) OR (i_stc_Config.nAxType = 2) THEN
+		IF (i_stc_Config.i_AxType = 0) OR (i_stc_Config.i_AxType = 2) THEN
 			l_b_ParamValueBool := TRUE;
 		END_IF
 		
-		IF (i_stc_Config.nAxType = 1) THEN
+		IF (i_stc_Config.i_AxType = 1) THEN
 			l_b_ParamValueBool := FALSE;
 		END_IF		
 		
@@ -1964,13 +2000,13 @@ IF l_b_IBN_ModeActive AND l_b_ReadDone AND NOT l_fb_WriteParamLREAL.Error AND NO
 		l_lr_SoftEndMaxOld := l_stc_ParamAxis.fEncSoftEndMax;
 		
 		//Wenn größer als Erlaubt Maximum Setzen
-		IF (lp_lr_EncSoftEndMaxSet >= i_stc_Config.nPosSoftEndMax) THEN
-			lp_lr_EncSoftEndMaxSet := i_stc_Config.nPosSoftEndMax;
+		IF (lp_lr_EncSoftEndMaxSet >= i_stc_Config.lr_PosSoftEndMax) THEN
+			lp_lr_EncSoftEndMaxSet := i_stc_Config.lr_PosSoftEndMax;
 		END_IF
 		
 		//Wenn kleiner als Erlaubt Minimum Setzen
-		IF (lp_lr_EncSoftEndMaxSet <= i_stc_Config.nPosSoftEndMin) THEN
-			lp_lr_EncSoftEndMaxSet := i_stc_Config.nPosSoftEndMin;
+		IF (lp_lr_EncSoftEndMaxSet <= i_stc_Config.r_PosSoftEndMin) THEN
+			lp_lr_EncSoftEndMaxSet := i_stc_Config.r_PosSoftEndMin;
 		END_IF		
 		
 		l_lr_ParamValueLREAL := lp_lr_EncSoftEndMaxSet;	
@@ -1985,13 +2021,13 @@ IF l_b_IBN_ModeActive AND l_b_ReadDone AND NOT l_fb_WriteParamLREAL.Error AND NO
 		l_lr_SoftEndMinOld := l_stc_ParamAxis.fEncSoftEndMin;
 		
 		//Wenn größer als Erlaubt Maximum Setzen
-		IF (lp_lr_EncSoftEndMinSet >= i_stc_Config.nPosSoftEndMax) THEN
-			lp_lr_EncSoftEndMinSet := i_stc_Config.nPosSoftEndMax;
+		IF (lp_lr_EncSoftEndMinSet >= i_stc_Config.lr_PosSoftEndMax) THEN
+			lp_lr_EncSoftEndMinSet := i_stc_Config.lr_PosSoftEndMax;
 		END_IF
 		
 		//Wenn kleiner als Erlaubt Minimum Setzen
-		IF (lp_lr_EncSoftEndMinSet <= i_stc_Config.nPosSoftEndMin) THEN
-			lp_lr_EncSoftEndMinSet := i_stc_Config.nPosSoftEndMin;
+		IF (lp_lr_EncSoftEndMinSet <= i_stc_Config.r_PosSoftEndMin) THEN
+			lp_lr_EncSoftEndMinSet := i_stc_Config.r_PosSoftEndMin;
 		END_IF		
 		
 		l_lr_ParamValueLREAL := lp_lr_EncSoftEndMinSet;	
@@ -2089,7 +2125,7 @@ l_b_EnableHandFunction	:= l_stc_ControlPar.stc_SysInfo.b_ModeHand AND NOT l_stc_
 
 l_fb_HandFuncSetOffsetEnc(
 	i_stc_ControlPar		:= l_stc_ControlPar, 
-	i_i_FuncNoCompare		:= i_stc_Config.nHandFuncNoStart + 2, 
+	i_i_FuncNoCompare		:= i_stc_Config.i_HandFuncNoStart + 2, 
 	i_b_IgnoreHandActive	:= TRUE, 
 	o_b_Action0				=> , 
 	o_b_Action1				=> , 
@@ -2102,7 +2138,7 @@ l_fb_HandFuncSetOffsetEnc(
 
 l_fb_ReadParam(
 	Parameter	:= l_stc_ParamAxis, 
-	Axis		:= io_Axis, 
+	Axis		:= io_fb_Axis, 
 	Execute		:= l_b_ReadParam, 
 	Done		=> , 
 	Busy		=> , 
@@ -2114,7 +2150,7 @@ l_fb_ReadParam(
 //==========================================================
 
 l_fb_WriteParamBool(
-	Axis			:= io_Axis, 
+	Axis			:= io_fb_Axis, 
 	Execute			:= l_b_WriteParamBool, 
 	ParameterNumber	:= l_i_ParamNumberBool, 
 	Value			:= l_b_ParamValueBool, 
@@ -2128,7 +2164,7 @@ l_fb_WriteParamBool(
 //==========================================================
 
 l_fb_WriteParamLREAL(
-	Axis			:= io_Axis, 
+	Axis			:= io_fb_Axis, 
 	Execute			:= l_b_WriteParamLREAL, 
 	ParameterNumber	:= l_i_ParamNumberLREAL, 
 	Value			:= l_lr_ParamValueLREAL, 
@@ -2139,6 +2175,94 @@ l_fb_WriteParamLREAL(
 ]]></ST>
       </Implementation>
     </Action>
+    <Method Name="M_ExecExtCommand" Id="{189ab6a7-3eea-47b5-a48a-da5dfde97f7f}">
+      <Declaration><![CDATA[METHOD M_ExecExtCommand : BOOL
+VAR_INPUT
+	i_stc_CMD: stc_FxExtCmdParam;
+END_VAR
+VAR_OUTPUT
+	o_b_Ready: BOOL;
+	o_i_ErrCode: INT;
+END_VAR
+VAR
+	l_b_Ok: BOOL;
+	l_stc_MovePar : stc_FxAxisNCMovePar;
+	//Struktur sMovePar : =Fx_AxisNCMovePar;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Ausführung eines Kommandos via ExtCmd-Schnittstelle  
+o_b_Ready := FALSE;
+o_i_ErrCode := gvFxExtCmd.gc_i_CmdRetSuccess;
+
+l_b_Ok := i_stc_CMD.i_CompItemType=gvFxExtCmd.gc_i_CompItemTypeAxis;
+IF NOT l_b_Ok THEN
+	o_i_ErrCode := gvFxExtCmd.gc_i_CmdRetErrInvalidItemType;
+END_IF
+
+IF l_b_Ok THEN
+	IF NOT i_b_AutoActive THEN
+		l_b_Ok:=FALSE;
+		o_i_ErrCode := gvFxExtCmd.gc_i_CmdRetErrAutoInactive;	
+	END_IF
+END_IF
+
+l_stc_MovePar.lr_Vel := TO_LREAL(i_stc_CMD.a_i_ParamInt[1]);
+l_stc_MovePar.lr_Acc := TO_LREAL(i_stc_CMD.a_i_ParamInt[2]);
+l_stc_MovePar.lr_Dec := TO_LREAL(i_stc_CMD.a_i_ParamInt[3]);
+l_stc_MovePar.lr_Jerk := TO_LREAL(i_stc_CMD.a_i_ParamInt[4]);
+	
+//Zuweisung MovePar
+IF i_stc_CMD.b_MoveAbsolut THEN	
+	M_SetMoveParAbsolut(i_stc_MovePar:=l_stc_MovePar);
+ELSE
+	M_SetMoveParPercent(l_stc_MovePar:=l_stc_MovePar);
+END_IF;
+	
+IF l_b_Ok THEN
+	CASE i_stc_CMD.i_ItemCmd OF
+		//Move Forward
+		gvFxExtCmd.gc_i_CompItemAxisCmdFw: 			
+			o_b_Ready := M_MoveFWD();
+			
+		//Move Backward	
+		gvFxExtCmd.gc_i_CompItemAxisCmdBw:
+			o_b_Ready := M_MoveBWD();
+		
+		//absolutes positionieren
+		gvFxExtCmd.gc_i_CompItemAxisCmdMoveAbs:
+			IF i_stc_CMD.b_WaitForExecuted THEN
+				o_b_Ready := M_MovePosAbs(i_lr_PosSoll := i_stc_CMD.a_r_ParamReal[1],i_i_Blending := i_stc_CMD.a_i_ParamInt[5]);
+			ELSE
+				//Positionierung ohne Überprüfung Position erreicht, erneut Positionieren erforderlich um Position gegen zu prüfen
+				M_MovePosAbs(i_lr_PosSoll := i_stc_CMD.a_r_ParamReal[1],i_i_Blending := i_stc_CMD.a_i_ParamInt[5]);
+				o_b_Ready := TRUE;
+			END_IF;		
+		
+		//relatives positionieren	
+		gvFxExtCmd.gc_i_CompItemAxisCmdMoveRel:		
+			o_b_Ready := M_MovePosRel(i_lr_PosSoll := i_stc_CMD.a_r_ParamReal[1]);
+		
+		//Achse auf Drehmoment stoppen	
+		gvFxExtCmd.gc_i_CompItemAxisCmdMoveTorque:				
+			o_b_Ready := M_MovePosTorque(i_lr_PosSoll:= i_stc_CMD.a_r_ParamReal[1],io_b_TorqueReached := i_stc_CMD.a_b_ParamBool[1],i_r_MaxTorque := i_stc_CMD.a_r_ParamReal[2]);
+		
+		//Referenzfahrt durchführen		
+		gvFxExtCmd.gc_i_CompItemAxisCmdMoveRef:				
+			o_b_Ready := M_MoveRef(i_by_ReferenceMode:=INT_TO_BYTE(i_stc_CMD.a_i_ParamInt[2]),i_by_EncoderReferenceMode:= 0,i_by_ReferenceSearchDirection:=INT_TO_BYTE(i_stc_CMD.a_i_ParamInt[3]),i_lr_ReferenceMoveBack:=REAL_TO_LREAL(i_stc_CMD.a_r_ParamReal[3]));
+		
+		//Stop	
+		gvFxExtCmd.gc_i_CompItemAxisCmdStop:			
+			o_b_Ready := M_MoveStop();			
+	ELSE
+		l_b_Ok:=FALSE;
+		o_i_ErrCode := gvFxExtCmd.gc_i_CmdRetErrInvalidItemCmd;
+	END_CASE
+END_IF
+	
+M_ExecExtCommand:=l_b_Ok;
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="M_GetBMK" Id="{d2f3e681-fec1-4ba1-aa6a-062c57f7a144}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode, um BMK der Ein- und Ausgangsreferenzen auszulesen
 METHOD PROTECTED M_GetBMK : BOOL
@@ -2257,7 +2381,7 @@ CASE l_i_CurrentVar OF
 	1:	// Endlage Ein
 		l_fb_ExtractBMKInfo(i_any_Variable := i_ref_b_RefSensor);
 	2:	// Endlage Aus                        
-		l_fb_ExtractBMKInfo(i_any_Variable := io_Axis);
+		l_fb_ExtractBMKInfo(i_any_Variable := io_fb_Axis);
 	ELSE
 		l_fb_ExtractBMKInfo();
 END_CASE]]></ST>
@@ -2326,7 +2450,7 @@ END_IF
 //Neue Funktionen müssen hier hinzugefügt werden
 IF l_b_MCMovePosAbs OR l_b_MCMoveFWD_BWD OR l_b_MCMovePosRel OR l_b_MCMoveRef THEN
 	l_lr_Override:=l_i_SetOverride;
-	IF l_lr_HandFuncPos.o_b_Action0 AND NOT l_b_MCMoveFWD_BWD THEN
+	IF l_fb_HandFuncPos.o_b_Action0 AND NOT l_b_MCMoveFWD_BWD THEN
 		l_lr_Override:=l_lr_Override*0.1; //langsames Positionieren
 	END_IF;
 END_IF
@@ -2348,10 +2472,10 @@ l_lr_OvLast:=l_i_SetOverride;]]></ST>
 
 //Beim manuellen Positionieren oder Handverfahren wird auf die Handfahrgeschwindigkeit bezogen
 IF l_b_ManualMovePos OR l_b_ManualMoveRef OR i_b_TestMode THEN	
-	l_lr_VelSoll	:= i_stc_Config.nMaxVelT1;
-	l_lr_AccSoll	:= i_stc_Config.nAccDecMax100;
-	l_lr_DecSoll	:= i_stc_Config.nAccDecMax100;
-	l_lr_JerkSoll	:= i_stc_Config.nJerkMax100;
+	l_lr_VelSoll	:= i_stc_Config.di_MaxVelT1;
+	l_lr_AccSoll	:= i_stc_Config.lr_AccDecMax100;
+	l_lr_DecSoll	:= i_stc_Config.lr_AccDecMax100;
+	l_lr_JerkSoll	:= i_stc_Config.lr_JerkMax100;
 ELSE
 	
 	//-----------------------------------------------------------
@@ -2376,10 +2500,10 @@ ELSE
 	//Auswahl ob Parameter Absolut Verwendet werden sollen oder Prozentual
 	IF i_b_MoveParamMode THEN
 		//Absolut	
-		l_lr_VelSoll	:= LIMIT(0,i_lr_PosModeVel,i_stc_Config.nVelMax100); 
-		l_lr_AccSoll	:= LIMIT(0,i_lr_PosModeAcc,i_stc_Config.nAccDecMax100); 
-		l_lr_DecSoll	:= LIMIT(0,i_lr_PosModeDec,i_stc_Config.nAccDecMax100); 
-		l_lr_JerkSoll	:= LIMIT(0,i_lr_PosModeJerk,i_stc_Config.nJerkMax100); 
+		l_lr_VelSoll	:= LIMIT(0,i_lr_PosModeVel,i_stc_Config.lr_VelMax100); 
+		l_lr_AccSoll	:= LIMIT(0,i_lr_PosModeAcc,i_stc_Config.lr_AccDecMax100); 
+		l_lr_DecSoll	:= LIMIT(0,i_lr_PosModeDec,i_stc_Config.lr_AccDecMax100); 
+		l_lr_JerkSoll	:= LIMIT(0,i_lr_PosModeJerk,i_stc_Config.lr_JerkMax100); 
 
 	ELSE
 		//Prozentual	
@@ -2388,17 +2512,17 @@ ELSE
 		l_lr_DecSoll	:= LIMIT(0,l_lr_DecSoll,100);
 		l_lr_JerkSoll	:= LIMIT(0,l_lr_JerkSoll,100);
 	
-		IF i_stc_Config.nVelMax100 > 0 THEN
-			l_lr_VelSoll := (i_stc_Config.nVelMax100 * l_lr_VelSoll) / 100;
+		IF i_stc_Config.lr_VelMax100 > 0 THEN
+			l_lr_VelSoll := (i_stc_Config.lr_VelMax100 * l_lr_VelSoll) / 100;
 		END_IF
 		
-		IF i_stc_Config.nAccDecMax100 > 0 THEN
-			l_lr_AccSoll := (i_stc_Config.nAccDecMax100 * l_lr_AccSoll) / 100;
-			l_lr_DecSoll := (i_stc_Config.nAccDecMax100 * l_lr_DecSoll) / 100;
+		IF i_stc_Config.lr_AccDecMax100 > 0 THEN
+			l_lr_AccSoll := (i_stc_Config.lr_AccDecMax100 * l_lr_AccSoll) / 100;
+			l_lr_DecSoll := (i_stc_Config.lr_AccDecMax100 * l_lr_DecSoll) / 100;
 		END_IF
 		
-		IF i_stc_Config.nJerkMax100>0 THEN
-			l_lr_JerkSoll := (i_stc_Config.nJerkMax100 * l_lr_JerkSoll) / 100;
+		IF i_stc_Config.lr_JerkMax100>0 THEN
+			l_lr_JerkSoll := (i_stc_Config.lr_JerkMax100 * l_lr_JerkSoll) / 100;
 		END_IF	
 
 	END_IF
@@ -2409,108 +2533,108 @@ END_IF]]></ST>
     <Method Name="M_LogMotionCmd" Id="{aff2997f-ddcc-4a83-894c-63b08b9ad29f}">
       <Declaration><![CDATA[METHOD PRIVATE M_LogMotionCmd
 VAR_INPUT
-	nLogType: INT;
+	i_i_LogType: INT;
 END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[//Mitloggen der anforderten Motion-Befehle für einfache Diagnose
 lp_i_CmdLogIndex:=LIMIT(1,lp_i_CmdLogIndex,lc_i_MaxSizeCmdLog);
 
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].tmLog:=SYSTEMTIME_TO_STRING(l_fb_Time.systemTime);
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nCmdType:=nLogType;
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_TmLog:=SYSTEMTIME_TO_STRING(l_fb_LocalSystemTime.systemTime);
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].i_CmdType:=i_i_LogType;
 
-CASE nLogType OF
+CASE i_i_LogType OF
 	
 	lc_i_MotionCmdRef:
 	
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nSollPos	:= 0;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nAcc		:= 0;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nVel		:= 0;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nDec		:= 0;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nJerk		:= 0;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nRefMode	:= l_fb_Home.HomingMode;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_TargetPos	:= 0;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Acc		:= 0;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Vel		:= 0;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Dec		:= 0;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Jerk		:= 0;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].e_RefMode	:= l_fb_Home.HomingMode;
 	
 		CASE i_by_RefMode OF 
 			
 			0: //Force Calibration
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd	:= 'MoveRefForce';
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd	:= 'MoveRefForce';
 				
 			1: //Defaul Homing
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd	:= 'MoveRefDefault';
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd	:= 'MoveRefDefault';
 				
 			2: //Direct
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd	:= 'MoveRefDirect';
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd	:= 'MoveRefDirect';
 				
 			3: //Reset Calibration
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd	:= 'MoveRefResetCalib';
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd	:= 'MoveRefResetCalib';
 				
 			4: //Blockreferenzierung
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd	:= 'MoveRefBlock';
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nSollPos	:= 0;
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nAcc		:= l_fb_HomeStepBlock.Acceleration;
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nVel		:= l_fb_HomeStepBlock.Velocity;
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nDec		:= l_fb_HomeStepBlock.Deceleration;
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nJerk		:= l_fb_HomeStepBlock.Jerk;
-				lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nRefMode	:= MC_HomingMode.MC_DefaultHoming;
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd	:= 'MoveRefBlock';
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_TargetPos	:= 0;
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Acc		:= l_fb_HomeStepBlock.Acceleration;
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Vel		:= l_fb_HomeStepBlock.Velocity;
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Dec		:= l_fb_HomeStepBlock.Deceleration;
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Jerk		:= l_fb_HomeStepBlock.Jerk;
+				lp_a_stc_CmdLog[lp_i_CmdLogIndex].e_RefMode	:= MC_HomingMode.MC_DefaultHoming;
 		
 		END_CASE
 
 	lc_i_MotionCmdPosAbs1:
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd		:= 'MoveAbs1';	
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nSollPos	:= l_a_fb_MoveAbs[1].Position;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nAcc		:= l_a_fb_MoveAbs[1].Acceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nVel		:= l_a_fb_MoveAbs[1].Velocity;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nDec		:= l_a_fb_MoveAbs[1].Deceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nJerk		:= l_a_fb_MoveAbs[1].Jerk;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nRefMode	:= l_fb_Home.HomingMode;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd		:= 'MoveAbs1';	
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_TargetPos	:= l_a_fb_MoveAbs[1].Position;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Acc		:= l_a_fb_MoveAbs[1].Acceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Vel		:= l_a_fb_MoveAbs[1].Velocity;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Dec		:= l_a_fb_MoveAbs[1].Deceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Jerk		:= l_a_fb_MoveAbs[1].Jerk;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].e_RefMode	:= l_fb_Home.HomingMode;
 		
 	lc_i_MotionCmdPosAbs2:
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd		:= 'MoveAbs2';
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nSollPos	:= l_a_fb_MoveAbs[2].Position;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nAcc		:= l_a_fb_MoveAbs[2].Acceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nVel		:= l_a_fb_MoveAbs[2].Velocity;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nDec		:= l_a_fb_MoveAbs[2].Deceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nJerk		:= l_a_fb_MoveAbs[2].Jerk;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nRefMode	:= l_fb_Home.HomingMode;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd		:= 'MoveAbs2';
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_TargetPos	:= l_a_fb_MoveAbs[2].Position;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Acc		:= l_a_fb_MoveAbs[2].Acceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Vel		:= l_a_fb_MoveAbs[2].Velocity;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Dec		:= l_a_fb_MoveAbs[2].Deceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Jerk		:= l_a_fb_MoveAbs[2].Jerk;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].e_RefMode	:= l_fb_Home.HomingMode;
 		
 	lc_i_MotionCmdPosAbs3:
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd		:= 'MoveAbs3';
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nSollPos	:= l_a_fb_MoveAbs[3].Position;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nAcc		:= l_a_fb_MoveAbs[3].Acceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nVel		:= l_a_fb_MoveAbs[3].Velocity;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nDec		:= l_a_fb_MoveAbs[3].Deceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nJerk		:= l_a_fb_MoveAbs[3].Jerk;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nRefMode	:= l_fb_Home.HomingMode;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd		:= 'MoveAbs3';
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_TargetPos	:= l_a_fb_MoveAbs[3].Position;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Acc		:= l_a_fb_MoveAbs[3].Acceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Vel		:= l_a_fb_MoveAbs[3].Velocity;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Dec		:= l_a_fb_MoveAbs[3].Deceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Jerk		:= l_a_fb_MoveAbs[3].Jerk;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].e_RefMode	:= l_fb_Home.HomingMode;
 		
 	lc_i_MotionCmdPosRel:
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd		:= 'MoveRel';
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nSollPos	:= l_fb_MoveAxisRel.Distance;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nAcc		:= l_fb_MoveAxisRel.Acceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nVel		:= l_fb_MoveAxisRel.Velocity;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nDec		:= l_fb_MoveAxisRel.Deceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nJerk		:= l_fb_MoveAxisRel.Jerk;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nRefMode	:= l_fb_Home.HomingMode;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd		:= 'MoveRel';
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_TargetPos	:= l_fb_MoveAxisRel.Distance;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Acc		:= l_fb_MoveAxisRel.Acceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Vel		:= l_fb_MoveAxisRel.Velocity;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Dec		:= l_fb_MoveAxisRel.Deceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Jerk		:= l_fb_MoveAxisRel.Jerk;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].e_RefMode	:= l_fb_Home.HomingMode;
 	
 	lc_i_MotionCmdFwd_Bwd:
 	
 		IF l_fb_MoveAutoFWD_BWD.JogForward THEN
-			lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd		:= 'MoveFWD';	
+			lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd		:= 'MoveFWD';	
 		END_IF
 	
 		IF l_fb_MoveAutoFWD_BWD.JogBackwards THEN
-			lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd		:= 'MoveBWD';	
+			lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd		:= 'MoveBWD';	
 		END_IF	
 	
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nSollPos	:= l_fb_MoveAutoFWD_BWD.Position;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nAcc		:= l_fb_MoveAutoFWD_BWD.Acceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nVel		:= l_fb_MoveAutoFWD_BWD.Velocity;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nDec		:= l_fb_MoveAutoFWD_BWD.Deceleration;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nJerk		:= l_fb_MoveAutoFWD_BWD.Jerk;
-		lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nRefMode	:= l_fb_Home.HomingMode;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_TargetPos	:= l_fb_MoveAutoFWD_BWD.Position;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Acc		:= l_fb_MoveAutoFWD_BWD.Acceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Vel		:= l_fb_MoveAutoFWD_BWD.Velocity;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Dec		:= l_fb_MoveAutoFWD_BWD.Deceleration;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Jerk		:= l_fb_MoveAutoFWD_BWD.Jerk;
+		lp_a_stc_CmdLog[lp_i_CmdLogIndex].e_RefMode	:= l_fb_Home.HomingMode;
 	
 ELSE
 	//ungültiger Typ -> ignorieren	
-	lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd		:= 'Invalid Logtype';	
+	lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd		:= 'Invalid Logtype';	
 END_CASE
 
 //Weiterschalten zur nächsten Zeile
@@ -2518,107 +2642,142 @@ lp_i_CmdLogIndex:=lp_i_CmdLogIndex+1;
 IF lp_i_CmdLogIndex>lc_i_MaxSizeCmdLog THEN
 	lp_i_CmdLogIndex:=1;
 END_IF
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].tmLog		:= '----------------';
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].MoveCmd		:= '';
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nCmdType	:= 0;
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nSollPos	:= 0;
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nAcc		:= 0;
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nVel		:= 0;
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nDec		:= 0;
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nJerk		:= 0;
-lp_a_stc_CmdLogArr[lp_i_CmdLogIndex].nRefMode	:= MC_HomingMode.MC_DefaultHoming;
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_TmLog		:= '----------------';
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].str_MoveCmd		:= '';
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].i_CmdType	:= 0;
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_TargetPos	:= 0;
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Acc		:= 0;
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Vel		:= 0;
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Dec		:= 0;
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].lr_Jerk		:= 0;
+lp_a_stc_CmdLog[lp_i_CmdLogIndex].e_RefMode	:= MC_HomingMode.MC_DefaultHoming;
 
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MoveBWD" Id="{070804d4-aed2-4046-88eb-fd34d3de6bc7}">
-      <Declaration><![CDATA[METHOD M_MoveBWD
+      <Declaration><![CDATA[METHOD M_MoveBWD : BOOL
 
+VAR_OUTPUT
+	o_b_Done: BOOL;
+	o_b_Error: BOOL;
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[i_b_AutoMoveFWD 	:= FALSE;	
-i_b_AutoMoveBWD	:= TRUE;]]></ST>
+        <ST><![CDATA[//Warnung Unterdrücken da eine Überprüfung stattfindet
+{warning disable C0371}
+
+//Überprüfung ob In_Out- Variablen gültig sind
+IF NOT __ISVALIDREF(io_fb_Axis) THEN
+	RETURN;	
+END_IF
+
+
+i_b_AutoMoveFWD := FALSE;	
+i_b_AutoMoveBWD	:= TRUE;
+
+o_b_Done	:= io_fb_Axis.Status.NegativeDirection;
+o_b_Error	:= l_b_MoveErrorFWD_BWD;
+
+M_MoveBWD := o_b_Done AND (NOT o_b_Error);]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MoveFWD" Id="{a9dd5821-7402-4082-85e4-a13816af8da2}">
-      <Declaration><![CDATA[METHOD M_MoveFWD
+      <Declaration><![CDATA[METHOD M_MoveFWD : BOOL
 
+VAR_OUTPUT
+	o_b_Done: BOOL;
+	o_b_Error: BOOL;
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[i_b_AutoMoveFWD		:= TRUE;	
-i_b_AutoMoveBWD	:= FALSE;]]></ST>
+        <ST><![CDATA[//Warnung Unterdrücken da eine Überprüfung stattfindet
+{warning disable C0371}
+
+//Überprüfung ob In_Out- Variablen gültig sind
+IF NOT __ISVALIDREF(io_fb_Axis) THEN
+	RETURN;	
+END_IF
+
+i_b_AutoMoveFWD	:= TRUE;	
+i_b_AutoMoveBWD	:= FALSE;
+
+o_b_Done	:= io_fb_Axis.Status.PositiveDirection;
+o_b_Error	:= l_b_MoveErrorFWD_BWD;
+
+M_MoveFWD := o_b_Done AND (NOT o_b_Error);]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MovePosAbs" Id="{4359fd1d-0f3d-4089-a8e7-a7f5dac74aed}">
       <Declaration><![CDATA[METHOD M_MovePosAbs: BOOL
 VAR_INPUT
-	nPosSoll	: LREAL;
-	nBlending	: INT;		//0 = Kein Überschleifen; 1 = Gering Überschleifen; 2 = Hoch Überschleifen; 3 = Abbruch/Sofortiges ausführen
+	i_lr_PosSoll	: LREAL;
+	i_i_Blending	: INT;		//0 = Kein Überschleifen; 1 = Gering Überschleifen; 2 = Hoch Überschleifen; 3 = Abbruch/Sofortiges ausführen
 END_VAR
 VAR_OUTPUT
-	Done		: BOOL;
-	Busy		: BOOL;
-	Active		: BOOL;
-	Error		: BOOL;
+	o_b_Done		: BOOL;
+	o_b_Busy		: BOOL;
+	o_b_Active		: BOOL;
+	o_b_Error		: BOOL;
 END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[//Positionieren
 i_b_AutoMovePosAbs	:= FALSE;
-Done			:= FALSE;
-Busy			:= FALSE;
-Active			:= FALSE;
-Error			:= FALSE;
+o_b_Done			:= FALSE;
+o_b_Busy			:= FALSE;
+o_b_Active			:= FALSE;
+o_b_Error			:= FALSE;
 
-i_lr_PosModePosAbs := nPosSoll;
+i_lr_PosModePosAbs := i_lr_PosSoll;
 
-IF (nPosSoll = l_lr_PosModePosLastAbs) THEN
+IF (i_lr_PosSoll = l_lr_PosModePosLastAbs) THEN
 	//bei Wechsel der Sollposition einmalig aussetzen, damit Flankenwechsel der Zustands-Signale korrekt 
 	i_b_AutoMovePosAbs	:= TRUE;
-	Done			:= o_b_MovePosDone;
-	Busy			:= l_b_MoveBusyAbs;
-	Active			:= l_b_MoveActiveAbs;
-	Error			:= l_b_MoveErrorAbs;
-	i_i_BlendingMoveAbs:= nBlending;
+	o_b_Done			:= o_b_MovePosDone;
+	o_b_Busy			:= l_b_MoveBusyAbs;
+	o_b_Active			:= l_b_MoveActiveAbs;
+	o_b_Error			:= l_b_MoveErrorAbs;
+	i_i_BlendingMoveAbs:= i_i_Blending;
 END_IF
 
 //TRUE, wenn Zielposition fehlerfrei erreicht
-M_MovePosAbs :=Done AND (NOT Error);
+M_MovePosAbs :=o_b_Done AND (NOT o_b_Error);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MovePosRel" Id="{8782b751-2b2e-4c33-958d-52ee37dfc00a}">
       <Declaration><![CDATA[METHOD M_MovePosRel: BOOL
 VAR_INPUT
-	nPosSoll	: LREAL;
+	i_lr_PosSoll	: LREAL;
 END_VAR
 VAR_OUTPUT
-	Done		: BOOL;
-	Busy		: BOOL;
-	Active		: BOOL;
-	Error		: BOOL;
+	o_b_Done		: BOOL;
+	o_b_Busy		: BOOL;
+	o_b_Active		: BOOL;
+	o_b_Error		: BOOL;
 END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[//Positionieren
 i_b_AutoMovePosAbs	:=FALSE;
-Done			:=FALSE;
-Busy			:=FALSE;
-Active			:=FALSE;
-Error			:=FALSE;
+o_b_Done			:=FALSE;
+o_b_Busy			:=FALSE;
+o_b_Active			:=FALSE;
+o_b_Error			:=FALSE;
 
-i_lr_PosModePosRel:=nPosSoll;
-IF (nPosSoll = l_lr_PosModePosLastRel) THEN
+i_lr_PosModePosRel:=i_lr_PosSoll;
+IF (i_lr_PosSoll = l_lr_PosModePosLastRel) THEN
 	//bei Wechsel der Sollposition einmalig aussetzen, damit Flankenwechsel der Zustands-Signale korrekt 
 	i_b_AutoMovePosRel	:= TRUE;
-	Done			:= l_fb_MoveAxisRel.Done;
-	Busy			:= l_fb_MoveAxisRel.Busy;
-	Active			:= l_fb_MoveAxisRel.Active;
-	Error			:= l_fb_MoveAxisRel.Error;	
+	o_b_Done			:= l_fb_MoveAxisRel.Done;
+	o_b_Busy			:= l_fb_MoveAxisRel.Busy;
+	o_b_Active			:= l_fb_MoveAxisRel.Active;
+	o_b_Error			:= l_fb_MoveAxisRel.Error;	
 END_IF
 
 //TRUE, wenn Zielposition fehlerfrei erreicht
-M_MovePosRel		:=Done AND (NOT Error);
+M_MovePosRel		:=o_b_Done AND (NOT o_b_Error);
 
 
 ]]></ST>
@@ -2627,50 +2786,58 @@ M_MovePosRel		:=Done AND (NOT Error);
     <Method Name="M_MovePosTorque" Id="{99407ec5-de14-4cb7-a94b-ae04a06c9683}">
       <Declaration><![CDATA[METHOD M_MovePosTorque: BOOL	//(V2.5)
 VAR_IN_OUT
-	TorqueReached	: BOOL;	
+	io_b_TorqueReached	: BOOL;	
 END_VAR
 
 VAR_INPUT
-	nPosSoll		: LREAL;
-	nMaxTorque 		: REAL;
+	i_lr_PosSoll		: LREAL;
+	i_r_MaxTorque 		: REAL;
 END_VAR
 VAR_OUTPUT
-	Done			: BOOL;
-	Busy			: BOOL;
-	Active			: BOOL;
-	Error			: BOOL;	
+	o_b_Done			: BOOL;
+	o_b_Busy			: BOOL;
+	o_b_Active			: BOOL;
+	o_b_Error			: BOOL;	
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[//Positionieren
+        <ST><![CDATA[//Warnung Unterdrücken da eine Überprüfung stattfindet
+{warning disable C0371}
+
+//Überprüfung ob In_Out- Variablen gültig sind
+IF NOT __ISVALIDREF(io_fb_Axis) THEN
+	RETURN;	
+END_IF
+
+//Positionieren
 i_b_AutoMovePosAbs	:= FALSE;
-Done			:= FALSE;
-Busy			:= FALSE;
-Active			:= FALSE;
-Error			:= FALSE;
+o_b_Done			:= FALSE;
+o_b_Busy			:= FALSE;
+o_b_Active			:= FALSE;
+o_b_Error			:= FALSE;
 
-i_lr_PosModePosAbs 	:= nPosSoll;
+i_lr_PosModePosAbs 	:= i_lr_PosSoll;
 
-IF (nPosSoll = l_lr_PosModePosLastAbs) AND (io_Axis.NcToPlc.ActTorque < nMaxTorque) AND NOT TorqueReached THEN
+IF (i_lr_PosSoll = l_lr_PosModePosLastAbs) AND (io_fb_Axis.NcToPlc.ActTorque < i_r_MaxTorque) AND NOT io_b_TorqueReached THEN
 	//bei Wechsel der Sollposition einmalig aussetzen, damit Flankenwechsel der Zustands-Signale korrekt 
 	i_b_AutoMovePosAbs	:= TRUE;
-	Done			:= o_b_MovePosDone;
-	Busy			:= l_b_MoveBusyAbs;
-	Active			:= l_b_MoveActiveAbs;
-	Error			:= l_b_MoveErrorAbs;
+	o_b_Done			:= o_b_MovePosDone;
+	o_b_Busy			:= l_b_MoveBusyAbs;
+	o_b_Active			:= l_b_MoveActiveAbs;
+	o_b_Error			:= l_b_MoveErrorAbs;
 END_IF
 
 //Wenn Maximales Drehmoment Überschritten, dann Achse Stoppen
 //ActTorque kann je nach Richtung Positiv oder Negativ sein
-IF (ABS(io_Axis.NcToPlc.ActTorque) > nMaxTorque) OR TorqueReached THEN
-	TorqueReached	:= TRUE;
+IF (ABS(io_fb_Axis.NcToPlc.ActTorque) > i_r_MaxTorque) OR io_b_TorqueReached THEN
+	io_b_TorqueReached	:= TRUE;
 	l_b_TorqReqStop 	:= TRUE;
-	Done 			:= l_b_MoveStopDone OR o_b_Stopped;
+	o_b_Done 			:= l_b_MoveStopDone OR o_b_Stopped;
 END_IF
 
 
 //TRUE, wenn Zielposition oder Drehmoment fehlerfrei erreicht
-M_MovePosTorque		:=Done AND (NOT Error);
+M_MovePosTorque		:=o_b_Done AND (NOT o_b_Error);
 
 
 
@@ -2683,51 +2850,59 @@ M_MovePosTorque		:=Done AND (NOT Error);
       <Declaration><![CDATA[METHOD M_MoveRef: BOOL;
 
 VAR_INPUT
-	nReferenceMode				: BYTE := 0;	//1 = ForceCalibration; 2 = Default Homing; 3 = Direct; 4 = Blockreferenzierung; 99 = Reset Calibration
-	nReferenceSearchDirection	: BYTE := 0;	//0 = Suchrichtung Positiv und Syncrichtung Negativ; 1 = Suchrichtung Negativ und Syncrichtung Positiv	
-	nReferenceMoveBack			: LREAL := 0;	//Distanz welche die Achse sich nach der Blockreferenzierung wieder von dem BLock entfernen soll (Achtung richtige Angabe +/-)
+	i_by_ReferenceMode				: BYTE := 0;	//1 = ForceCalibration; 2 = Default Homing; 3 = Direct; 4 = Blockreferenzierung; 99 = Reset Calibration
+	i_by_EncoderReferenceMode		: BYTE := 0;	//0 = Default; 1 = PlcCam; 2 = HardwareSync; 3 = HardwareLatchPos; 4 = HardwareLatchNeg; 5 = SoftwareSync; 6 = SoftDriveLatchPos; 7 = SoftDriveLatchNeg
+	i_by_ReferenceSearchDirection	: BYTE := 0;	//0 = Suchrichtung Positiv und Syncrichtung Negativ; 1 = Suchrichtung Negativ und Syncrichtung Positiv	
+	i_lr_ReferenceMoveBack			: LREAL := 0;	//Distanz welche die Achse sich nach der Blockreferenzierung wieder von dem Block entfernen soll (Achtung richtige Angabe +/-)
 END_VAR
 
 VAR_OUTPUT
-	Done: BOOL;
-	Error: BOOL;
+	o_b_Done: BOOL;
+	o_b_Error: BOOL;
 END_VAR]]></Declaration>
       <Implementation>
         <ST><![CDATA[//Referenzfahrt
-i_by_RefMode 			:= nReferenceMode;
-i_by_RefSearchDirection := nReferenceSearchDirection;
-i_lr_RefMoveBack 		:= nReferenceMoveBack;
+i_by_RefMode 			:= i_by_ReferenceMode;
+i_b_EncRefMode			:= i_by_EncoderReferenceMode;
+i_by_RefSearchDirection := i_by_ReferenceSearchDirection;
+i_lr_RefMoveBack 		:= i_lr_ReferenceMoveBack;
 
 i_b_AutoMoveRef	:= TRUE;
 
-CASE nReferenceMode OF
+CASE i_by_ReferenceMode OF
 	1,2,3,99:
-		Done		:= l_fb_Home.Done;
-		Error		:= l_fb_Home.Error;
+		o_b_Done		:= l_fb_Home.Done;
+		o_b_Error		:= l_fb_Home.Error;
 	4:
 	
-		Done		:= l_fb_FinishHoming.Done;
-		Error		:= l_fb_FinishHoming.Error;
+		o_b_Done		:= l_fb_FinishHoming.Done;
+		o_b_Error		:= l_fb_FinishHoming.Error;
 	
 		IF l_fb_HomeStepBlock.Busy OR l_fb_HomeStepBlock.Error THEN	
-			Error := l_fb_HomeStepBlock.Error;		
+			o_b_Error := l_fb_HomeStepBlock.Error;		
 		END_IF
 
 END_CASE
 
 //TRUE, wenn Referenzierung fehlerfrei beendet
-M_MoveRef:=Done AND (NOT Error) AND o_b_HasRef;]]></ST>
+M_MoveRef:=o_b_Done AND (NOT o_b_Error) AND o_b_HasRef;]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MoveStop" Id="{e9305c9d-53ee-4061-848a-e8d7308208d9}">
       <Declaration><![CDATA[METHOD M_MoveStop : BOOL
-VAR_INPUT
+
+VAR_OUTPUT
+	o_b_Done: BOOL;
+	o_b_Error: BOOL;
 END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[i_b_AutoStopAxis := TRUE;
 
-M_MoveStop := l_b_MoveStopDone;]]></ST>
+o_b_Done	:= l_b_MoveStopDone;
+o_b_Error	:= l_b_StopErr;
+
+M_MoveStop := o_b_Done AND (NOT o_b_Error);]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MsgErr" Id="{2e9df5f0-08c3-45af-a8c9-c62eb39efb33}" FolderPath="_Protected\">
@@ -2751,7 +2926,7 @@ THEN
 END_IF
 
 l_fb_MessageAxisErr(
-	i_b_Activate :=		NOT	i_stc_Config.ErrorMsgInactive
+	i_b_Activate :=		NOT	i_stc_Config.b_ErrorMsgInactive
 					AND		l_b_OpModeValid
 					AND		(		l_b_AxError
 								OR	l_b_SOEError));
@@ -2771,7 +2946,7 @@ THEN
 END_IF
 
 l_fb_MessageAxisCtrlErr(
-	i_b_Activate := 	NOT	i_stc_Config.ErrorMsgInactive
+	i_b_Activate := 	NOT	i_stc_Config.b_ErrorMsgInactive
 					AND		l_b_OpModeValid
 					AND 	(l_udi_FBErrCode > 0));
 
@@ -2790,7 +2965,7 @@ THEN
 END_IF
 
 l_fb_MessageIBNAutoActive(
-	i_b_Activate := 	NOT i_stc_Config.ErrorMsgInactive
+	i_b_Activate := 	NOT i_stc_Config.b_ErrorMsgInactive
 					AND		l_b_OpModeValid
 					AND 	l_stc_ControlPar.stc_SysInfo.b_ModeAuto
 					AND 	l_b_IBN_ModeActive);
@@ -2810,7 +2985,7 @@ THEN
 END_IF
 
 l_fb_MessageMovementNoCommand(
-	i_b_Activate := 	NOT i_stc_Config.ErrorMsgInactive
+	i_b_Activate := 	NOT i_stc_Config.b_ErrorMsgInactive
 					AND		l_b_MovementNoCommand);
 					
 // Achsbewegung, obwohl nicht in Automatik
@@ -2828,7 +3003,7 @@ THEN
 END_IF
 
 l_fb_MessageMovementNoAuto(
-	i_b_Activate := 	NOT i_stc_Config.ErrorMsgInactive
+	i_b_Activate := 	NOT i_stc_Config.b_ErrorMsgInactive
 					AND		l_b_MovementNoAuto);
 
 // Geschwindigkeit im Test Modus zu hoch
@@ -2846,7 +3021,7 @@ THEN
 END_IF
 
 l_fb_MessageMovementSpeed(
-	i_b_Activate := 	NOT i_stc_Config.ErrorMsgInactive
+	i_b_Activate := 	NOT i_stc_Config.b_ErrorMsgInactive
 					AND		l_b_MovementSpeed);
 
 // Error Sammelflag bilden
@@ -3057,7 +3232,7 @@ END_IF
 
 l_fb_MessageLimMaxExceeded(
 	i_b_Activate := 	l_b_OpModeValid
-					AND	io_Axis.Status.SoftLimitMaxExceeded);
+					AND	io_fb_Axis.Status.SoftLimitMaxExceeded);
 					
 // Negative Softwareendlage überschritten
 IF NOT l_fb_MessageLimMinExceeded.P_IsSetUp
@@ -3074,7 +3249,7 @@ END_IF
 
 l_fb_MessageLimMinExceeded(
 	i_b_Activate := 	l_b_OpModeValid
-					AND	io_Axis.Status.SoftLimitMinExceeded);
+					AND	io_fb_Axis.Status.SoftLimitMinExceeded);
 					
 // Inbetriebnahme-Modus aktiv
 IF NOT l_fb_MessageIBNActive.P_IsSetUp
@@ -3109,17 +3284,17 @@ o_stc_ItemInfo.b_Wrn	:= 		l_fb_MessageMovePosLocked.P_IsActive
       <Declaration><![CDATA[//Wird von Positionsmanagement verwendet um die Positionen zu setzen um das Handanfahren der Positionen zu ermöglichen
 METHOD M_Set_nPosModePos
 VAR_INPUT
-	nPos :LREAL;
+	i_lr_Pos :LREAL;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[i_lr_PosModePosAbs := nPos;]]></ST>
+        <ST><![CDATA[i_lr_PosModePosAbs := i_lr_Pos;]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_SetMoveParAbsolut" Id="{9d2729f9-112a-49d7-ba83-d07f7bcc08ff}">
       <Declaration><![CDATA[METHOD M_SetMoveParAbsolut
 VAR_INPUT
-	sMovePar: stc_FxAxisNCMovePar;
+	i_stc_MovePar: stc_FxAxisNCMovePar;
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -3129,10 +3304,10 @@ END_VAR
 
 i_b_MoveParamMode	:= TRUE;
 
-i_lr_PosModeVel		:= sMovePar.lr_Vel;
-i_lr_PosModeAcc		:= sMovePar.lr_Acc;
-i_lr_PosModeDec		:= sMovePar.lr_Dec;
-i_lr_PosModeJerk	:= sMovePar.lr_Jerk;]]></ST>
+i_lr_PosModeVel		:= i_stc_MovePar.lr_Vel;
+i_lr_PosModeAcc		:= i_stc_MovePar.lr_Acc;
+i_lr_PosModeDec		:= i_stc_MovePar.lr_Dec;
+i_lr_PosModeJerk	:= i_stc_MovePar.lr_Jerk;]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_SetMoveParPercent" Id="{8a828a71-f6be-4c0b-b912-0822244d73c7}">
@@ -3157,7 +3332,7 @@ i_lr_PosModeJerk	:= l_stc_MovePar.lr_Jerk;]]></ST>
     <Method Name="M_SetMoveParVelocity" Id="{478961dd-6bca-4e2c-871c-04572de0f3d7}">
       <Declaration><![CDATA[METHOD M_SetMoveParVelocity
 VAR_INPUT
-	nVelocity :INT;
+	i_i_Velocity :INT;
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -3166,34 +3341,21 @@ END_VAR
 //Variablen nicht statisch am Baustein verschalten sein.
 
 
-IF i_stc_Config.nVelMax100 > 0 THEN
-	i_lr_PosModeVel := nVelocity;
-	IF i_lr_PosModeVel > i_stc_Config.nVelMax100 THEN
-		i_lr_PosModeVel := i_stc_Config.nVelMax100;
+IF i_stc_Config.lr_VelMax100 > 0 THEN
+	i_lr_PosModeVel := i_i_Velocity;
+	IF i_lr_PosModeVel > i_stc_Config.lr_VelMax100 THEN
+		i_lr_PosModeVel := i_stc_Config.lr_VelMax100;
 	END_IF
 END_IF
 ]]></ST>
       </Implementation>
     </Method>
     <LineIds Name="FxCompItemAxisNC_V4_mod">
-      <LineId Id="3" Count="7" />
-      <LineId Id="12" Count="50" />
+      <LineId Id="1107" Count="58" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.A_General">
-      <LineId Id="2" Count="73" />
-      <LineId Id="400" Count="1" />
-      <LineId Id="398" Count="0" />
-      <LineId Id="403" Count="2" />
-      <LineId Id="76" Count="47" />
-      <LineId Id="407" Count="0" />
-      <LineId Id="124" Count="2" />
-      <LineId Id="406" Count="0" />
-      <LineId Id="127" Count="174" />
-      <LineId Id="303" Count="7" />
-      <LineId Id="312" Count="5" />
-      <LineId Id="319" Count="9" />
-      <LineId Id="330" Count="67" />
+      <LineId Id="408" Count="399" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.A_Motion_01_Main">
@@ -3210,11 +3372,11 @@ END_IF
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.A_Motion_03_General">
-      <LineId Id="2" Count="76" />
+      <LineId Id="79" Count="74" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.A_Motion_10_Homing">
-      <LineId Id="2" Count="146" />
+      <LineId Id="149" Count="169" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.A_Motion_13_MoveHand">
@@ -3245,6 +3407,10 @@ END_IF
       <LineId Id="2" Count="59" />
       <LineId Id="1" Count="0" />
     </LineIds>
+    <LineIds Name="FxCompItemAxisNC_V4_mod.M_ExecExtCommand">
+      <LineId Id="347" Count="69" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_GetBMK">
       <LineId Id="3" Count="114" />
       <LineId Id="2" Count="0" />
@@ -3266,35 +3432,35 @@ END_IF
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_LogMotionCmd">
-      <LineId Id="3" Count="114" />
+      <LineId Id="126" Count="114" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_MoveBWD">
-      <LineId Id="3" Count="0" />
+      <LineId Id="60" Count="14" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_MoveFWD">
-      <LineId Id="3" Count="0" />
+      <LineId Id="58" Count="13" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_MovePosAbs">
-      <LineId Id="3" Count="20" />
+      <LineId Id="206" Count="20" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_MovePosRel">
-      <LineId Id="3" Count="20" />
+      <LineId Id="168" Count="20" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_MovePosTorque">
-      <LineId Id="3" Count="33" />
+      <LineId Id="459" Count="41" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_MoveRef">
-      <LineId Id="3" Count="22" />
+      <LineId Id="361" Count="23" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_MoveStop">
-      <LineId Id="3" Count="1" />
+      <LineId Id="42" Count="4" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_MsgErr">
@@ -3322,7 +3488,7 @@ END_IF
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_SetMoveParAbsolut">
-      <LineId Id="3" Count="8" />
+      <LineId Id="20" Count="8" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_SetMoveParPercent">
@@ -3330,7 +3496,7 @@ END_IF
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="FxCompItemAxisNC_V4_mod.M_SetMoveParVelocity">
-      <LineId Id="3" Count="10" />
+      <LineId Id="22" Count="10" />
       <LineId Id="2" Count="0" />
     </LineIds>
   </POU>
