@@ -29,7 +29,8 @@ VAR_INPUT	//Konfigurationseingänge müssen mit TRUE oder FALSE belegt werden
 	 i_b_OptionStopper               :BOOL;				//Option Stopper vorhanden := TRUE; ohne Stopper := FALSE;
 	 i_b_OptionBackward              :BOOL;				//Option Rückwärtstakten
 	 i_b_OptionHasRobot				 :BOOL := TRUE;		//Option Abnahme durch Roboter
-	 i_b_OptionTransportOnly		 :BOOL;				//Option Transport möglich bei geöffnetem Bedienerschutz
+	 i_b_OptionTransportOnly		 :BOOL;				//Option Transport möglich bei geöffnetem Bedienerschutz	 
+	 i_b_OptionStation               :BOOL;				//Station vorhanden, Förderer muss warten bis die Station das Austakten freigibt
 END_VAR
 
 VAR_INPUT
@@ -70,6 +71,7 @@ VAR_INPUT
 	 i_b_MoveBw                      :BOOL;		//Rückwärtsfahren aktiv, wenn in beide Richtungen Produkt gefahren werden müssen
 	 i_udi_Identnummer               :UDINT;	//Identnummer von Blum in ProdDat mitschreiben falls benötigt.
 	 i_ui_ProdTyp                    :UINT; 	//Prod Typ für das ProdDat schreiben 
+	 i_b_ExtStationFinished          :BOOL;		//Bearbeitung Fertig der Station
 END_VAR
 
 VAR_INPUT PERSISTENT	
@@ -189,6 +191,7 @@ VAR
 	l_b_TransportActive			:BOOL;			//Transport aktiv
 	l_b_HandleReq				:BOOL;			//Gebindenummer, Gebindehandle anfordern
 	l_b_Ctu						:BOOL;			//hochzählen Minimaletransportzeit
+	l_b_ExtStationFinished		:BOOL;			//Externe Station fertig
 	
 	l_i_Vel						:INT;
 	l_i_Acc						:INT;		
@@ -577,6 +580,14 @@ l_fb_Stopper(
 		
 	l_b_VelSlow := FALSE;
 	
+	IF i_b_ExtStationFinished THEN
+		op_b_ExtStationRequest := FALSE;
+		l_b_ExtStationFinished := TRUE;
+	END_IF;
+	IF NOT i_b_OptionStation THEN
+		l_b_ExtStationFinished := TRUE;
+	END_IF;
+	
 //----------------------------------------------------------
 //ST-Schrittkette für Automatikablauf
 l_b_GotoNextState:=FALSE;
@@ -601,7 +612,7 @@ CASE lp_i_State OF
 		//Abnahmeplatz
 		//Produkt eintakten von Seite 1, vorwärts einfahren (AutoBw) ?
 		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_ReceiveProd2)) OR (NOT i_b_ConfigExtLogicActive) THEN		
-			IF (NOT l_b_ConveyorSensor2Occupied) AND i_stc_InTransferPar.b_SendOK AND i_b_RcEnable AND (NOT l_b_WaitForQuitt) THEN 
+			IF (NOT l_b_ConveyorSensor2Occupied) AND i_stc_InTransferPar.b_SendOK AND l_b_ExtStationFinished AND i_b_RcEnable AND (NOT l_b_WaitForQuitt) THEN 
 				IF (io_stc_ProdDat.di_Handle = 0) OR ip_b_IgnoreData THEN
 					lp_i_State:= 10;
 					IF i_b_ConfigExtLogicActive THEN
@@ -691,6 +702,7 @@ CASE lp_i_State OF
 		END_IF
 			
 	14: //Ende
+		op_b_ExtStationRequest := TRUE;
 		l_b_WaitForQuitt := TRUE;
 		lp_i_State:=0; //Zurück in Grundstellung
 		
@@ -1079,5 +1091,63 @@ l_fb_MessageRemoveProdAck(
 	i_str_DynWildcard_2	:= l_fb_Sensor2Occupied.o_str_BMK);]]></ST>
       </Implementation>
     </Method>
+    <LineIds Name="GftAufAbnahmeplatz">
+      <LineId Id="3" Count="25" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.A_General">
+      <LineId Id="2" Count="121" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.A_Init">
+      <LineId Id="2" Count="50" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.A_InterfaceLogic">
+      <LineId Id="2" Count="7" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.A_Item">
+      <LineId Id="2" Count="47" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.A_ItemStopper">
+      <LineId Id="2" Count="60" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.A_SFC_Auto">
+      <LineId Id="2" Count="8" />
+      <LineId Id="205" Count="0" />
+      <LineId Id="207" Count="5" />
+      <LineId Id="206" Count="0" />
+      <LineId Id="11" Count="114" />
+      <LineId Id="213" Count="0" />
+      <LineId Id="126" Count="77" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.A_SFC_Reset">
+      <LineId Id="2" Count="38" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.A_TransferMode">
+      <LineId Id="2" Count="40" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.M_InDefinition">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.M_Init">
+      <LineId Id="3" Count="3" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.M_MsgErr">
+      <LineId Id="3" Count="141" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftAufAbnahmeplatz.M_MsgWarn">
+      <LineId Id="3" Count="18" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
   </POU>
 </TcPlcObject>

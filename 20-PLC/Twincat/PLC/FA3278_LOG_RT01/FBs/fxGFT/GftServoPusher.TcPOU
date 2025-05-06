@@ -1,0 +1,444 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="GftServoPusher" Id="{ad049ed3-0ae0-4d69-8128-bafabf1037b8}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK GftServoPusher EXTENDS FxComponent_V2_mod
+VAR_IN_OUT
+	 io_b_StationFinished           :BOOL;			//Station fertig
+	 io_stc_ProdDat                 :stc_ProdData;
+	 io_fb_AxisPusher				:AXIS_REF;
+END_VAR
+VAR_INPUT
+	 i_stc_ConfigAxis				:stc_FxNCSettings;	//Konfiguration Servoachse 
+	 i_b_StationActive              :BOOL;			//zentrieren active/inactive
+	 i_b_StationStart               :BOOL;			//Start Station, Freigabe zur Bearbeitung von Fördermodul
+	 i_b_ProdFinished               :BOOL;			//Palettierung abgeschlossen, Freigabe zum Freifahren
+	 i_b_BsRelaisScannerOk          :BOOL;			//Bedienerschutz Scanner unterbrochen, Druckluft abgeschaltet
+	 i_b_AxisShowIbnMode			:BOOL := FALSE; //Zeigt IBN-Modus auf Oberfläche an
+	
+END_VAR
+VAR_INPUT PERSISTENT
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_b_IgnoreData                 :BOOL := FALSE;	//Transport mit Datentransfer := FALSE; ohne Datentransfer := TRUE;
+END_VAR
+VAR	
+	 l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V3;
+	 l_fb_Servopusher				:FxCompItemAxisNC_V4_mod;
+
+	 l_i_State                       :INT;
+	 l_b_AutoActive                  :BOOL;
+	 l_b_GotoNextState               :BOOL;
+	 l_b_AutoZentrierAuf             :BOOL;
+	 l_b_AutoZentrierZu              :BOOL;
+	 l_b_ZentrierAuf                 :BOOL;
+	 l_b_ZentrierZu                  :BOOL;
+	 l_b_ZentrierenReq               :BOOL;
+	 l_b_DisServoPusher                :BOOL;
+	 l_fb_TrigReset                  :R_TRIG;
+	 l_b_ZentrierInPos				:BOOL;
+
+	 // Messages
+	 // --- Info ---
+	 // --- Warnungen ---
+	 // --- Errors ---
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[M_InDefinition();
+//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_General();
+A_Init();
+A_ItemZentrier();
+
+//Automaitkablauf in Externen Editor ausgelagert
+
+IF NOT i_b_ExtCmdActive THEN
+	A_SFC_Auto();
+	A_SFC_Reset();
+END_IF;
+
+M_MsgInfo();
+M_MsgWarn();
+M_MsgErr();]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{51a6d746-8517-4a4e-9489-e56e7d1c8105}" />
+    <Folder Name="Items" Id="{90475afe-029c-4d8c-95f5-62e8792df06c}" />
+    <Action Name="A_General" Id="{478d0598-f9bc-44b3-a245-dcebd5bdff6c}">
+      <Implementation>
+        <ST><![CDATA[
+l_fb_FxCmdToAutoCycle(
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	i_b_ModeSingle:= , 
+	i_b_CmdCycleStep:= , 
+	i_b_CmdAutoStop:= , 
+	i_b_CmdResetStop:= , 
+	i_b_Disable:= , 
+	o_b_AutoActive=> l_b_AutoActive, 
+	o_b_AutoCycleActive=> o_stc_StatusPar.b_AutoCycleActive, 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive, 
+	o_b_TrgAutoCycle=> , 
+	o_b_TrgAutoCycleStart=> , 
+	o_b_TrgAutoCycleStop=> , 
+	o_b_TrgReset=> , 
+	o_b_TrgResetStart=> , 
+	o_b_TrgResetStop=> );
+	
+//gültige Betriebsart
+l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
+
+//Disable Pneumatik, wenn PNOZ Scanner NOK (Bedienerschutz Aufgabestation)
+l_b_DisServoPusher := NOT i_b_BsRelaisScannerOk;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Init" Id="{58f49b94-cccf-405b-a5aa-ec45fd5cf12a}">
+      <Implementation>
+        <ST><![CDATA[
+//Reset ? (todo, noch unklar was hier passieren soll)
+//IF o_stc_StatusPar.b_ResetActive THEN
+	//nState:= 0;						
+//END_IF;
+
+//StatusPar.InitialPosition := m_Zentrier1Auf AND m_Zentrier2Auf;
+
+IF i_b_ExtCmdActive THEN 
+	o_stc_StatusPar.b_InitialPosition := TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemZentrier" Id="{06b3679c-e73e-4af6-aa99-d1d418168ed9}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[//Servopusher
+
+l_fb_Servopusher(
+	//Eingänge
+	io_ref_stc_MessageControl:= o_stc_MessageControl, 	
+	i_str_ReplacementBMK:= i_str_ReplacementBMK, 
+	io_fb_Axis:= io_fb_AxisPusher, 
+	i_stc_Config:= , 
+	l_b_ShowIBN_Mode:= i_b_AxisShowIbnMode, 
+	i_ref_b_RefSensor:= , 
+	i_b_TestMode:= , 
+	i_b_AutoActive:= l_b_AutoActive, 
+	i_b_AutoStopAxis:= , 
+	i_b_AutoMovePosAbs:= , 
+	i_i_BlendingMoveAbs:= , 
+	i_b_AutoMovePosRel:= , 
+	i_b_AutoMoveRef:= , 
+	i_b_AutoMoveFWD:= , 
+	i_b_AutoMoveBWD:= , 
+	i_b_JogForward:= , 
+	i_b_JogBackard:= , 
+	i_by_RefMode:= , 
+	i_b_EncRefMode:= , 
+	i_by_RefSearchDirection:= , 
+	i_lr_RefPosition:= , 
+	i_lr_RefMoveBack:= , 
+	i_b_EnablePower:= l_stc_ControlPar.b_PeriEnable, 
+	i_b_Enable:= l_b_OpModeValid, 
+	i_b_EnablePos:= l_b_OpModeValid, 
+	i_b_EnableNeg:= l_b_OpModeValid, 
+	i_i_OverrideExt:= , 
+	i_di_OverrideHand:= , 
+	i_di_OverrideAuto:= , 
+	i_b_SetOverrideFromExt:= , 
+	i_b_HandMovePos:= , 
+	i_lr_PosModePosAbs:= , 
+	i_lr_PosModePosRel:= , 
+	i_b_MoveParamMode:= , 
+	i_lr_PosModeVel:= , 
+	i_lr_PosModeAcc:= , 
+	i_lr_PosModeDec:= , 
+	i_lr_PosModeJerk:= , 
+	i_t_VzPowerOff:= , 
+	i_t_VzPowerOn:= , 
+	i_b_ErrorMsgInactive:= , 
+	i_b_AxisInGroupPowerStatus:= , 
+	i_b_IBNModeActive:= , 
+	ip_lr_EncSoftEndMin:= , 
+	ip_lr_EncSoftEndMax:= , 
+	ip_lr_EncOffset:= , 
+	//Ausgänge
+	o_stc_ItemInfo=> , 
+	o_str_Diag=> , 
+	o_stc_AxInf=> , 
+	o_b_HasRef=> , 
+	o_b_Ready=> , 
+	o_b_InPos=> , 
+	o_b_Stopped=> , 
+	o_b_MovePosDone=> , 
+	o_b_OnPath=> , 
+	o_b_IBNModeActive=> , 
+	o_lr_ActPos=> , 
+	o_lr_ActVel=> , 
+	o_lr_FoundPos=> , 
+	o_dw_ErrID=> );
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Auto" Id="{71397ff2-ff71-4f45-b285-8ff8ded119f6}">
+      <Implementation>
+        <ST><![CDATA[
+	
+//----------------------------------------------------------
+//ST-Schrittkette für Automatikablauf
+l_b_GotoNextState:=FALSE;
+CASE l_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung -> prüfen, ob Aktion ansteht
+
+		(*
+		nState:= 10		Palette zentrieren
+		*)
+
+		(* init... *)
+		//zentrieren abschaltbar
+		IF (NOT i_b_StationActive) THEN
+			l_b_ZentrierenReq:= FALSE;
+		END_IF
+		
+		//zentrieren ? 
+		IF i_b_StationStart AND NOT io_b_StationFinished THEN
+			l_i_State:= 10;			
+		END_IF;	
+		
+		//Auto aktiv ?
+		IF (NOT l_b_ModeAutoActive) THEN // AND (NOT l_fb_FxCmdToAutoCycle.o_b_ResetActive)
+			l_i_State:= 0;						
+		END_IF;		
+		
+	//------------------------------------------------------
+	10: //Palette zentrieren
+		//transition
+		l_b_GotoNextState:= TRUE;
+		
+	11: //Zentrierung zu fahren 
+		l_b_AutoZentrierZu	:= TRUE;
+		l_b_AutoZentrierAuf	:= FALSE;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_ZentrierZu AND i_b_ProdFinished;
+		
+	12: //Zentrierung auffahren
+		l_b_AutoZentrierAuf	:= TRUE;
+		l_b_AutoZentrierZu	:= FALSE;			
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive  AND l_b_ZentrierAuf;
+	
+	13: //Handshake Fördermodul inkl. nicht ausfördern wenn Oberste Lage Depalettiert wird
+		io_b_StationFinished:= TRUE;
+		l_b_GotoNextState := NOT i_b_StationStart;
+				
+	14: //Ende
+		io_b_StationFinished:= FALSE;
+		l_i_State:=0; //Zurück in Grundstellung
+		
+END_CASE
+
+
+IF l_b_GotoNextState THEN
+	l_i_State:=l_i_State+1;
+END_IF
+l_b_GotoNextState:=FALSE;
+
+
+
+
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Reset" Id="{c6b7b5b6-9efb-4056-98ea-a850e4fbd04c}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+
+l_fb_TrigReset(CLK:= l_fb_FxCmdToAutoCycle.o_b_ResetActive);
+IF l_fb_FxCmdToAutoCycle.o_b_TrgReset THEN
+		l_i_State:=1000; //starte Grundstellungsablauf
+	//StatusPar.InitialPosition := TRUE;
+END_IF
+IF NOT l_fb_FxCmdToAutoCycle.o_b_ResetActive AND (l_i_State>=1099) THEN
+	l_i_State:=0; // Schrittkette zurücksetzen
+END_IF
+
+//----------------------------------------------------------
+//ST-Schrittkette für Grundstellungsablauf
+l_b_GotoNextState:=FALSE;
+CASE l_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung->nothing to do...	
+	
+	//------------------------------------------------------
+	1000: //Resetstart erkannt
+		//ruecksetzen.....
+		o_stc_StatusPar.b_InitialPosition := FALSE; //Reset aktiv
+		l_b_GotoNextState:= TRUE;
+
+	1001:  //Zentrierung auffahren 	
+		l_b_AutoZentrierAuf	:= TRUE;
+		l_b_AutoZentrierZu	:= FALSE;	
+		
+		l_b_GotoNextState := l_b_ZentrierAuf;
+		
+	1002:	
+		l_i_State:=1099;
+
+	//------------------------------------------------------
+	1099: //Reset-End - warten, bis Schrittkette zurückgesetzt wird
+		o_stc_StatusPar.b_InitialPosition := TRUE;
+		
+END_CASE
+IF l_b_GotoNextState THEN
+	l_i_State:=l_i_State+1;
+END_IF
+l_b_GotoNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_InDefinition" Id="{5bda8a47-3c19-4989-9282-7319e6abd6fe}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Diese Methode wird zu Beginn des Bausteins ausgeführt und dient zur Prüfung und logischen Verschaltung von Eingangssignalen
+METHOD PROTECTED M_InDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Phsikalische Inputs auf ValidRef prüfen
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{a85647df-6588-4d57-b773-58f2d5b657e2}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse
+
+//Anmelden der Items für die externe Kommandierung
+
+M_RegisterForExtCmd(l_fb_Servopusher, 1);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgErr" Id="{11556a98-eef8-4447-8dd3-e58b8c87cf08}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgInfo" Id="{98f25195-b5f7-40b4-ac12-72089d6aa445}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Info Messages beschalten und setzen
+METHOD PROTECTED M_MsgInfo : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Info ---
+// Fehler Lesen/Extrahieren BMK/SymbolInfo
+//IF NOT l_fb_MessageConfigErr.P_IsSetUp
+//THEN
+//	l_fb_MessageConfigErr.M_SetupInfo(
+//		i_di_MsgNo				:= 10000,
+//		i_str_Text				:= 'Fehler ReadSymbolInfo/BMK',
+//		i_t_DelayOn				:= T#0MS,
+//		i_t_DelayOff			:= T#0MS,
+//		i_str_WildCard			:= F_BuildWcString(
+//									i_str_Wildcard1	:= l_str_BMKErr,
+//									i_str_Wildcard2	:= l_str_Path,
+//									i_str_Wildcard3	:= '',
+//									i_str_Wildcard4	:= '',
+//									i_str_Wildcard5	:= '',
+//									i_str_Wildcard6	:= '',
+//									i_str_Wildcard7	:= '',
+//									i_str_Wildcard8	:= ''),
+//		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+//END_IF
+//
+//l_fb_MessageConfigErr(i_b_Activate := l_b_ReadBMKErr);]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgWarn" Id="{46d07c9e-f01b-4630-9524-1edfc5fbc309}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Warning Messages beschalten und setzen
+METHOD PROTECTED M_MsgWarn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Warnungen ---
+// Palettenentnahme quittieren
+//IF NOT l_fb_MsgWrnRemovePalAck.P_IsSetUp
+//THEN
+//	l_fb_MsgWrnRemovePalAck.M_SetupWarn(
+//		i_di_MsgNo				:= 500,
+//		i_str_Text				:= 'Palettenentnahme quittieren',
+//		i_t_DelayOn				:= T#0MS,
+//		i_t_DelayOff			:= T#0MS,
+//		i_str_WildCard			:= '',
+//		i_e_SignalMode			:= E_FxCompMsgSignalMode.e_None,
+//		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+//END_IF
+//
+//l_fb_MsgWrnRemovePalAck(
+//	i_b_Activate := 	l_b_OpModeValid AND l_b_WaitForQuitt);]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="GftServoPusher">
+      <LineId Id="3" Count="17" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.A_General">
+      <LineId Id="5" Count="17" />
+      <LineId Id="4" Count="0" />
+      <LineId Id="23" Count="2" />
+      <LineId Id="27" Count="0" />
+      <LineId Id="26" Count="0" />
+      <LineId Id="28" Count="0" />
+      <LineId Id="37" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.A_Init">
+      <LineId Id="2" Count="10" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.A_ItemZentrier">
+      <LineId Id="46" Count="0" />
+      <LineId Id="73" Count="1" />
+      <LineId Id="134" Count="0" />
+      <LineId Id="75" Count="0" />
+      <LineId Id="78" Count="44" />
+      <LineId Id="137" Count="0" />
+      <LineId Id="135" Count="1" />
+      <LineId Id="123" Count="10" />
+      <LineId Id="72" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.A_SFC_Auto">
+      <LineId Id="2" Count="66" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.A_SFC_Reset">
+      <LineId Id="2" Count="40" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.M_InDefinition">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.M_Init">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.M_MsgErr">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.M_MsgInfo">
+      <LineId Id="3" Count="20" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoPusher.M_MsgWarn">
+      <LineId Id="3" Count="14" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
