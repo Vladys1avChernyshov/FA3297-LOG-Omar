@@ -11,9 +11,9 @@ programmer              :  MRl
 
 (c) FPT, 2022
 
-changes to  g_version:1.00   on <2022-03-16> by <MRl>: - "ONP and OSP buffer valid [jump if valid / ready if delaytime is up]" added
+changes to version 	:   1.00   on <2022-03-16> by <MRl>: - "ONP and OSP buffer valid [jump if valid / ready if delaytime is up]" added
 							      - parameter "delaytime" added
-changes to  g_version:1?.??   on <yyyy-mm-dd> by <name>: - ....
+changes to version 	:   ?.??   on <yyyy-mm-dd> by <name>: - ....
 ------------------------------------------------------------------------
 changes to adaptation	:   ?.??   on <yyyy-mm-dd> by <name>: - ....
 
@@ -24,7 +24,7 @@ STRUCT
 	//Parameter
 	I_CompType		: INT;	(*PARAMHELP LANG DE (Typauswahl)*)
 							(*PARAMHELP LANG EN (type selection)*)
-							(*VARTYPE(I)*)(*ENUM (0=Universal, 10=Motor, 20=Zylinder, 30=Vacuum)*)
+							(*VARTYPE(I)*)(*ENUM (0=Universal, 10=Motor, 20=Zylinder, 30=Vacuum, 40=Servoachse)*)
 							
 	A_MotorCmd		: INT;	(*PARAMHELP LANG DE (Drehrichtung Motor vorwärts/rückwärts)*)
 							(*PARAMHELP LANG EN (direction of rotation forward/backward)*)
@@ -32,27 +32,83 @@ STRUCT
 							
 	A_CylCmd		: INT;	(*PARAMHELP LANG DE (Zylinder ausfahren/einfahren)*)
 							(*PARAMHELP LANG EN (cylinder out/in)*)
-							(*VARTYPE(I)*)(*DISPLAY (I_CompType:20)*)(*ENUM (1=ausfahren, 2=einfahren, 3=drucklos)*)
+							(*VARTYPE(C)*)(*DISPLAY (I_CompType:20)*)(*ENUM (1=ausfahren, 2=einfahren, 3=drucklos)*)
 							
 	A_VacCmd		: INT;	(*PARAMHELP LANG DE (Vakuumeinheit saugen/blasen)*)
 							(*PARAMHELP LANG EN (vacuum suck/blow)*)
-							(*VARTYPE(I)*)(*DISPLAY (I_CompType:30)*)(*ENUM (1=aus, 2=saugen, 3=blasen)*)
+							(*VARTYPE(C)*)(*DISPLAY (I_CompType:30)*)(*ENUM (1=aus, 2=saugen, 3=blasen)*)
+							
+	A_ServoCmd		: INT;	(*PARAMHELP LANG DE (Servoachse)*)
+							(*PARAMHELP LANG EN (servoaxis)*)
+							(*VARTYPE(C)*)(*DISPLAY (I_CompType:40)*)(*ENUM (1=reset, 2=referenzieren, 3=vorwärts, 4=rückwärts, 5=positionieren absolut, 6=positionieren relativ, 7=positionieren auf Festanschlag, 8=stop)*)
 							
 	I_nItemIndex	: INT;	(*PARAMHELP LANG DE (Aktor-Nummer)*)
 							(*PARAMHELP LANG EN (actor number)*)
 							(*VARTYPE(I)*)
+			
+	A_MoveAbsolut	: BOOL;	(*PARAMHELP LANG DE (Geschwindigkeit Absolut angeben)*)
+							(*PARAMHELP LANG EN (specify speed absolutely)*)
+							(*VARTYPE(C)*)(*DISPLAY (I_CompType:40)*)(*ENUM(1=TRUE, 0=FALSE)*)
 							
 	A_nVel			: INT;	(*PARAMHELP LANG DE (Geschwindigkeit in% 0-100)*)
 							(*PARAMHELP LANG EN (Speed in% 0-100)*)
-							(*VARTYPE(I)*)(*DISPLAY (I_CompType:10)*)
+							(*VARTYPE(I)*)(*DISPLAY2((I_CompType=10)|(A_MoveAbsolut=0))*)
 							
 	A_nAcc			: INT;	(*PARAMHELP LANG DE (Beschleunigung in% 0-100)*)
 							(*PARAMHELP LANG EN (acceleration in% 0-100)*)
-							(*VARTYPE(I)*)(*DISPLAY (I_CompType:10)*)
+							(*VARTYPE(I)*)(*DISPLAY2((I_CompType=10)|(A_MoveAbsolut=0))*)
+							
+	A_nDec			: INT;	(*PARAMHELP LANG DE (Verzögerung in% 0-100)*)
+							(*PARAMHELP LANG EN (deceleration in% 0-100)*)
+							(*VARTYPE(I)*)(*DISPLAY2((I_CompType=40)& A_MoveAbsolut=0)*)
+							
+	A_nJerk			: INT;	(*PARAMHELP LANG DE (Ruck in% 0-100)*)
+							(*PARAMHELP LANG EN (jerk in% 0-100)*)
+							(*VARTYPE(I)*)(*DISPLAY2((I_CompType=40)& A_MoveAbsolut=0)*)
+							
+	A_nVelAbs		: INT;	(*PARAMHELP LANG DE (Geschwindigkeit absolut)*)
+							(*PARAMHELP LANG EN (Speed absolut)*)
+							(*VARTYPE(I)*)(*DISPLAY2(I_CompType=40 & A_MoveAbsolut=1)*)
+							
+	A_nAccAbs		: INT;	(*PARAMHELP LANG DE (Beschleunigung absolut)*)
+							(*PARAMHELP LANG EN (acceleration absolut)*)
+							(*VARTYPE(I)*)(*DISPLAY2((I_CompType=40)&(A_MoveAbsolut=1))*)
+							
+	A_nDecAbs		: INT;	(*PARAMHELP LANG DE (Verzögerung absolut)*)
+							(*PARAMHELP LANG EN (deceleration absolut)*)
+							(*VARTYPE(I)*)(*DISPLAY2((I_CompType=40)&(A_MoveAbsolut=1))*)
+							
+	A_nJerkAbs		: INT;	(*PARAMHELP LANG DE (Ruck absolut)*)
+							(*PARAMHELP LANG EN (jerk absolut)*)
+							(*VARTYPE(I)*)(*DISPLAY2((I_CompType=40)&(A_MoveAbsolut=1))*)
+							
+	A_nPosition		: REAL;	(*PARAMHELP LANG DE (Zielposition)*)
+							(*PARAMHELP LANG EN (Target position)*)
+							(*VARTYPE(I)*)(*DISPLAY (I_CompType:40)*)
+							
+	A_nMaxTorque	: REAL;	(*PARAMHELP LANG DE (maximales Drehmoment)*)
+							(*PARAMHELP LANG EN (maximum torque)*)
+							(*VARTYPE(I)*)(*DISPLAY2 (A_ServoCmd=7)*)
+							
+	A_nBlending		: INT;	(*PARAMHELP LANG DE (Überschleifen 0-3)*)
+							(*PARAMHELP LANG EN (Blending 0-3)*)
+							(*VARTYPE(C)*)(*DISPLAY (I_CompType:40)*)(*ENUM (0=Kein Überschleifen, 1=Gering Überschleifen, 2=Hoch Überschleifen, 3=Abbruch/Sofortiges ausführen)*)
+							
+	A_nRefMode		: INT;	(*PARAMHELP LANG DE (Referenz Modus)*)
+							(*PARAMHELP LANG EN (Reference Mode)*)
+							(*VARTYPE(C)*)(*DISPLAY2 (A_ServoCmd=2)*)(*ENUM (1=ForceCalibration, 2=Default Homing, 3=Direct, 4=Blockreferenzierung, 99=Reset Calibration)*)
+							
+	A_nRefSearchDir	: INT;	(*PARAMHELP LANG DE (Referenz Suchrichtung)*)
+							(*PARAMHELP LANG EN (Reference Searchdirection)*)
+							(*VARTYPE(C)*)(*DISPLAY2 (A_nRefMode=2:4)*)(*ENUM (0=Suchrichtung Positiv und Syncrichtung Negativ, 1=Suchrichtung Negativ und Syncrichtung Positiv)*)
+							
+	A_nRefDistanceMoveBw	: INT;	(*PARAMHELP LANG DE (Distanz nach Blockreferenzierung von Block)*)
+									(*PARAMHELP LANG EN (Distance after block referencing from block)*)
+									(*VARTYPE(I)*)(*DISPLAY2 (A_nRefMode=4)*)
 							
 	A_nTimeOut		: TIME;	(*PARAMHELP LANG DE (Timeoutzeit in ms)*)
 							(*PARAMHELP LANG EN (maximum transporttime in ms)*)
-							(*VARTYPE(I)*)(*DISPLAY2 ((A_MotorCmd=1:2)|(A_CylCmd=1:2))*)
+							(*VARTYPE(I)*)(*DISPLAY2 ((A_MotorCmd=1:2)|(A_CylCmd=1:2)|(A_ServoCmd=2:5:6:7))*)
 							
 	A_nPulseAbblasen	: TIME;	(*PARAMHELP LANG DE (Dauer Abblasimpuls in ms)*)
 								(*PARAMHELP LANG EN (time for blow impulse)*)
@@ -60,7 +116,7 @@ STRUCT
 					
 	A_WaitForExecuted : BOOL;	(*PARAMHELP LANG DE (Warten, bis Aktion beendet)*)
 								(*PARAMHELP LANG EN (wait until action done)*)
-								(*VARTYPE(I)*)(*DISPLAY (I_CompType:20)*)(*DISPLAY (I_CompType:30)*)(*ENUM (TRUE=aktiv, FALSE=inaktiv)*)
+								(*VARTYPE(I)*)(*DISPLAY (I_CompType:20)*)(*DISPLAY (I_CompType:30) DISPLAY (I_CompType:40)*)(*ENUM (TRUE=aktiv, FALSE=inaktiv)*)
 	
 END_STRUCT
 END_TYPE
