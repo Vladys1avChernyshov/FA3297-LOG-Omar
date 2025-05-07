@@ -36,10 +36,10 @@ END_VAR
 
 VAR_INPUT
 	i_i_ExtTransferMode				: INT;		//ExtTransfermode steuert aus dem externen Automatikablauf das TransferPar, es darf KEINE Variable außen angehängt werden
-	i_stc_InTransferPar1Unten		: stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer unten
-	i_stc_InTransferPar2Unten		: stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	unten
-	i_stc_InTransferPar1Oben		: stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer oben
-	i_stc_InTransferPar2Oben		: stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	oben
+	i_stc_InTransferPar1Bottom		: stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer unten
+	i_stc_InTransferPar2Bottom		: stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	unten
+	i_stc_InTransferPar1Top			: stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer oben
+	i_stc_InTransferPar2Top			: stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	oben
 	
 	i_i_ReceiveCmd					: INT;		//Schnittstelle zum Logikbaustein, empfängt Kommandos
 	
@@ -140,10 +140,10 @@ VAR_INPUT PERSISTENT
 END_VAR
 
 VAR_OUTPUT
-	o_stc_OutTransferPar1Unten	: stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem vorherigen unten
-	o_stc_OutTransferPar2Unten	: stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem nächsten	unten
-	o_stc_OutTransferPar1Oben	: stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem vorherigen oben
-	o_stc_OutTransferPar2Oben	: stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem nächsten	oben
+	o_stc_OutTransferPar1Bottom	: stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem vorherigen unten
+	o_stc_OutTransferPar2Bottom	: stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem nächsten	unten
+	o_stc_OutTransferPar1Top	: stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem vorherigen oben
+	o_stc_OutTransferPar2Top	: stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem nächsten	oben
 	o_b_PlaceOccupied			: BOOL;					//Platz belegt	
 END_VAR
 VAR_OUTPUT PERSISTENT
@@ -212,30 +212,18 @@ VAR
 	l_fb_MessageConfigBw			:FxMessage_V1;	// Error: Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
 	l_fb_MessageTransportTime		:FxMessage_V1;	// Error: Maximale Transportzeit ist < Minimaletransportzeit
 	l_fb_MessageDeleteData			:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
-	l_fb_MessageRemoveProdAck		:FxMessage_V1;	// Warning: Produktentnahme quittieren
+	l_fb_MessageReceiveConfig		:FxMessage_V1;	// Error: Falsche Config Gebinde empfangen Achse
+	l_fb_MessageEnablePosNeg		:FxMessage_V1;	// Error: Falsche Config Enable Pos/Neg 
+	l_fb_MessageRollswitchBelt1		:FxMessage_V1;	// Error: Rollenschalter Riemen 1 NIO
+	l_fb_MessageRollswitchBelt2		:FxMessage_V1;	// Error: Rollenschalter Riemen 2 NIO
+	l_fb_MessageSafetyRelaisBelt	:FxMessage_V1;	// Error: Sicherheitsrelais Riemen NIO
+	l_fb_MessageSafetyRelaisLift	:FxMessage_V1;	// Error: Sicherheitsrelais Heber NIO
+	l_fb_MessageRollswitchTop		:FxMessage_V1;	// Error: Rollenschalter oben hat ausgelöst
+	l_fb_MessageRollswitchBottom	:FxMessage_V1;	// Error: Rollenschalter unten hat ausgelöst
 	
 	l_fb_Sensor1Occupied			: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
 	l_fb_Sensor2Occupied			: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
 	
-	//Meldungen
-	fberrHasDataNoProduct		: FxCompMsgErr_V2;
-	fberrHasProductNoData		: FxCompMsgErr_V2;
-	fbErrMinTransportTime		: FxCompMsgErr_V2;
-	fbErrConfigBw				: FxCompMsgErr_V2;
-	fbErrTransportTime			: FxCompMsgErr_V2;
-	fbErrDeleteData				: FxCompMsgErr_V2;
-	fbErrReceiveConfig			: FxCompMsgErr_V2;
-	fbErrEnablePosNeg			: FxCompMsgErr_V2;
-	fbErrSafetyRelaisBelt		: FxCompMsgErr_V2;
-	fbErrRollswitchBelt1		: FxCompMsgErr_V2;
-	fbErrRollswitchBelt2		: FxCompMsgErr_V2;
-	fbErrRollswitchTop			: FxCompMsgErr_V2;
-	fbErrRollswitchBottom		: FxCompMsgErr_V2;
-	fbErrSafetyRelaisLiftEnable	: FxCompMsgErr_V2;
-	FxMultiBoolToDint_Info		: FxMultiBoolToDInt_V3;
-	FxMultiBoolToDint_Warnung	: FxMultiBoolToDInt_V3;
-	FxMultiBoolToDint_Error		: FxMultiBoolToDInt_V3;
-
 	l_fb_TonSensor1				: TON;				//entprellen Sensor 1
 	l_fb_TonSensor2				: TON;				//entprellen Sensor 2
 	l_fb_TonMinTransTime		: FxSTon;				//minimale Transportzeit von Platz zu Platz
@@ -301,24 +289,27 @@ END_VAR
 //TransferMode
 VAR CONSTANT
 	lc_i_TransferReady				:INT := 1;	//Platz bereit für Transfer
-	lc_i_TransferSendSide1Unten		:INT := 2;	//senden Seite 1 unten
-	lc_i_TransferSendSide2Unten		:INT := 3;	//senden Seite 2 unten
-	lc_i_TransferSendSide1Oben		:INT := 4;	//senden Seite 1 unten
-	lc_i_TransferSendSide2Oben		:INT := 5;	//senden Seite 2 unten
-	lc_i_TransferReceiveSide1Unten	:INT := 6;	//empfangen Seite 1 unten
-	lc_i_TransferReceiveSide2Unten	:INT := 7;	//empfangen Seite 2 unten
-	lc_i_TransferReceiveSide1Oben	:INT := 8;	//empfangen Seite 1 oben
-	lc_i_TransferReceiveSide2Oben	:INT := 9;	//empfangen Seite 2 oben
+	lc_i_TransferSendSide1Bottom	:INT := 2;	//senden Seite 1 unten
+	lc_i_TransferSendSide2Bottom	:INT := 3;	//senden Seite 2 unten
+	lc_i_TransferSendSide1Top		:INT := 4;	//senden Seite 1 unten
+	lc_i_TransferSendSide2Top		:INT := 5;	//senden Seite 2 unten
+	lc_i_TransferReceiveSide1Bottom	:INT := 6;	//empfangen Seite 1 unten
+	lc_i_TransferReceiveSide2Bottom	:INT := 7;	//empfangen Seite 2 unten
+	lc_i_TransferReceiveSide1Top	:INT := 8;	//empfangen Seite 1 oben
+	lc_i_TransferReceiveSide2Top	:INT := 9;	//empfangen Seite 2 oben
 
 END_VAR]]></Declaration>
     <Implementation>
       <ST><![CDATA[//----------------------------------------------------------
+// Eingangsreferenzen lesen
+M_InDefinition();
 //Aktionen
 SUPER^.M_Execute(); //Aufruf Basisklasse
 
 A_General();
 A_Init();
-//A_Msg();
+M_MsgWarn();
+M_MsgErr();
 A_TransferMode();
 //Logik im Automatikablauf in Logikbaustein ausgelagert
 IF i_b_ConfigExtLogicActive THEN
@@ -334,6 +325,7 @@ END_IF;
 
 ]]></ST>
     </Implementation>
+    <Folder Name="_Protected" Id="{2a9ed9ae-a47d-4384-9cbf-aa1bfca9439b}" />
     <Action Name="A_General" Id="{e823d509-97a4-4154-8400-8de947dd3acd}">
       <Implementation>
         <ST><![CDATA[
@@ -615,249 +607,6 @@ o_stc_McControlPar.b_Fw := l_fb_Drive1.o_b_MovingFw;
 o_stc_McControlPar.si_Vel := o_si_ConveyorDriveSpeed;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Msg" Id="{8eaad19d-163b-45a2-8fc8-8181cd4735ee}">
-      <Implementation>
-        <ST><![CDATA[
-//Daten vorhanden. obwohl Segemnt leer?
-fberrHasDataNoProduct(
-	//Eingänge
-	In:= m_ModeAutoActive AND NOT (l_fb_Drive1.AutoBW OR l_fb_Drive1.AutoFW) AND ((op_i_TransferMode= lc_i_TransferReady) OR (op_i_TransferMode >= lc_i_TransferReceiveSide1)) AND (NOT o_b_PlaceOccupied AND io_stc_ProdDat.Handle > 0), 
-	Inactive:= ip_b_IgnoreData, 
-	nDelOn:= T#20MS, 
-	nDelOff:= , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= ,
-	//Ausgänge
-	Q=> ,  
-	ResetReq=> , 
-	TrgOn=> );
-	
-//keine Daten vorhanden, obwohl Segment belegt?
-fberrHasProductNoData(
-	//Eingänge
-	In:= m_ModeAutoActive AND NOT (l_fb_Drive1.AutoBW OR l_fb_Drive1.AutoFW) AND ((op_i_TransferMode= lc_i_TransferReady) OR (op_i_TransferMode <= lc_i_TransferSendSide3)) AND (o_b_PlaceOccupied AND io_stc_ProdDat.Handle <= 0),
-	Inactive:= ip_b_IgnoreData, 
-	nDelOn:= T#200MS, 
-	nDelOff:= , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= ,
-	//Ausgänge
-	Q=> ,  
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Minimaletransportzeit unterschritten beim eintakten
-fbErrMinTransportTime(
-	//Eingänge
-	In:= (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor2 AND l_b_AutoFw AND lp_i_State < 20 AND lp_i_State > 0) 
-			OR (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor1 AND l_b_AutoBw AND lp_i_State < 40 AND lp_i_State > 30), 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= ,
-	//Ausgänge
-	Q=> ,  
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
-fbErrConfigBw(
-	//Eingänge
-	In:= NOT i_b_OptionBackward AND i_b_MoveBw,
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= ,
-	//Ausgänge
-	Q=> ,  
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Maximale Transportzeit ist <= Minimaletransportzeit
-fbErrTransportTime(
-	//Eingänge
-	In:= ip_t_MaxTransportTime < ip_t_MinTransportTime,
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= ,
-	//Ausgänge
-	Q=> ,  
-	ResetReq=> , 
-	TrgOn=> );
-
-//Daten wurden auf dem Platz gelöscht
-fbErrDeleteData(
-	In:= l_b_ErrDatenGeloescht, 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	ResetOnErr:= TRUE, 
-	AllowQuitInModeHand:= , 
-	//Ausgänge
-	Q=> ,
-	ResetReq=> , 
-	TrgOn=> );	
-	
-//Falsche Config Gebinde empfangen Achse
-fbErrReceiveConfig(
-	In:= NOT (i_b_ConfigReceiveBottom XOR i_b_ConfigReceiveTop), 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	Q=> , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Falsche Config EnablePos/Neg
-fbErrEnablePosNeg(
-	In:= NOT (i_b_EnableNeg OR i_b_EnablePos), 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	Q=> , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Rollschalter Riemen 1 NIO
-fbErrRollswitchBelt1(
-	In:= NOT i_ref_b_LiftRollSwitchBelt1IO, 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	Q=> , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Rollschalter Riemen 2 NIO
-fbErrRollswitchBelt2(
-	In:= NOT i_ref_b_LiftRollSwitchBelt2IO, 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	Q=> , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Sicherheitsrelais Riemen NIO
-fbErrSafetyRelaisBelt(
-	In:= NOT i_ref_b_LiftSafetyRelaysBelt, 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	Q=> , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	ResetReq=> , 
-	TrgOn=> );
-
-//Sicherheitsrelais Heber NIO
-fbErrSafetyRelaisLiftEnable(
-	In:= NOT i_ref_b_LiftSafetyRelaysEnabled, 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	Q=> , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Rollschalter Oben ausgelöst
-fbErrRollswitchTop(
-	In:= i_ref_b_LiftRollSwitchTop, 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	Q=> , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	ResetReq=> , 
-	TrgOn=> );
-	
-//Rollschalter unten ausgelöst
-fbErrRollswitchBottom(
-	In:= i_ref_b_LiftRollSwitchBottom, 
-	Inactive:= , 
-	nDelOn:= , 
-	nDelOff:= , 
-	Q=> , 
-	ResetOnErr:= , 
-	AllowQuitInModeHand:= , 
-	ResetReq=> , 
-	TrgOn=> );
-
-//erstellen Errorcode
-FxMultiBoolToDint_Error(
-	Bit0:= o_stc_itemInfDrive.err1, 
-	Bit1:= o_stc_itemInfDrive.err2, 
-	Bit2:= , 
-	Bit3:= , 
-	Bit4:= , 
-	Bit5:= fberrHasDataNoProduct.Q, 
-	Bit6:= fberrHasProductNoData.Q, 
-	Bit7:= fbErrMinTransportTime.Q,
-	Bit8:= fbErrConfigBw.Q, 
-	Bit9:= fbErrTransportTime.Q, 
-	Bit10:= fbErrDeleteData.Q, 
-	Bit11:= , 
-	Bit12:= , 
-	Bit13:= , 
-	Bit14:= , 
-	Bit15:= o_stc_itemInfLift.err1, 
-	Bit16:= o_stc_itemInfLift.err2, 
-	Bit17:= o_stc_itemInfLift.err3, 
-	Bit18:= o_stc_itemInfLift.err4, 
-	Bit19:= fbErrReceiveConfig.Q, 
-	Bit20:= fbErrEnablePosNeg.Q, 
-	Bit21:= fbErrRollswitchBelt1.Q, 
-	Bit22:= fbErrRollswitchBelt2.Q, 
-	Bit23:= fbErrSafetyRelaisBelt.Q, 
-	Bit24:= fbErrSafetyRelaisLiftEnable.Q, 
-	Bit25:= fbErrRollswitchTop.Q, 
-	Bit26:= fbErrRollswitchBottom.Q, 
-	Bit27:= , 
-	Bit28:= , 
-	Bit29:= , 
-	Bit30:= , 
-	Bit31:= , 
-	nDint=> o_di_ErrorCode);
-	
-//erstellen Warncode
-FxMultiBoolToDint_Warnung(
-	Bit0:= o_stc_itemInfDrive.wrn1,
-	Bit1:= ,
-	Bit2:= ,
-	Bit3:= ,
-	Bit4:= o_stc_itemInfLift.wrn1,
-	Bit5:= o_stc_itemInfLift.wrn2,
-	Bit6:= o_stc_itemInfLift.wrn3,
-	Bit7:= o_stc_itemInfLift.wrn4,
-	nDint=> o_di_WarnCode);
-//erstellen Infocode
-FxMultiBoolToDint_Info(
-	Bit0:= ,
-	Bit1:= ,
-	Bit2:= ,
-	Bit3:= o_stc_itemInfLift.inf1,
-	Bit4:= o_stc_itemInfLift.inf2,
-	Bit5:= o_stc_itemInfLift.inf3,
-	Bit6:= o_stc_itemInfLift.inf4,
-	Bit7:= ,
-	nDint=> o_di_InfoCode);]]></ST>
-      </Implementation>
-    </Action>
     <Action Name="A_SFC_Auto" Id="{44b728ae-ca32-4f52-9f8b-e1993e440a65}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
@@ -897,7 +646,7 @@ CASE lp_i_State OF
 		
 		//vorwärts einfahren ?
 		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_WaitForCmd)) OR (NOT i_b_ConfigExtLogicActive) THEN		
-			IF (NOT o_b_PlaceOccupied) AND i_stc_InTransferPar1Unten.b_SendOK AND ((i_b_ConfigReceiveBottom AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosBottom)) OR (i_b_ConfigReceiveTop AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosTop)) AND NOT l_lr_DisableDrive) AND NOT i_b_MoveBw THEN 
+			IF (NOT o_b_PlaceOccupied) AND i_stc_InTransferPar1Bottom.b_SendOK AND ((i_b_ConfigReceiveBottom AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosBottom)) OR (i_b_ConfigReceiveTop AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosTop)) AND NOT l_lr_DisableDrive) AND NOT i_b_MoveBw THEN 
 				IF (io_stc_ProdDat.di_Handle = 0) OR ip_b_IgnoreData THEN
 					op_i_SendCmd := lc_i_WaitForCmd;
 					lp_i_State:= 10;
@@ -911,10 +660,10 @@ CASE lp_i_State OF
 		//vorwärts ausfahren ?
 		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_SendProd2Unten)) OR (NOT i_b_ConfigExtLogicActive) THEN
 			IF l_b_ModeAutoActive AND o_b_PlaceOccupied AND ((l_b_SendBottom AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosBottom)) OR (l_b_SendTop AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosTop)) AND NOT l_lr_DisableDrive) AND NOT i_b_MoveBw AND ((io_stc_ProdDat.di_Handle > 0) OR ip_b_IgnoreData) THEN
-				op_i_TransferMode := lc_i_TransferSendSide2Unten;
+				op_i_TransferMode := lc_i_TransferSendSide2Bottom;
 			END_IF;
 		END_IF;
-		IF o_stc_OutTransferPar2Unten.b_SendOK AND i_stc_InTransferPar2Unten.b_ReceiveReq THEN 
+		IF o_stc_OutTransferPar2Bottom.b_SendOK AND i_stc_InTransferPar2Bottom.b_ReceiveReq THEN 
 			IF (io_stc_ProdDat.di_Handle > 0) OR ip_b_IgnoreData THEN
 				lp_i_State:= 120;
 				IF i_b_ConfigExtLogicActive THEN
@@ -925,7 +674,7 @@ CASE lp_i_State OF
 
 		//rückwärts einfahren?
 		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_ReciveProd1Unten)) OR (NOT i_b_ConfigExtLogicActive) THEN	
-			IF (NOT o_b_PlaceOccupied) AND i_stc_InTransferPar2Unten.b_SendOK AND i_b_OptionBackward AND i_b_MoveBw AND ((i_b_ConfigReceiveBottom AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosBottom)) OR (i_b_ConfigReceiveTop AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosTop)) AND NOT l_lr_DisableDrive) THEN 
+			IF (NOT o_b_PlaceOccupied) AND i_stc_InTransferPar2Bottom.b_SendOK AND i_b_OptionBackward AND i_b_MoveBw AND ((i_b_ConfigReceiveBottom AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosBottom)) OR (i_b_ConfigReceiveTop AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosTop)) AND NOT l_lr_DisableDrive) THEN 
 				IF (io_stc_ProdDat.di_Handle = 0) OR ip_b_IgnoreData THEN
 					op_i_SendCmd := lc_i_WaitForCmd;
 					lp_i_State:= 30;	
@@ -939,10 +688,10 @@ CASE lp_i_State OF
 		//rückwärts ausfahren?
 		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_SendProd1Unten)) OR (NOT i_b_ConfigExtLogicActive) THEN
 			IF l_b_ModeAutoActive AND o_b_PlaceOccupied AND i_b_OptionBackward AND i_b_MoveBw AND ((l_b_SendBottom AND(l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosBottom)) OR  (l_b_SendTop AND (l_fb_Lift1.o_lr_ActPos = l_lr_AxisPosTop)) AND NOT l_lr_DisableDrive) AND ((io_stc_ProdDat.di_Handle > 0) OR ip_b_IgnoreData) THEN
-				op_i_TransferMode := lc_i_TransferReceiveSide2Unten;
+				op_i_TransferMode := lc_i_TransferReceiveSide2Bottom;
 			END_IF;	
 		END_IF;
-		IF o_stc_OutTransferPar1Unten.b_SendOK AND i_stc_InTransferPar1Unten.b_ReceiveReq THEN 
+		IF o_stc_OutTransferPar1Bottom.b_SendOK AND i_stc_InTransferPar1Bottom.b_ReceiveReq THEN 
 			lp_i_State:= 100;	
 			IF i_b_ConfigExtLogicActive THEN
 				op_i_SendCmd := i_i_ReceiveCmd;
@@ -993,10 +742,10 @@ CASE lp_i_State OF
 		l_b_GotoNextState:= TRUE;
 	
 	11: //Produkt eintakten
-		l_b_AutoFw:= i_stc_InTransferPar1Unten.b_SendOK AND i_stc_InTransferPar1Unten.b_MoveEnable AND (NOT l_b_ConveyorSensor2);
+		l_b_AutoFw:= i_stc_InTransferPar1Bottom.b_SendOK AND i_stc_InTransferPar1Bottom.b_MoveEnable AND (NOT l_b_ConveyorSensor2);
 		
 		//TransferMode vorwärts eintakten
-		op_i_TransferMode := lc_i_TransferReceiveSide1Unten;	
+		op_i_TransferMode := lc_i_TransferReceiveSide1Bottom;	
 		IF i_ref_b_ConveyorSensor2occupied THEN
 			l_b_VelSlow := TRUE;		//Geschw./Beschl. heruntersetzen um letztes Stück langsam zu fahren
 		END_IF
@@ -1054,9 +803,9 @@ CASE lp_i_State OF
 	
 		
 	31: //Produkt eintakten
-		l_b_AutoBw:= i_stc_InTransferPar2Unten.b_SendOK AND i_stc_InTransferPar2Unten.b_MoveEnable AND NOT l_b_ConveyorSensor1;
+		l_b_AutoBw:= i_stc_InTransferPar2Bottom.b_SendOK AND i_stc_InTransferPar2Bottom.b_MoveEnable AND NOT l_b_ConveyorSensor1;
 		//TransferMode rückwärts eintakten
-		op_i_TransferMode := lc_i_TransferReceiveSide1Unten;	
+		op_i_TransferMode := lc_i_TransferReceiveSide1Bottom;	
 		IF l_b_AutoBw THEN
 			l_b_TransportActive := TRUE;
 		END_IF;
@@ -1107,15 +856,15 @@ CASE lp_i_State OF
 	
 		
 	101: //Produkt austakten
-		l_b_AutoBw:= l_b_ModeAutoActive AND i_stc_InTransferPar1Unten.b_ReceiveActive AND i_stc_InTransferPar1Unten.b_MoveEnable;
+		l_b_AutoBw:= l_b_ModeAutoActive AND i_stc_InTransferPar1Bottom.b_ReceiveActive AND i_stc_InTransferPar1Bottom.b_MoveEnable;
 		//TransferMode Rückwärts austakten
-		op_i_TransferMode := lc_i_TransferSendSide1Unten;	
+		op_i_TransferMode := lc_i_TransferSendSide1Bottom;	
 		IF l_b_AutoBw THEN
 			l_b_TransportActive := TRUE;
 		END_IF;
 		
 		//transition
-		l_b_GotoNextState:= l_b_ModeAutoActive AND (NOT i_stc_InTransferPar1Unten.b_ReceiveReq);
+		l_b_GotoNextState:= l_b_ModeAutoActive AND (NOT i_stc_InTransferPar1Bottom.b_ReceiveReq);
 		
 	102: //Cmd bestätigen
 		IF i_b_ConfigExtLogicActive THEN
@@ -1140,15 +889,15 @@ CASE lp_i_State OF
 		
 		
 	121: //Produkt austakten
-		l_b_AutoFw:= l_b_ModeAutoActive AND i_stc_InTransferPar2Unten.b_ReceiveActive AND i_stc_InTransferPar2Unten.b_MoveEnable;
+		l_b_AutoFw:= l_b_ModeAutoActive AND i_stc_InTransferPar2Bottom.b_ReceiveActive AND i_stc_InTransferPar2Bottom.b_MoveEnable;
 		//TransferMode vorwärts austakten
-		op_i_TransferMode := lc_i_TransferSendSide2Unten;	
+		op_i_TransferMode := lc_i_TransferSendSide2Bottom;	
 		IF l_b_AutoFw THEN
 			l_b_TransportActive := TRUE;
 		END_IF;
 		
 		//transition
-		l_b_GotoNextState:= l_b_ModeAutoActive AND (NOT l_b_ConveyorSensor2) AND (NOT i_stc_InTransferPar2Unten.b_ReceiveReq);
+		l_b_GotoNextState:= l_b_ModeAutoActive AND (NOT l_b_ConveyorSensor2) AND (NOT i_stc_InTransferPar2Bottom.b_ReceiveReq);
 		
 	122: //Cmd bestätigen
 		IF i_b_ConfigExtLogicActive THEN
@@ -1256,8 +1005,8 @@ IF op_i_TransferMode < 1 THEN
 END_IF;
 
 //MoveEnable TransferPar
-o_stc_OutTransferPar1Unten.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
-o_stc_OutTransferPar2Unten.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
+o_stc_OutTransferPar1Bottom.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
+o_stc_OutTransferPar2Bottom.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
 
 
 IF i_b_ExtCmdActive THEN
@@ -1265,53 +1014,89 @@ IF i_b_ExtCmdActive THEN
 END_IF;
 
 CASE op_i_TransferMode OF
-	1,4,7: //Transfer Ready
+	1: //Transfer Ready
 	//Reset TransferPar 1
-	o_stc_OutTransferPar1Unten.b_ReceiveReq := NOT (l_b_ConveyorSensor1 OR l_b_ConveyorSensor2);
-	o_stc_OutTransferPar1Unten.b_ReceiveActive := FALSE;
-	o_stc_OutTransferPar1Unten.b_SendActive := FALSE;
-	o_stc_OutTransferPar1Unten.b_SendOK := FALSE;
+	o_stc_OutTransferPar1Bottom.b_ReceiveReq := NOT (l_b_ConveyorSensor1 OR l_b_ConveyorSensor2);
+	o_stc_OutTransferPar1Bottom.b_ReceiveActive := FALSE;
+	o_stc_OutTransferPar1Bottom.b_SendActive := FALSE;
+	o_stc_OutTransferPar1Bottom.b_SendOK := FALSE;
 	//Reset TransferPar 2
-	o_stc_OutTransferPar2Unten.b_ReceiveReq := NOT l_b_ConveyorSensor2;
-	o_stc_OutTransferPar2Unten.b_ReceiveActive := FALSE;
-	o_stc_OutTransferPar2Unten.b_SendActive := FALSE;
-	o_stc_OutTransferPar2Unten.b_SendOK := FALSE;
+	o_stc_OutTransferPar2Bottom.b_ReceiveReq := NOT l_b_ConveyorSensor2;
+	o_stc_OutTransferPar2Bottom.b_ReceiveActive := FALSE;
+	o_stc_OutTransferPar2Bottom.b_SendActive := FALSE;
+	o_stc_OutTransferPar2Bottom.b_SendOK := FALSE;
 	//Transferaktiv
 	l_b_TransportActive := FALSE;
 	
-	2: //Produkt rückwärts austakten
-	//SET TransferPar 1 send
-	o_stc_OutTransferPar1Unten.b_SendOK := TRUE;
-	o_stc_OutTransferPar1Unten.b_SendActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
+	2: //Produkt rückwärts austakten unten
+	//SET TransferPar 1 send Bottom
+	o_stc_OutTransferPar1Bottom.b_SendOK := TRUE;
+	o_stc_OutTransferPar1Bottom.b_SendActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
 	//Transferaktiv
-	IF o_stc_OutTransferPar1Unten.b_SendActive THEN
+	IF o_stc_OutTransferPar1Bottom.b_SendActive THEN
 		l_b_TransportActive := TRUE;
 	END_IF;
 	
-	3: //Produkt vorwärts austakten
-	//SET TransferPar 2 send
-	o_stc_OutTransferPar2Unten.b_SendOK := TRUE;
-	o_stc_OutTransferPar2Unten.b_SendActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
+	3: //Produkt vorwärts austakten unten
+	//SET TransferPar 2 send Bottom
+	o_stc_OutTransferPar2Bottom.b_SendOK := TRUE;
+	o_stc_OutTransferPar2Bottom.b_SendActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
 	//Transferaktiv
-	IF o_stc_OutTransferPar2Unten.b_SendActive THEN
+	IF o_stc_OutTransferPar2Bottom.b_SendActive THEN
+		l_b_TransportActive := TRUE;
+	END_IF;
+	
+	4: //Produkt rückwärts austakten oben
+	//SET TransferPar 1 send Top
+	o_stc_OutTransferPar1Top.b_SendOK := TRUE;
+	o_stc_OutTransferPar1Top.b_SendActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
+	//Transferaktiv
+	IF o_stc_OutTransferPar1Top.b_SendActive THEN
+		l_b_TransportActive := TRUE;
+	END_IF;
+	
+	5: //Produkt vorwärts austakten oben
+	//SET TransferPar 2 send Top
+	o_stc_OutTransferPar2Top.b_SendOK := TRUE;
+	o_stc_OutTransferPar2Top.b_SendActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
+	//Transferaktiv
+	IF o_stc_OutTransferPar2Top.b_SendActive THEN
 		l_b_TransportActive := TRUE;
 	END_IF;
 		
-	5: //Produkt vorwärts empfangen
-	//SET TransferPar 1 receive
-	o_stc_OutTransferPar1Unten.b_ReceiveReq := TRUE;
-	o_stc_OutTransferPar1Unten.b_ReceiveActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
+	6: //Produkt vorwärts empfangen unten
+	//SET TransferPar 1 receive Bottom
+	o_stc_OutTransferPar1Bottom.b_ReceiveReq := TRUE;
+	o_stc_OutTransferPar1Bottom.b_ReceiveActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
 	//Transferaktiv
-	IF o_stc_OutTransferPar1Unten.b_ReceiveActive THEN
+	IF o_stc_OutTransferPar1Bottom.b_ReceiveActive THEN
 		l_b_TransportActive := TRUE;
 	END_IF;
 	
-	6: //Produkt rückwärts empfangen
-	//SET TransferPar 2 receive
-	o_stc_OutTransferPar2Unten.b_ReceiveReq := TRUE;
-	o_stc_OutTransferPar2Unten.b_ReceiveActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
+	7: //Produkt rückwärts empfangen unten
+	//SET TransferPar 2 receive Bottom
+	o_stc_OutTransferPar2Bottom.b_ReceiveReq := TRUE;
+	o_stc_OutTransferPar2Bottom.b_ReceiveActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
 	//Transferaktiv
-	IF o_stc_OutTransferPar2Unten.b_ReceiveActive THEN
+	IF o_stc_OutTransferPar2Bottom.b_ReceiveActive THEN
+		l_b_TransportActive := TRUE;
+	END_IF;
+	
+	8: //Produkt vorwärts empfangen oben
+	//SET TransferPar 1 receive Top
+	o_stc_OutTransferPar1Top.b_ReceiveReq := TRUE;
+	o_stc_OutTransferPar1Top.b_ReceiveActive := l_fb_Drive1.o_b_MovingFw OR l_fb_Drive1.o_b_MovingFw;
+	//Transferaktiv
+	IF o_stc_OutTransferPar1Top.b_ReceiveActive THEN
+		l_b_TransportActive := TRUE;
+	END_IF;
+	
+	9: //Produkt rückwärts empfangen oben
+	//SET TransferPar 2 receive Top
+	o_stc_OutTransferPar2Top.b_ReceiveReq := TRUE;
+	o_stc_OutTransferPar2Top.b_ReceiveActive := l_fb_Drive1.o_b_MovingBw OR l_fb_Drive1.o_b_MovingBw;
+	//Transferaktiv
+	IF o_stc_OutTransferPar2Top.b_ReceiveActive THEN
 		l_b_TransportActive := TRUE;
 	END_IF;
 	
@@ -1320,6 +1105,35 @@ END_CASE;
 ]]></ST>
       </Implementation>
     </Action>
+    <Method Name="M_InDefinition" Id="{0b5f5a22-3ca9-4bee-bbfb-36c65e3e082a}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD M_InDefinition : BOOL]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Phsikalische Inputs auf ValidRef prüfen
+// Sensor Föreder Anfang belegt
+l_fb_Sensor1Occupied(
+	i_ref_b_Signal			:= i_ref_b_ConveyorSensor1Occupied,
+	i_t_DebounceTime		:= ip_t_DelConveyorOccupied,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= i_b_ConfigSensor1NO,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK, 
+	o_b_Signal				=> l_b_ConveyorSensor1Occupied);
+
+// Sensor Föreder Ende belegt
+l_fb_Sensor2Occupied(
+	i_ref_b_Signal			:= i_ref_b_ConveyorSensor2Occupied, 
+	i_t_DebounceTime		:= ip_t_DelConveyorOccupied,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= i_b_ConfigSensor2NO,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK, 
+	o_b_Signal				=> l_b_ConveyorSensor2Occupied);
+	
+// Signal nur bei geschlossenem Schutz übernehmen
+IF l_b_PeriEnable THEN
+	l_b_ConveyorSensor1Occupied := l_fb_Sensor1Occupied.o_b_Signal;
+	l_b_ConveyorSensor2Occupied := l_fb_Sensor2Occupied.o_b_Signal;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="M_Init" Id="{80a07329-433a-4c55-befb-e0fc8b535158}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 ]]></Declaration>
@@ -1332,8 +1146,326 @@ M_RegisterForExtCmd(l_fb_Lift1, 2);
 ]]></ST>
       </Implementation>
     </Method>
+    <Method Name="M_MsgErr" Id="{46b624d9-7f37-4c4c-a384-3995c8704f86}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+// Daten vorhanden. obwohl Segemnt leer?
+IF NOT l_fb_MessageHasDataNoProduct.P_IsSetUp
+THEN
+	l_fb_MessageHasDataNoProduct.M_SetupErr(
+		i_di_MsgNo				:= 5000,
+		i_str_Text				:= 'Daten vorhanden obwohl Segment leer',
+		i_t_DelayOn				:= ip_t_DelConveyorEmpty,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageHasDataNoProduct(
+	i_b_Activate 		:=			l_b_ModeAutoActive
+							AND	NOT	(		l_fb_Drive1.i_b_AutoBW
+										OR 	l_fb_Drive1.i_b_AutoFW
+									) 
+							AND 	(op_i_TransferMode <= lc_i_TransferSendSide2Top)
+							AND 	(		NOT	o_b_PlaceOccupied
+										AND 	io_stc_ProdDat.di_Handle > 0),
+	i_str_DynWildcard_1	:=	l_fb_Sensor2Occupied.o_str_BMK);
+															
+// keine Daten vorhanden, obwohl Segment belegt?
+IF NOT l_fb_MessageHasProductNoData.P_IsSetUp
+THEN
+	l_fb_MessageHasProductNoData.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'keine Daten vorhanden, obwohl Segment belegt',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageHasProductNoData(
+	i_b_Activate 		:=			l_b_ModeAutoActive
+							AND	NOT (		l_fb_Drive1.i_b_AutoBW
+										OR	l_fb_Drive1.i_b_AutoFW
+									)
+							AND 	(op_i_TransferMode <= lc_i_TransferSendSide2Top)
+							AND		(		o_b_PlaceOccupied
+										AND io_stc_ProdDat.di_Handle <= 0),
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+															
+// Minimaletransportzeit unterschritten beim eintakten?
+//Wildcard übergeben
+IF (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor2 AND 
+	l_fb_Drive1.i_b_AutoFw AND lp_i_State < 20 AND lp_i_State > 0) THEN
+	l_str_BMKSensor := l_fb_Sensor2Occupied.o_str_BMK;
+ELSIF (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor1 AND 
+		l_fb_Drive1.i_b_AutoBw AND lp_i_State < 40 AND lp_i_State > 30) THEN
+	l_str_BMKSensor := l_fb_Sensor1Occupied.o_str_BMK;
+END_IF
+	l_fb_MessageMinTransportTime.M_Delete();
+	l_fb_MessageMinTransportTime.M_SetupErr(
+		i_di_MsgNo				:= 5002,
+		i_str_Text				:= 'Minimaletransportzeit unterschritten beim eintakten',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+
+l_fb_MessageMinTransportTime(
+	i_b_Activate 		:= (		NOT l_b_MinTransportTimeOk
+								AND 	l_b_ConveyorSensor2
+								AND		l_fb_Drive1.i_b_AutoFw
+								AND 	lp_i_State < 20
+								AND 	lp_i_State > 0
+							) 	
+							OR	(		NOT l_b_MinTransportTimeOk
+									AND 	l_b_ConveyorSensor1
+									AND		l_fb_Drive1.i_b_AutoBw
+									AND		lp_i_State < 40
+									AND		lp_i_State > 30),
+	i_str_DynWildcard_1	:=	l_str_BMKSensor);
+
+															
+// Move Backward angewählt jedoch fehlt die Option Rückwärts austakten?
+IF NOT l_fb_MessageConfigBw.P_IsSetUp
+THEN
+	l_fb_MessageConfigBw.M_SetupErr(
+		i_di_MsgNo				:= 5003,
+		i_str_Text				:= 'Move Backward angewählt jedoch fehlt die Option Rückwärts austakten',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageConfigBw(
+	i_b_Activate 		:= 		NOT i_b_OptionBackward
+							AND		i_b_MoveBw,
+	i_str_DynWildcard_1	:=	l_fb_Sensor2Occupied.o_str_BMK);
+															
+// Maximale Transportzeit ist < Minimaletransportzeit
+IF NOT l_fb_MessageTransportTime.P_IsSetUp
+THEN
+	l_fb_MessageTransportTime.M_SetupErr(
+		i_di_MsgNo				:= 5004,
+		i_str_Text				:= 'Maximale Transportzeit ist < Minimaletransportzeit',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageTransportTime(
+	i_b_Activate 		:=	ip_t_MaxTransportTime < ip_t_MinTransportTime,
+	i_str_DynWildcard_1	:= l_fb_Sensor1Occupied.o_str_BMK,
+	i_str_DynWildcard_2	:= l_fb_Sensor2Occupied.o_str_BMK);
+
+// Daten wurden auf dem Platz gelöscht 
+IF NOT l_fb_MessageDeleteData.P_IsSetUp
+THEN
+	l_fb_MessageDeleteData.M_SetupErr(
+		i_di_MsgNo				:= 5005,
+		i_str_Text				:= 'Daten wurden auf dem Platz gelöscht',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageDeleteData(
+	i_b_Activate 		:= l_b_ErrDatenGeloescht,
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+	
+// Falsche Config Gebinde empfangen Achse
+IF NOT l_fb_MessageReceiveConfig.P_IsSetUp
+THEN
+	l_fb_MessageReceiveConfig.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Falsche Config Gebinde empfangen Achse',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageReceiveConfig(
+	i_b_Activate 		:= NOT (i_b_ConfigReceiveBottom XOR i_b_ConfigReceiveTop));
+	
+// Falsche Config Enable Pos/Neg 
+IF NOT l_fb_MessageEnablePosNeg.P_IsSetUp
+THEN
+	l_fb_MessageEnablePosNeg.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Falsche Config Enable Pos/Neg ',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageEnablePosNeg(
+	i_b_Activate 		:= NOT (i_b_EnableNeg OR i_b_EnablePos));
+	
+// Rollenschalter Riemen 1 NIO
+IF NOT l_fb_MessageRollswitchBelt1.P_IsSetUp
+THEN
+	l_fb_MessageRollswitchBelt1.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Rollenschalter Riemen 1 NIO ',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageRollswitchBelt1(
+	i_b_Activate 		:= NOT i_ref_b_LiftRollSwitchBelt1IO);
+	
+// Rollenschalter Riemen 2 NIO
+IF NOT l_fb_MessageRollswitchBelt2.P_IsSetUp
+THEN
+	l_fb_MessageRollswitchBelt2.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Rollenschalter Riemen 2 NIO ',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageRollswitchBelt2(
+	i_b_Activate 		:= NOT i_ref_b_LiftRollSwitchBelt2IO);
+	
+// Sicherheitsrelais Riemen NIO
+IF NOT l_fb_MessageSafetyRelaisBelt.P_IsSetUp
+THEN
+	l_fb_MessageSafetyRelaisBelt.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Sicherheitsrelais Riemen NIO',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageSafetyRelaisBelt(
+	i_b_Activate 		:= NOT i_ref_b_LiftSafetyRelaysBelt);
+	
+// Sicherheitsrelais Heber NIO
+IF NOT l_fb_MessageSafetyRelaisLift.P_IsSetUp
+THEN
+	l_fb_MessageSafetyRelaisLift.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Sicherheitsrelais Heber NIO',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageSafetyRelaisLift(
+	i_b_Activate 		:= NOT i_ref_b_LiftSafetyRelaysEnabled);
+															
+// Rollenschalter oben hat ausgelöst
+IF NOT l_fb_MessageRollswitchTop.P_IsSetUp
+THEN
+	l_fb_MessageRollswitchTop.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Rollenschalter oben hat ausgelöst',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageRollswitchTop(
+	i_b_Activate 		:= i_ref_b_LiftRollSwitchTop);
+	
+// Rollenschalter unten hat ausgelöst
+IF NOT l_fb_MessageRollswitchBottom.P_IsSetUp
+THEN
+	l_fb_MessageRollswitchBottom.M_SetupErr(
+		i_di_MsgNo				:= 1,
+		i_str_Text				:= 'Rollenschalter unten hat ausgelöst',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageRollswitchBottom(
+	i_b_Activate 		:= i_ref_b_LiftRollSwitchBottom);]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgWarn" Id="{228f88ad-a9ac-46a0-9231-319e00555fa5}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Warning Messages beschalten und setzen
+METHOD PROTECTED M_MsgWarn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Warnungen ---
+// Produktentnahme quittieren
+//IF NOT l_fb_MessageRemoveProdAck.P_IsSetUp
+//THEN
+//	l_fb_MessageRemoveProdAck.M_SetupWarn(
+//		i_di_MsgNo				:= 533,
+//		i_str_Text				:= 'Produktentnahme quittieren',
+//		i_t_DelayOn				:= T#0MS,
+//		i_t_DelayOff			:= T#0MS,
+//		i_str_WildCard			:= F_BuildWcString(
+//									i_str_Wildcard1	:= l_str_BMKSensor1,
+//									i_str_Wildcard2	:= l_str_BMKSensor2,
+//									i_str_Wildcard3	:= '',
+//									i_str_Wildcard4	:= '',
+//									i_str_Wildcard5	:= '',
+//									i_str_Wildcard6	:= '',
+//									i_str_Wildcard7	:= '',
+//									i_str_Wildcard8	:= ''),
+//		i_e_SignalMode			:= E_FxCompMsgSignalMode.None,
+//		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+//END_IF
+//
+//l_fb_MessageRemoveProdAck(	i_b_Activate := l_b_OpModeValid AND l_b_WaitForQuitt);
+;]]></ST>
+      </Implementation>
+    </Method>
     <LineIds Name="GftServoHubFoerderer">
-      <LineId Id="2703" Count="19" />
+      <LineId Id="2703" Count="0" />
+      <LineId Id="3033" Count="0" />
+      <LineId Id="3032" Count="0" />
+      <LineId Id="2704" Count="4" />
+      <LineId Id="3034" Count="0" />
+      <LineId Id="2709" Count="13" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubFoerderer.A_General">
@@ -1381,10 +1513,6 @@ M_RegisterForExtCmd(l_fb_Lift1, 2);
       <LineId Id="2350" Count="13" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="GftServoHubFoerderer.A_Msg">
-      <LineId Id="2" Count="237" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
     <LineIds Name="GftServoHubFoerderer.A_SFC_Auto">
       <LineId Id="2" Count="340" />
       <LineId Id="1" Count="0" />
@@ -1394,11 +1522,52 @@ M_RegisterForExtCmd(l_fb_Lift1, 2);
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubFoerderer.A_TransferMode">
-      <LineId Id="2" Count="66" />
+      <LineId Id="2" Count="45" />
+      <LineId Id="69" Count="0" />
+      <LineId Id="71" Count="15" />
+      <LineId Id="70" Count="0" />
+      <LineId Id="48" Count="17" />
+      <LineId Id="87" Count="0" />
+      <LineId Id="89" Count="15" />
+      <LineId Id="88" Count="0" />
+      <LineId Id="66" Count="2" />
       <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.M_InDefinition">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubFoerderer.M_Init">
       <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.M_MsgErr">
+      <LineId Id="3" Count="138" />
+      <LineId Id="145" Count="0" />
+      <LineId Id="147" Count="16" />
+      <LineId Id="165" Count="14" />
+      <LineId Id="164" Count="0" />
+      <LineId Id="180" Count="0" />
+      <LineId Id="182" Count="14" />
+      <LineId Id="181" Count="0" />
+      <LineId Id="198" Count="0" />
+      <LineId Id="200" Count="14" />
+      <LineId Id="199" Count="0" />
+      <LineId Id="215" Count="0" />
+      <LineId Id="217" Count="14" />
+      <LineId Id="216" Count="0" />
+      <LineId Id="232" Count="0" />
+      <LineId Id="234" Count="14" />
+      <LineId Id="233" Count="0" />
+      <LineId Id="142" Count="0" />
+      <LineId Id="249" Count="14" />
+      <LineId Id="2" Count="0" />
+      <LineId Id="264" Count="0" />
+      <LineId Id="266" Count="14" />
+      <LineId Id="265" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.M_MsgWarn">
+      <LineId Id="3" Count="22" />
       <LineId Id="2" Count="0" />
     </LineIds>
   </POU>
