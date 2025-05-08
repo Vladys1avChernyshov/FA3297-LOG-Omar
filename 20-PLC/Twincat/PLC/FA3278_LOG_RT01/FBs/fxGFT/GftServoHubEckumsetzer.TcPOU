@@ -256,18 +256,17 @@ VAR
 	l_fb_MessageDeleteData			:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
 	l_fb_MessageReceiveConfig		:FxMessage_V1;	// Error: Falsche Config Gebinde empfangen Achse
 	l_fb_MessageEnablePosNeg		:FxMessage_V1;	// Error: Falsche Config Enable Pos/Neg 
-	l_fb_MessageRollswitchBelt1		:FxMessage_V1;	// Error: Rollenschalter Riemen 1 NIO
-	l_fb_MessageRollswitchBelt2		:FxMessage_V1;	// Error: Rollenschalter Riemen 2 NIO
-	l_fb_MessageSafetyRelaisBelt	:FxMessage_V1;	// Error: Sicherheitsrelais Riemen NIO
-	l_fb_MessageSafetyRelaisLift	:FxMessage_V1;	// Error: Sicherheitsrelais Heber NIO
-	l_fb_MessageRollswitchTop		:FxMessage_V1;	// Error: Rollenschalter oben hat ausgelöst
-	l_fb_MessageRollswitchBottom	:FxMessage_V1;	// Error: Rollenschalter unten hat ausgelöst
+
+	l_fb_MessageRollswitchBelt1		:FxIWithBmkAndObservation;	// Error: Rollenschalter Riemen 1 NIO
+	l_fb_MessageRollswitchBelt2		:FxIWithBmkAndObservation;	// Error: Rollenschalter Riemen 2 NIO
+	l_fb_MessageSafetyRelaisBelt	:FxIWithBmkAndObservation;	// Error: Sicherheitsrelais Riemen NIO
+	l_fb_MessageSafetyRelaisLift	:FxIWithBmkAndObservation;	// Error: Sicherheitsrelais Heber NIO
+	l_fb_MessageRollswitchTop		:FxIWithBmkAndObservation;	// Error: Rollenschalter oben hat ausgelöst
+	l_fb_MessageRollswitchBottom	:FxIWithBmkAndObservation;	// Error: Rollenschalter unten hat ausgelöst
+
+	l_fb_Sensor1Occupied			:FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor2Occupied			:FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
 	
-	l_fb_Sensor1Occupied			: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_fb_Sensor2Occupied			: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
-	
-	l_fb_TonSensor1				: TON;				//entprellen Sensor 1
-	l_fb_TonSensor2				: TON;				//entprellen Sensor 2
 	l_fb_TonMinTransTime		: FxSTon;				//minimale Transportzeit von Platz zu Platz
 	l_fb_TofConveyorEmpty		: TOF;				//entprellen Förderer leer
 	l_fb_TpCorrData				: TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
@@ -287,10 +286,6 @@ VAR
 	{attribute 'OPC.UA.DA'  := '1'}
 	l_b_LiftOut                 : BOOL;				//entprelltes Sensor Signal Hub ausgefahren
 	l_b_TriggerCorrData			: BOOL;				//Hilfsvariable für Datenkorrektur
-	{attribute 'OPC.UA.DA' := '1'}
-	l_b_ConveyorSensor1			: BOOL;				//entprelltes/Invertiertes Signal Sensor 1
-	{attribute 'OPC.UA.DA' := '1'}
-	l_b_ConveyorSensor2			: BOOL;				//entprelltes/Invertiertes Signal Sensor 2
 
 	l_b_MinTransportTimeOk		: BOOL;				//Minimale Transportzeit überschritten			
 	l_b_VelSlowDrive1           : BOOL;				//Umschaltung Geschwindigkeit nVelSlow Antrieb 1
@@ -407,20 +402,6 @@ l_fb_FxCmdToAutoCycle(
 //Betriebsmodus angewählt
 l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
 
-//Nachlaufzeit, Sensor 1 Band anfang, Lichttaster
-l_fb_TonSensor1(IN:=i_ref_b_ConveyorSensor1Occupied,PT:=ip_t_DelConveyorOccupied);
-//Wert wird nur übernommen wenn Bedienerschutz geschlossen
-IF l_b_PeriEnable THEN
-	l_b_ConveyorSensor1 := l_fb_TonSensor1.Q;
-END_IF
-
-//Nachlaufzeit, Sensor 2 Band Ende, Lichttaster
-l_fb_TonSensor2(IN:=i_ref_b_ConveyorSensor2occupied,PT:=ip_t_DelConveyorOccupied);
-//Wert wird nur übernommen wenn Bedienerschutz geschlossen
-IF l_b_PeriEnable THEN
-	l_b_ConveyorSensor2 := l_fb_TonSensor2.Q;
-END_IF
-
 //Minimale Transportzeit erreicht
 l_fb_TonMinTransTime(i_b_In:= (l_b_AutoDrive1Fw OR l_b_AutoDrive1Bw) AND l_b_AutoActive, i_t_Pt:= ip_t_MinTransportTime);
 IF l_fb_TonMinTransTime.o_b_Q THEN
@@ -433,7 +414,7 @@ l_fb_TpCorrData(IN:= i_b_CorrDataReq, PT:= T#500MS, Q=> i_b_CorrDataReq);
 //Dalettendaten an OPC UA Struct übergeben
 l_stc_DisplayProdDat := io_stc_ProdDat;
 
-l_fb_TofConveyorEmpty(IN:= l_b_ConveyorSensor1 OR l_b_ConveyorSensor2, PT:= ip_t_DelConveyorEmpty, Q=> o_b_PlaceOccupied);
+l_fb_TofConveyorEmpty(IN:= l_b_ConveyorSensor1Occupied OR l_b_ConveyorSensor2Occupied, PT:= ip_t_DelConveyorEmpty, Q=> o_b_PlaceOccupied);
 
 //Sollgeschwindigkeit übergeben
 IF l_b_VelSlowDrive1 THEN
@@ -444,7 +425,7 @@ END_IF;
 
 //Allgemeines Hubachse
 o_b_ReleaseLiftBeltBreak:= l_b_OpModeValid AND l_b_PeriEnable; //wird hardwaremäßig abgeschalten über Rollschalter Riemen + Bedienerschutzkreis
-l_b_LiftEnable:= i_ref_b_LiftRollSwitchBelt1IO AND i_ref_b_LiftRollSwitchBelt2IO AND i_ref_b_LiftSafetyRelaysBelt AND i_ref_b_LiftSafetyRelaysEnabled AND NOT (i_ref_b_LiftRollSwitchTop OR i_ref_b_LiftRollSwitchBottom);
+l_b_LiftEnable:= l_fb_MessageRollswitchBelt1.o_b_Signal AND l_fb_MessageRollswitchBelt2.o_b_Signal AND l_fb_MessageSafetyRelaisBelt.o_b_Signal AND l_fb_MessageSafetyRelaisLift.o_b_Signal AND NOT (l_fb_MessageRollswitchTop.o_b_Signal OR l_fb_MessageRollswitchBottom.o_b_Signal);
 l_b_LiftReady:= l_fb_Lift1.o_b_HasRef AND l_fb_Lift1.o_b_Ready;
 
 ]]></ST>
@@ -834,7 +815,7 @@ CASE lp_i_State OF
 		l_b_GotoNextState:= TRUE;
 	
 	11: //Produkt eintakten
-		l_b_AutoDrive1Fw:= i_stc_InTransferPar1Bottom.b_SendOK AND i_stc_InTransferPar1Bottom.b_MoveEnable AND (NOT l_b_ConveyorSensor2);
+		l_b_AutoDrive1Fw:= i_stc_InTransferPar1Bottom.b_SendOK AND i_stc_InTransferPar1Bottom.b_MoveEnable AND (NOT l_b_ConveyorSensor2Occupied);
 		
 		//TransferMode vorwärts eintakten
 		op_i_TransferMode := lc_i_TransferReceiveSide1Bottom;	
@@ -846,7 +827,7 @@ CASE lp_i_State OF
 		END_IF;
 		
 		//transition
-		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_ConveyorSensor2;
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_ConveyorSensor2Occupied;
 		
 	12: //Takt Daten 
 		IF (NOT ip_b_IgnoreData) THEN
@@ -895,7 +876,7 @@ CASE lp_i_State OF
 	
 		
 	31: //Produkt eintakten
-		l_b_AutoDrive1Bw:= i_stc_InTransferPar2Bottom.b_SendOK AND i_stc_InTransferPar2Bottom.b_MoveEnable AND NOT l_b_ConveyorSensor1;
+		l_b_AutoDrive1Bw:= i_stc_InTransferPar2Bottom.b_SendOK AND i_stc_InTransferPar2Bottom.b_MoveEnable AND NOT l_b_ConveyorSensor1Occupied;
 		//TransferMode rückwärts eintakten
 		op_i_TransferMode := lc_i_TransferReceiveSide1Bottom;	
 		IF l_b_AutoDrive1Bw THEN
@@ -903,7 +884,7 @@ CASE lp_i_State OF
 		END_IF;
 		
 		//transition
-		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_ConveyorSensor1;
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_ConveyorSensor1Occupied;
 		
 	32: //Takt Daten 
 		IF (NOT ip_b_IgnoreData) THEN
@@ -989,7 +970,7 @@ CASE lp_i_State OF
 		END_IF;
 		
 		//transition
-		l_b_GotoNextState:= l_b_ModeAutoActive AND (NOT l_b_ConveyorSensor2) AND (NOT i_stc_InTransferPar2Bottom.b_ReceiveReq);
+		l_b_GotoNextState:= l_b_ModeAutoActive AND (NOT l_b_ConveyorSensor2Occupied) AND (NOT i_stc_InTransferPar2Bottom.b_ReceiveReq);
 		
 	122: //Cmd bestätigen
 		IF i_b_ConfigExtLogicActive THEN
@@ -1108,12 +1089,12 @@ END_IF;
 CASE op_i_TransferMode OF
 	1: //Transfer Ready
 	//Reset TransferPar 1
-	o_stc_OutTransferPar1Bottom.b_ReceiveReq := NOT (l_b_ConveyorSensor1 OR l_b_ConveyorSensor2);
+	o_stc_OutTransferPar1Bottom.b_ReceiveReq := NOT (l_b_ConveyorSensor1Occupied OR l_b_ConveyorSensor2Occupied);
 	o_stc_OutTransferPar1Bottom.b_ReceiveActive := FALSE;
 	o_stc_OutTransferPar1Bottom.b_SendActive := FALSE;
 	o_stc_OutTransferPar1Bottom.b_SendOK := FALSE;
 	//Reset TransferPar 2
-	o_stc_OutTransferPar2Bottom.b_ReceiveReq := NOT l_b_ConveyorSensor2;
+	o_stc_OutTransferPar2Bottom.b_ReceiveReq := NOT l_b_ConveyorSensor2Occupied;
 	o_stc_OutTransferPar2Bottom.b_ReceiveActive := FALSE;
 	o_stc_OutTransferPar2Bottom.b_SendActive := FALSE;
 	o_stc_OutTransferPar2Bottom.b_SendOK := FALSE;
@@ -1294,10 +1275,10 @@ l_fb_MessageHasProductNoData(
 															
 // Minimaletransportzeit unterschritten beim eintakten?
 //Wildcard übergeben
-IF (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor2 AND 
+IF (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor2Occupied AND 
 	l_fb_Drive1.i_b_AutoFw AND lp_i_State < 20 AND lp_i_State > 0) THEN
 	l_str_BMKSensor := l_fb_Sensor2Occupied.o_str_BMK;
-ELSIF (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor1 AND 
+ELSIF (NOT l_b_MinTransportTimeOk AND l_b_ConveyorSensor1Occupied AND 
 		l_fb_Drive1.i_b_AutoBw AND lp_i_State < 40 AND lp_i_State > 30) THEN
 	l_str_BMKSensor := l_fb_Sensor1Occupied.o_str_BMK;
 END_IF
@@ -1314,13 +1295,13 @@ END_IF
 
 l_fb_MessageMinTransportTime(
 	i_b_Activate 		:= (		NOT l_b_MinTransportTimeOk
-								AND 	l_b_ConveyorSensor2
+								AND 	l_b_ConveyorSensor2Occupied
 								AND		l_fb_Drive1.i_b_AutoFw
 								AND 	lp_i_State < 20
 								AND 	lp_i_State > 0
 							) 	
 							OR	(		NOT l_b_MinTransportTimeOk
-									AND 	l_b_ConveyorSensor1
+									AND 	l_b_ConveyorSensor1Occupied
 									AND		l_fb_Drive1.i_b_AutoBw
 									AND		lp_i_State < 40
 									AND		lp_i_State > 30),
@@ -1418,106 +1399,94 @@ l_fb_MessageEnablePosNeg(
 	i_b_Activate 		:= NOT (i_b_EnableNeg OR i_b_EnablePos));
 	
 // Rollenschalter Riemen 1 NIO
-IF NOT l_fb_MessageRollswitchBelt1.P_IsSetUp
-THEN
-	l_fb_MessageRollswitchBelt1.M_SetupErr(
-		i_di_MsgNo				:= 1,
-		i_str_Text				:= 'Rollenschalter Riemen 1 NIO ',
-		i_t_DelayOn				:= T#500MS,
-		i_t_DelayOff			:= T#0MS,
-		i_b_RequestReset		:= FALSE,
-		i_b_AckInHandMode		:= FALSE,
-		i_str_WildCard			:= '',
-		i_ref_stc_MsgControl	:= o_stc_MessageControl);
-END_IF
-
 l_fb_MessageRollswitchBelt1(
-	i_b_Activate 		:= NOT i_ref_b_LiftRollSwitchBelt1IO);
+	i_di_MessageNr			:= 1,
+	i_ref_b_Signal			:= i_ref_b_LiftRollSwitchBelt1IO,
+	io_stc_MsgControl		:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
+	i_b_ShowErrorMessages 	:= TRUE,
+	//Optionale Parameter
+	i_e_MessageType		:= e_MessageType.e_Error,
+	//i_b_RequestReset		:= FALSE,
+	//i_b_AckInHandMode		:= FALSE,
+	//i_di_MessageNr		:= lc_di_MessageNr,
+	//i_t_TimeOut			:= T#2S,
+	);	
 	
 // Rollenschalter Riemen 2 NIO
-IF NOT l_fb_MessageRollswitchBelt2.P_IsSetUp
-THEN
-	l_fb_MessageRollswitchBelt2.M_SetupErr(
-		i_di_MsgNo				:= 1,
-		i_str_Text				:= 'Rollenschalter Riemen 2 NIO ',
-		i_t_DelayOn				:= T#500MS,
-		i_t_DelayOff			:= T#0MS,
-		i_b_RequestReset		:= FALSE,
-		i_b_AckInHandMode		:= FALSE,
-		i_str_WildCard			:= '',
-		i_ref_stc_MsgControl	:= o_stc_MessageControl);
-END_IF
+l_fb_MessageRollswitchBelt1(
+	i_di_MessageNr			:= 1,
+	i_ref_b_Signal			:= i_ref_b_LiftRollSwitchBelt2IO,
+	io_stc_MsgControl		:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
+	i_b_ShowErrorMessages 	:= TRUE,
+	//Optionale Parameter
+	i_e_MessageType		:= e_MessageType.e_Error,
+	//i_b_RequestReset		:= FALSE,
+	//i_b_AckInHandMode		:= FALSE,
+	//i_di_MessageNr		:= lc_di_MessageNr,
+	//i_t_TimeOut			:= T#2S,
+	);	
 
-l_fb_MessageRollswitchBelt2(
-	i_b_Activate 		:= NOT i_ref_b_LiftRollSwitchBelt2IO);
-	
 // Sicherheitsrelais Riemen NIO
-IF NOT l_fb_MessageSafetyRelaisBelt.P_IsSetUp
-THEN
-	l_fb_MessageSafetyRelaisBelt.M_SetupErr(
-		i_di_MsgNo				:= 1,
-		i_str_Text				:= 'Sicherheitsrelais Riemen NIO',
-		i_t_DelayOn				:= T#500MS,
-		i_t_DelayOff			:= T#0MS,
-		i_b_RequestReset		:= FALSE,
-		i_b_AckInHandMode		:= FALSE,
-		i_str_WildCard			:= '',
-		i_ref_stc_MsgControl	:= o_stc_MessageControl);
-END_IF
-
 l_fb_MessageSafetyRelaisBelt(
-	i_b_Activate 		:= NOT i_ref_b_LiftSafetyRelaysBelt);
+	i_di_MessageNr			:= 1,
+	i_ref_b_Signal			:= i_ref_b_LiftSafetyRelaysBelt,
+	io_stc_MsgControl		:= o_stc_MessageControl,
+	i_b_SignalNegation		:= TRUE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
+	i_b_ShowErrorMessages 	:= TRUE,
+	//Optionale Parameter
+	i_e_MessageType		:= e_MessageType.e_Error,
+	//i_b_RequestReset		:= FALSE,
+	//i_b_AckInHandMode		:= FALSE,
+	//i_di_MessageNr		:= lc_di_MessageNr,
+	//i_t_TimeOut			:= T#2S,
+	);	
 	
 // Sicherheitsrelais Heber NIO
-IF NOT l_fb_MessageSafetyRelaisLift.P_IsSetUp
-THEN
-	l_fb_MessageSafetyRelaisLift.M_SetupErr(
-		i_di_MsgNo				:= 1,
-		i_str_Text				:= 'Sicherheitsrelais Heber NIO',
-		i_t_DelayOn				:= T#500MS,
-		i_t_DelayOff			:= T#0MS,
-		i_b_RequestReset		:= FALSE,
-		i_b_AckInHandMode		:= FALSE,
-		i_str_WildCard			:= '',
-		i_ref_stc_MsgControl	:= o_stc_MessageControl);
-END_IF
-
 l_fb_MessageSafetyRelaisLift(
-	i_b_Activate 		:= NOT i_ref_b_LiftSafetyRelaysEnabled);
+	i_di_MessageNr			:= 1,
+	i_ref_b_Signal			:= i_ref_b_LiftSafetyRelaysEnabled,
+	io_stc_MsgControl		:= o_stc_MessageControl,
+	i_b_SignalNegation		:= TRUE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
+	i_b_ShowErrorMessages 	:= TRUE,
+	//Optionale Parameter
+	i_e_MessageType		:= e_MessageType.e_Error,
+	//i_b_RequestReset		:= FALSE,
+	//i_b_AckInHandMode		:= FALSE,
+	//i_di_MessageNr		:= lc_di_MessageNr,
+	//i_t_TimeOut			:= T#2S,
+	);	
 															
 // Rollenschalter oben hat ausgelöst
-IF NOT l_fb_MessageRollswitchTop.P_IsSetUp
-THEN
-	l_fb_MessageRollswitchTop.M_SetupErr(
-		i_di_MsgNo				:= 1,
-		i_str_Text				:= 'Rollenschalter oben hat ausgelöst',
-		i_t_DelayOn				:= T#500MS,
-		i_t_DelayOff			:= T#0MS,
-		i_b_RequestReset		:= FALSE,
-		i_b_AckInHandMode		:= FALSE,
-		i_str_WildCard			:= '',
-		i_ref_stc_MsgControl	:= o_stc_MessageControl);
-END_IF
-
 l_fb_MessageRollswitchTop(
-	i_b_Activate 		:= i_ref_b_LiftRollSwitchTop);
-	
+	i_di_MessageNr			:= 1,
+	i_ref_b_Signal			:= i_ref_b_LiftRollSwitchTop,
+	io_stc_MsgControl		:= o_stc_MessageControl,
+	i_b_SignalNegation		:= TRUE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
+	i_b_ShowErrorMessages 	:= TRUE,
+	//Optionale Parameter
+	i_e_MessageType		:= e_MessageType.e_Error,
+	//i_b_RequestReset		:= FALSE,
+	//i_b_AckInHandMode		:= FALSE,
+	//i_di_MessageNr		:= lc_di_MessageNr,
+	//i_t_TimeOut			:= T#2S,
+	);	
+		
 // Rollenschalter unten hat ausgelöst
-IF NOT l_fb_MessageRollswitchBottom.P_IsSetUp
-THEN
-	l_fb_MessageRollswitchBottom.M_SetupErr(
-		i_di_MsgNo				:= 1,
-		i_str_Text				:= 'Rollenschalter unten hat ausgelöst',
-		i_t_DelayOn				:= T#500MS,
-		i_t_DelayOff			:= T#0MS,
-		i_b_RequestReset		:= FALSE,
-		i_b_AckInHandMode		:= FALSE,
-		i_str_WildCard			:= '',
-		i_ref_stc_MsgControl	:= o_stc_MessageControl);
-END_IF
-
 l_fb_MessageRollswitchBottom(
-	i_b_Activate 		:= i_ref_b_LiftRollSwitchBottom);]]></ST>
+	i_di_MessageNr			:= 1,
+	i_ref_b_Signal			:= i_ref_b_LiftRollSwitchBottom,
+	io_stc_MsgControl		:= o_stc_MessageControl,
+	i_b_SignalNegation		:= TRUE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
+	i_b_ShowErrorMessages 	:= TRUE,
+	//Optionale Parameter
+	i_e_MessageType		:= e_MessageType.e_Error,
+	//i_b_RequestReset		:= FALSE,
+	//i_b_AckInHandMode		:= FALSE,
+	//i_di_MessageNr		:= lc_di_MessageNr,
+	//i_t_TimeOut			:= T#2S,
+	);	]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MsgWarn" Id="{8c6e1d18-d4ad-4623-b616-a50a8b01fdb2}" FolderPath="_Protected\">
@@ -1551,108 +1520,5 @@ METHOD PROTECTED M_MsgWarn : BOOL
 ;]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="GftServoHubEckumsetzer">
-      <LineId Id="2703" Count="0" />
-      <LineId Id="3033" Count="0" />
-      <LineId Id="3032" Count="0" />
-      <LineId Id="2704" Count="4" />
-      <LineId Id="3034" Count="0" />
-      <LineId Id="2709" Count="13" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_General">
-      <LineId Id="2" Count="0" />
-      <LineId Id="65" Count="0" />
-      <LineId Id="67" Count="16" />
-      <LineId Id="66" Count="0" />
-      <LineId Id="21" Count="43" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_Init">
-      <LineId Id="2" Count="43" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_InterfaceLogic">
-      <LineId Id="2" Count="7" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_Item">
-      <LineId Id="2236" Count="12" />
-      <LineId Id="2484" Count="76" />
-      <LineId Id="2364" Count="0" />
-      <LineId Id="2390" Count="1" />
-      <LineId Id="2452" Count="0" />
-      <LineId Id="2392" Count="0" />
-      <LineId Id="2395" Count="44" />
-      <LineId Id="2453" Count="2" />
-      <LineId Id="2440" Count="10" />
-      <LineId Id="2272" Count="0" />
-      <LineId Id="2451" Count="0" />
-      <LineId Id="2328" Count="0" />
-      <LineId Id="2456" Count="0" />
-      <LineId Id="2483" Count="0" />
-      <LineId Id="2457" Count="0" />
-      <LineId Id="2460" Count="14" />
-      <LineId Id="2480" Count="2" />
-      <LineId Id="2475" Count="3" />
-      <LineId Id="2329" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_SFC_Auto">
-      <LineId Id="2" Count="340" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_SFC_Reset">
-      <LineId Id="2" Count="38" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_TransferMode">
-      <LineId Id="2" Count="45" />
-      <LineId Id="69" Count="0" />
-      <LineId Id="71" Count="15" />
-      <LineId Id="70" Count="0" />
-      <LineId Id="48" Count="17" />
-      <LineId Id="87" Count="0" />
-      <LineId Id="89" Count="15" />
-      <LineId Id="88" Count="0" />
-      <LineId Id="66" Count="2" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.M_InDefinition">
-      <LineId Id="3" Count="22" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.M_Init">
-      <LineId Id="3" Count="4" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.M_MsgErr">
-      <LineId Id="3" Count="138" />
-      <LineId Id="145" Count="0" />
-      <LineId Id="147" Count="16" />
-      <LineId Id="165" Count="14" />
-      <LineId Id="164" Count="0" />
-      <LineId Id="180" Count="0" />
-      <LineId Id="182" Count="14" />
-      <LineId Id="181" Count="0" />
-      <LineId Id="198" Count="0" />
-      <LineId Id="200" Count="14" />
-      <LineId Id="199" Count="0" />
-      <LineId Id="215" Count="0" />
-      <LineId Id="217" Count="14" />
-      <LineId Id="216" Count="0" />
-      <LineId Id="232" Count="0" />
-      <LineId Id="234" Count="14" />
-      <LineId Id="233" Count="0" />
-      <LineId Id="142" Count="0" />
-      <LineId Id="249" Count="14" />
-      <LineId Id="2" Count="0" />
-      <LineId Id="264" Count="0" />
-      <LineId Id="266" Count="14" />
-      <LineId Id="265" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.M_MsgWarn">
-      <LineId Id="3" Count="22" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>
