@@ -2,17 +2,6 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
   <POU Name="p_Komm_M54" Id="{0df5ac76-f7b9-4c1b-8362-e01479ea2251}" SpecialFunc="None">
     <Declaration><![CDATA[PROGRAM p_Komm_M54
-VAR_INPUT
-	i_b_Zu1VorbereitungAktiv	: BOOL;
-	i_b_Zu1FreigabeBearbeitung	: BOOL;
-	i_b_Zu1Stau					: BOOL;
-	i_b_Zu1ProduktNio			: BOOL;
-	i_b_Zu1Leer					: BOOL;
-	i_b_Deckeln1Pos5201VorbereitungAktiv	: BOOL;
-	i_b_Deckeln1Pos5201FreigabeBearbeitung	: BOOL;
-	i_b_Deckeln2Pos5221VorbereitungAktiv	: BOOL;
-	i_b_Deckeln2Pos5221FreigabeBearbeitung	: BOOL;	
-END_VAR
 VAR
 	
 	//Schnitstelle Rob 
@@ -33,10 +22,12 @@ VAR
 	l_b_NoEmergencyStopRoboter	: BOOL;
 	
 	l_b_Pos5201RobInWorkspace		: BOOL;
+	l_b_Pos5201Enable				: BOOL;
 	l_b_Pos5201Io					: BOOL;
 	l_b_Pos5201BearbeitungFertig	: BOOL;
 
 	l_b_Pos5221RobInWorkspace		: BOOL;
+	l_b_Pos5221Enable				: BOOL;
 	l_b_Pos5221Io					: BOOL;
 	l_b_Pos5221BearbeitungFertig	: BOOL;
 	
@@ -169,28 +160,28 @@ l_fb_CommPpIn(
 	o_b_A2_5=> , 
 	o_b_A2_6=> , 
 	o_b_A2_7=> , 
-
-	o_b_A3_0=> l_b_Zu1WsEnable, 
-	o_b_A3_1=> l_b_Zu1RobInWorkspace, 
-	o_b_A3_2=> l_b_Zu1BearbeitungFertig, 
+	
+	o_b_A3_0=> l_b_Pos5201BearbeitungFertig, 
+	o_b_A3_1=> l_b_Pos5201Enable, 
+	o_b_A3_2=> l_b_Pos5201Io, 
 	o_b_A3_3=> , 
 	o_b_A3_4=> , 
 	o_b_A3_5=> , 
 	o_b_A3_6=> , 
 	o_b_A3_7=> l_b_NoEmergencyStopRoboter, 
 
-	o_b_A4_0=> l_b_Pos5201RobInWorkspace,          
-	o_b_A4_1=> l_b_Pos5201Io,    
-	o_b_A4_2=> l_b_Pos5201BearbeitungFertig, 
+	o_b_A4_0=> l_b_Pos5221BearbeitungFertig,          
+	o_b_A4_1=> l_b_Pos5221Enable,    
+	o_b_A4_2=> l_b_Pos5221Io, 
 	o_b_A4_3=> , 
 	o_b_A4_4=> , 
 	o_b_A4_5=> , 
 	o_b_A4_6=> , 
 	o_b_A4_7=> , 
 
-	o_b_A5_0=> l_b_Pos5221RobInWorkspace, 
-	o_b_A5_1=> l_b_Pos5221Io, 
-	o_b_A5_2=> l_b_Pos5221BearbeitungFertig, 
+	o_b_A5_0=> l_b_Zu1WsEnable, 
+	o_b_A5_1=> l_b_Zu1BearbeitungFertig, 
+	o_b_A5_2=> , 
 	o_b_A5_3=> , 
 	o_b_A5_4=> , 
 	o_b_A5_5=> , 
@@ -295,28 +286,28 @@ l_fb_CommPpOut(
 
 	i_b_A6_0:= p_M60_Excalibur.l_fb_Excalibur.o_b_Active, 
 	i_b_A6_1:= p_M60_Excalibur.l_fb_Excalibur.o_b_RcLayerInpos, 
-	i_b_A6_2:= i_b_Zu1VorbereitungAktiv, 
-	i_b_A6_3:= i_b_Zu1FreigabeBearbeitung, 
-	i_b_A6_4:= i_b_Zu1Stau, 
-	i_b_A6_5:= i_b_Zu1ProduktNio, 
-	i_b_A6_6:= p_groupManagement_M52.o_b_LogZu1Leer OR M60_HMI.Order.b_manual_start(*damit Manuell auch bei Voller Pufferstrecke gerüstet werden kann*), 
-	i_b_A6_7:= ,
+	i_b_A6_2:= gvKomm_M54.g_b_Zu1VorbereitungAktiv, 		//g_b_CoverPrePosFeed1
+	i_b_A6_3:= gvKomm_M54.g_b_Zu1FreigabeBearbeitung, 		//g_b_CoverInPosFeed1
+	i_b_A6_4:= gvKomm_M54.g_b_Zu1Stau, 
+	i_b_A6_5:= gvKomm_M54.g_b_Zu1ProduktNio, 				//g_b_CoverNioFeed1
+	i_b_A6_6:= ,											//g_b_CoverOrientationLabel
+	i_b_A6_7:= p_groupManagement_M52.o_b_LogZu1Leer OR M60_HMI.Order.b_manual_start(*damit Manuell auch bei Voller Pufferstrecke gerüstet werden kann*), 
 
-//	i_b_A7_0:= p_M71_218_Palettierplatz_1.o_b_RcPalInPosPp1, 
-//	i_b_A7_1:= p_M71_218_Palettierplatz_1.o_b_RcWsEnablePp1, 
-//	i_b_A7_2:= p_M71_218_Palettierplatz_1.o_b_RcPalDonePp1, 
-//	i_b_A7_3:= p_M71_218_Palettierplatz_1.o_b_RcManPalChangeReqPp1, 
-//	i_b_A7_4:= p_M71_218_Palettierplatz_1.o_b_RcManPalChangeEndPp1, 
-	i_b_A7_5:= p_groupManagement_M60.o_b_LogPp1Leer, 
+	i_b_A7_0:= p_M53_213_Depalettierplatz_Pos5303.o_b_RcPalInPosDp1, 
+	i_b_A7_1:= p_M53_213_Depalettierplatz_Pos5303.o_b_RcWsEnableDp1, 
+	i_b_A7_2:= p_M53_213_Depalettierplatz_Pos5303.o_b_RcPalDoneDp1, 
+	i_b_A7_3:= p_M53_213_Depalettierplatz_Pos5303.o_b_RcManPalChangeReqDp1, 
+	i_b_A7_4:= p_M53_213_Depalettierplatz_Pos5303.o_b_RcManPalChangeEndDp1, 
+	i_b_A7_5:= p_groupManagement_M53.o_b_LogDp1Leer, 
 	i_b_A7_6:= , 
 	i_b_A7_7:= , 
 
-//	i_b_A8_0:= p_M71_230_Palettierplatz_2.o_b_RcPalInPosPp2, 
-//	i_b_A8_1:= p_M71_230_Palettierplatz_2.o_b_RcWsEnablePp2, 
-//	i_b_A8_2:= p_M71_230_Palettierplatz_2.o_b_RcPalDonePp2, 
-//	i_b_A8_3:= p_M71_230_Palettierplatz_2.o_b_RcManPalChangeReqPp2, 
-//	i_b_A8_4:= p_M71_230_Palettierplatz_2.o_b_RcManPalChangeEndPp2, 
-	i_b_A8_5:= p_groupManagement_M60.o_b_LogPp2Leer, 
+	i_b_A8_0:= gvKomm_M54.g_b_Deckeln1Pos5201VorbereitungAktiv, 
+	i_b_A8_1:= gvKomm_M54.g_b_Deckeln1Pos5201FreigabeBearbeitung, 
+	i_b_A8_2:= gvKomm_M54.g_b_Deckeln2Pos5221VorbereitungAktiv, 
+	i_b_A8_3:= gvKomm_M54.g_b_Deckeln2Pos5221FreigabeBearbeitung, 
+	i_b_A8_4:= , 
+	i_b_A8_5:= , 
 	i_b_A8_6:= , 
 	i_b_A8_7:= , 
 
