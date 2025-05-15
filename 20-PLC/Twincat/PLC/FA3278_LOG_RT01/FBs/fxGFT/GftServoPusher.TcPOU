@@ -19,6 +19,8 @@ END_VAR
 VAR_INPUT PERSISTENT
 	{attribute 'OPC.UA.DA' := '1'}
 	 ip_b_IgnoreData                 :BOOL := FALSE;	//Transport mit Datentransfer := FALSE; ohne Datentransfer := TRUE;
+	 ip_di_OverrideHand				: DINT := 25;		//Override im Handbetrieb
+	 ip_di_OverrideAuto				: DINT := 50;		//Override im Automatikbetrieb
 END_VAR
 VAR	
 	 l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V3;
@@ -93,7 +95,11 @@ l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.s
 
 //Disable Pneumatik, wenn PNOZ Scanner NOK (Bedienerschutz Aufgabestation)
 l_b_DisServoPusher := NOT i_b_BsRelaisScannerOk;
-]]></ST>
+
+//Test Fehler löschen ServoAchse
+//IF l_stc_ControlPar.stc_SysInfo.b_MsgConfirm THEN
+//	Reset Achse
+//END_IF;]]></ST>
       </Implementation>
     </Action>
     <Action Name="A_Init" Id="{58f49b94-cccf-405b-a5aa-ec45fd5cf12a}">
@@ -145,8 +151,8 @@ l_fb_Servopusher(
 	i_b_EnablePos:= l_b_OpModeValid, 
 	i_b_EnableNeg:= l_b_OpModeValid, 
 	i_i_OverrideExt:= , 
-	i_di_OverrideHand:= , 
-	i_di_OverrideAuto:= , 
+	i_di_OverrideHand:= ip_di_OverrideHand, 
+	i_di_OverrideAuto:= ip_di_OverrideAuto, 
 	i_b_SetOverrideFromExt:= , 
 	i_b_HandMovePos:= , 
 	i_lr_PosModePosAbs:= , 
@@ -394,7 +400,9 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="27" Count="0" />
       <LineId Id="26" Count="0" />
       <LineId Id="28" Count="0" />
-      <LineId Id="37" Count="0" />
+      <LineId Id="39" Count="0" />
+      <LineId Id="38" Count="0" />
+      <LineId Id="40" Count="2" />
     </LineIds>
     <LineIds Name="GftServoPusher.A_Init">
       <LineId Id="2" Count="10" />
