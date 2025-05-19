@@ -3,43 +3,50 @@
   <DUT Name="stc_FxNCSettings" Id="{8c9ac259-8538-4c65-8782-c6e3c72ec10c}">
     <Declaration><![CDATA[TYPE stc_FxNCSettings :
 	STRUCT
-		i_HandFuncNoStart	: INT;				//Nummer der Handfunktion zur Ansteuerung der Funktion "Jog-Mode" (nHandFuncNo+1 steuert die Funktion "Pos-Mode", nHandFuncNo+2 steuert die Funktion "Set Offset Enc")
-		r_PosSoftEndMin 	: REAL := -9999.9;	//Minimale Einstellbare Position für Softwareendschalter Min
-		lr_PosSoftEndMax 	: LREAL := 9999.9;	//Maximal Einstellbare Position für Softwareendschalter Max
-		lr_VelMax100		: LREAL := 0;		//Maximalgeschwindigkeit (=100% bei prozentualer Vorgabe)
-		lr_AccDecMax100		: LREAL := 0;		//Maximalbeschleunigung  (=100% bei prozentualer Vorgabe)
-		lr_JerkMax100		: LREAL := 0;		//Maximalbeschleunigung  (=100% bei prozentualer Vorgabe)
-		lr_StopDec			: LREAL := 0;		//Verzögerung diese beim Stop durch MC_Stop verwendet wird. 0 = Default --> Verwendung Verzögerung der letzten Bewegung
-		lr_StopJerk			: LREAL := 0;		//Ruck diese beim Stop durch MC_Stop verwendet wird. 0 = Default --> Verwendung Ruck der letzten Bewegung
-		b_SOEAxis			: BOOL;				//SOE Achse vorhanden (Sercos Over Ethercat)
-		i_AxType			: INT := 0;			//Achstyp --> 0 = Linearachse (SoftEndschalter aktiv); 1 = Rotation (SoftEndschalter Inaktiv); 2 = Rotation mit SoftEndschalter
-		di_MaxVelT1			: DINT := DINT#250; //Maximal Zulässige Verfahrgeschwindigkeit im T1-Betrieb [mm/s],[°/s]
-		lr_JogModeAcc		: LREAL := 0;		//Beschleunigung/Verzögerung beim Handbetrieb (0=Wert aus Grundeinstellungen)
-		lr_PosFenster		: LREAL := 0.01;	//Positionierfenster
-		t_VzPowerOff		: TIME := T#500MS; 	//Verzögerungszeit bis zum Abschalten der Antriebsfreigabe beim Abfall der Steuerspannung, unter Berücksichtigung folgender Randbedingungen:
-													// Wert > Bremsrampe (Zeitdauer, die die Achse bis zum Erreichen des Stillstands benötigt)
-													// Wert < Abschaltverzögerung (Verzögertes Abfallen der Steuerspannung im Sicherheitsrelais)
-													// -> bei fehlerhaft eingestelltem Wert kann es zu Antriebsfehlern beim Stoppen der Achse bzw. beim Abfall der Steuerspannung kommen. 
-		t_VzPowerOn			: TIME := T#500MS; 	//Verzögerungszeit bis zum Einschalten der Antriebsfreigabe
-		
+		i_HandFuncNoStart			: INT;				//Nummer der Handfunktion zur Ansteuerung der Funktion "Jog-Mode" (nHandFuncNo+1 steuert die Funktion "Pos-Mode", nHandFuncNo+2 steuert die Funktion "Set Offset Enc")
+		lr_PosSoftEndMin 			: LREAL := -9999.9;	//Minimale Einstellbare Position für Softwareendschalter Min
+		lr_PosSoftEndMax 			: LREAL := 9999.9;	//Maximal Einstellbare Position für Softwareendschalter Max
+		lr_VelMax100				: LREAL := 0;		//Maximalgeschwindigkeit (=100% bei prozentualer Vorgabe)
+		lr_AccDecMax100				: LREAL := 0;		//Maximalbeschleunigung  (=100% bei prozentualer Vorgabe)
+		lr_JerkMax100				: LREAL := 0;		//Maximalbeschleunigung  (=100% bei prozentualer Vorgabe)
+		lr_StopDec					: LREAL := 0;		//Verzögerung diese beim Stop durch MC_Stop verwendet wird. 0 = Default --> Verwendung Verzögerung der letzten Bewegung
+		lr_StopJerk					: LREAL := 0;		//Ruck diese beim Stop durch MC_Stop verwendet wird. 0 = Default --> Verwendung Ruck der letzten Bewegung
+		b_SOEAxis					: BOOL;				//SOE Achse vorhanden (Sercos Over Ethercat)
+		i_AxType					: INT := 0;			//Achstyp --> 0 = Linearachse (SoftEndschalter aktiv); 1 = Rotation (SoftEndschalter Inaktiv); 2 = Rotation mit SoftEndschalter
+		di_MaxVelT1					: DINT := DINT#250; //Maximal Zulässige Verfahrgeschwindigkeit im T1-Betrieb [mm/s],[°/s]
+		lr_JogModeAcc				: LREAL := 0;		//Beschleunigung/Verzögerung beim Handbetrieb (0=Wert aus Grundeinstellungen)
+		lr_PosFenster				: LREAL := 0.01;	//Positionierfenster
 													
-		b_AxisInGroup 		: BOOL := FALSE;	//Wenn es sich bei der Achse um eine Achse welche zu einer Gruppe gehört handelt, dürfen manche Kommandos nicht ausgeführt werden
-		b_SlaveAxis			: BOOL := FALSE;	//Wenn es sich bei der Achse um eine Slave Achse handelt, darf im gekoppelten zustand die Stillstandsüberwachung nicht aktiv sein
+		b_AxisInGroup 				: BOOL := FALSE;	//Wenn es sich bei der Achse um eine Achse welche zu einer Gruppe gehört handelt, dürfen manche Kommandos nicht ausgeführt werden
+		b_SlaveAxis					: BOOL := FALSE;	//Wenn es sich bei der Achse um eine Slave Achse handelt, darf im gekoppelten zustand die Stillstandsüberwachung nicht aktiv sein
 
 		b_ErrorMsgInactive			: BOOL;			//Erzeugen der Störmeldungen können unterbunden werden (Achse bleibt Trotzdem stehen in Fehlerfall)
 		
-		lr_RefBlockVelLimit			: LREAL;		//Referenierung auf Block Geschwindigkeit die unterschritten werden muss
-		t_RefBlockVelTime			: TIME;			//Referenierung auf Block Zeit wie lange die Geschwindigkeit unterschritten werden muss
-		t_RefBlockTimeLimit			: TIME;			//Referenierung auf Block Überschreiten dieser Zeit führt zu einem Abbruch der Referenzierung
-		lr_RefBlockDistanceLimit	: LREAL;		//Referenierung auf Block Ein Überschreiten dieser Distanz, bezogen auf die Startposition, führt zum Abbruch des Suchvorgangs
-		lr_RefBlockTorqueLimit		: LREAL;		//Referenierung auf Block Drehmomentbegrenzung um Mechanische Schäden zu Vermeiden
-		lr_RefBlockTorqueTol		: LREAL;		//Referenierung auf Block Toleranz, bezogen auf das TorqueLimit, innerhalb dessen das Auffahren auf den Festanschlag detektiert wird
-		lr_RefBlockVel				: LREAL;		//Referenierung auf Block Geschwindigkeit
-		lr_RefBlockAcc				: LREAL;		//Referenierung auf Block Beschleunigung
-		lr_RefBlockDec				: LREAL;		//Referenierung auf Block Verzögerung
-		lr_RefBlockJerk				: LREAL;		//Referenierung auf Block Ruck
+		lr_RefBlockVelLimit			: LREAL;			//Referenierung auf Block Geschwindigkeit die unterschritten werden muss
+		t_RefBlockVelTime			: TIME;				//Referenierung auf Block Zeit wie lange die Geschwindigkeit unterschritten werden muss
+		t_RefBlockTimeLimit			: TIME;				//Referenierung auf Block Überschreiten dieser Zeit führt zu einem Abbruch der Referenzierung
+		lr_RefBlockDistanceLimit	: LREAL;			//Referenierung auf Block Ein Überschreiten dieser Distanz, bezogen auf die Startposition, führt zum Abbruch des Suchvorgangs
+		lr_RefBlockTorqueLimit		: LREAL;			//Referenierung auf Block Drehmomentbegrenzung um Mechanische Schäden zu Vermeiden
+		lr_RefBlockTorqueTol		: LREAL;			//Referenierung auf Block Toleranz, bezogen auf das TorqueLimit, innerhalb dessen das Auffahren auf den Festanschlag detektiert wird
+		lr_RefBlockVel				: LREAL;			//Referenierung auf Block Geschwindigkeit
+		lr_RefBlockAcc				: LREAL;			//Referenierung auf Block Beschleunigung
+		lr_RefBlockDec				: LREAL;			//Referenierung auf Block Verzögerung
+		lr_RefBlockJerk				: LREAL;			//Referenierung auf Block Ruck
 		
+		b_InverseDrive				: BOOL := FALSE;	//Motor Polarität Invertieren	
+		by_EncMode					: BYTE := 1;		//Encoder Mode --> 1 = POS; 2 = POSVELO; 3 = POSVELOACC		
+		by_EncReferenceSystem		: BYTE := 0;		//Referenzsystem --> 0 = Incremental; 1 = Absolute; 2 = Absolute (modulo); 3 = Absolute Multiturn Range (with single overflow); 4 = Incremental (singleturn Absolute);  5 = Absolute Singleturn Range (with single overflow);
+	
+		//Schleppabstandüberwachung
+		b_EnablePosDiffControl		: BOOL := TRUE;		//Schleppüberwachung Position Aktivieren/Deaktivieren
+		lr_PosDiffMax				: LREAL := 1.0;		//Maximaler Schleppabstand Position
+		lr_PosDiffMaxTime			: LREAL := 0.02;	//Maximaler Schleppfilterzeit Position
 		
+		//Zielpositionsüberwachung
+		b_EnableTargetPosControl	: BOOL := TRUE;		//Zielpositionsüberwachung Aktivieren/Deaktivieren
+		lr_TargetPosControlRange	: LREAL := 0.1;		//Zielpositionsfenster
+		lr_TargetPosControlTime		: LREAL := 0.02;	//Zielpositionsüberwachungszeit
+				
 	END_STRUCT
 END_TYPE
 ]]></Declaration>
