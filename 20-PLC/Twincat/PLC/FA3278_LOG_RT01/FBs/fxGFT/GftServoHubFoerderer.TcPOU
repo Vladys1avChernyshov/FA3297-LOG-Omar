@@ -78,7 +78,7 @@ VAR_INPUT
 	
 	
 	i_b_MoveBw						: BOOL;		//Rückwärtsfahren aktiv, wenn in beide Richtungen Produkte gefahren werden müssen
-	
+	i_b_AdditionalBrakeCheck		: BOOL;		//Zusatzbremse Überprüfen
 	
 	//Parameter Achse
 	i_by_AxisMode					: BYTE;				//0 = Linearachse (SoftEndschalter aktiv); 1 = Rotation (SoftEndschalter Inaktiv); 2 = Rotation mit SoftEndschalter
@@ -163,15 +163,10 @@ VAR_OUTPUT
 	
 	o_b_ReleaseLiftBeltBreak	: BOOL;					//Riemenbremse lösen
 	
-	o_b_Lubricator24VOn		: BOOL;						//Freigabe 24V an Schmierstoffgeber
+	o_b_Lubricator24VOn			: BOOL;					//Freigabe 24V an Schmierstoffgeber
 	o_b_Lubricate				: BOOL;					//Freigabe Schmierung
 	
-	{attribute 'OPC.UA.DA'  := '1'}
-	o_di_InfoCode				: DINT;					//alle Infomeldungen, wird zur Anzeige im FlexOP verwendet
-	{attribute 'OPC.UA.DA'  := '1'}
-	o_di_WarnCode				: DINT;					//alle Warnmeldungen, wird zur Anzeige im FlexOP verwendet
-	{attribute 'OPC.UA.DA'  := '1'}
-	o_di_ErrorCode				: DINT;					//alle Fehlermeldungen, wird zur Anzeige im FlexOP verwendet
+	o_b_AdditionalBrake			: BOOL;					//Zusatzbremse öffnen
 	
 END_VAR
 
@@ -371,7 +366,7 @@ END_IF;
 
 //Allgemeines Hubachse
 o_b_ReleaseLiftBeltBreak:= l_b_OpModeValid AND l_b_PeriEnable; //wird hardwaremäßig abgeschalten über Rollschalter Riemen + Bedienerschutzkreis
-l_b_LiftEnable:= l_fb_MessageRollswitchBelt1.o_b_Signal AND l_fb_MessageRollswitchBelt2.o_b_Signal AND l_fb_MessageSafetyRelaisBelt.o_b_Signal AND l_fb_MessageSafetyRelaisLift.o_b_Signal AND l_fb_MessageRollswitchTop.o_b_Signal AND l_fb_MessageRollswitchBottom.o_b_Signal;
+l_b_LiftEnable:= l_fb_MessageRollswitchBelt1.o_b_Signal AND l_fb_MessageRollswitchBelt2.o_b_Signal AND l_fb_MessageSafetyRelaisBelt.o_b_Signal AND l_fb_MessageSafetyRelaisLift.o_b_Signal AND NOT (l_fb_MessageRollswitchTop.o_b_Signal OR l_fb_MessageRollswitchBottom.o_b_Signal);
 l_b_LiftReady:= l_fb_Lift1.o_b_HasRef AND l_fb_Lift1.o_b_Ready;
 
 ]]></ST>
@@ -588,7 +583,11 @@ END_IF;
 //Struktur zur Ansteuerung MultiControl
 o_stc_McControlPar.b_Bw := l_fb_Drive1.o_b_MovingBw;
 o_stc_McControlPar.b_Fw := l_fb_Drive1.o_b_MovingFw;
-o_stc_McControlPar.si_Vel := o_si_ConveyorDriveSpeed;]]></ST>
+o_stc_McControlPar.si_Vel := o_si_ConveyorDriveSpeed;
+
+
+//Ansteuerung Zusatzbremse
+o_b_AdditionalBrake := l_fb_Lift1.i_b_EnablePower AND NOT i_b_AdditionalBrakeCheck;]]></ST>
       </Implementation>
     </Action>
     <Action Name="A_SFC_Auto" Id="{44b728ae-ca32-4f52-9f8b-e1993e440a65}">
@@ -1432,5 +1431,56 @@ METHOD PROTECTED M_MsgWarn : BOOL
 ;]]></ST>
       </Implementation>
     </Method>
+    <LineIds Name="GftServoHubFoerderer">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.A_General">
+      <LineId Id="2" Count="49" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.A_Init">
+      <LineId Id="2" Count="43" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.A_InterfaceLogic">
+      <LineId Id="2" Count="7" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.A_Item">
+      <LineId Id="2" Count="146" />
+      <LineId Id="1" Count="0" />
+      <LineId Id="150" Count="1" />
+      <LineId Id="149" Count="0" />
+      <LineId Id="152" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.A_SFC_Auto">
+      <LineId Id="2" Count="340" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.A_SFC_Reset">
+      <LineId Id="2" Count="38" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.A_TransferMode">
+      <LineId Id="2" Count="102" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.M_InDefinition">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.M_Init">
+      <LineId Id="3" Count="4" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.M_MsgErr">
+      <LineId Id="3" Count="262" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoHubFoerderer.M_MsgWarn">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
   </POU>
 </TcPlcObject>
