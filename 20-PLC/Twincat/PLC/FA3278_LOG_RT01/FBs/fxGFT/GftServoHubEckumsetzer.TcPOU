@@ -420,7 +420,7 @@ END_IF;
 
 //Allgemeines Hubachse
 o_b_ReleaseLiftBeltBreak:= l_b_OpModeValid AND l_b_PeriEnable; //wird hardwaremäßig abgeschalten über Rollschalter Riemen + Bedienerschutzkreis
-l_b_LiftEnable:= l_fb_MessageRollswitchBelt1.o_b_Signal AND l_fb_MessageRollswitchBelt2.o_b_Signal AND l_fb_MessageSafetyRelaisBelt.o_b_Signal AND l_fb_MessageSafetyRelaisLift.o_b_Signal AND NOT (l_fb_MessageRollswitchTop.o_b_Signal OR l_fb_MessageRollswitchBottom.o_b_Signal);
+l_b_LiftEnable:= l_fb_MessageRollswitchBelt1.o_b_Signal AND l_fb_MessageRollswitchBelt2.o_b_Signal AND l_fb_MessageSafetyRelaisBelt.o_b_Signal AND l_fb_MessageSafetyRelaisLift.o_b_Signal AND l_fb_MessageRollswitchTop.o_b_Signal AND l_fb_MessageRollswitchBottom.o_b_Signal;
 l_b_LiftReady:= l_fb_Lift1.o_b_HasRef AND l_fb_Lift1.o_b_Ready;
 
 ]]></ST>
@@ -675,7 +675,7 @@ l_fb_Lubricator(
 	o_w_ErrCount=> );*)
 	
 //Ansteuerung Zusatzbremse
-o_b_AdditionalBrake := l_fb_Lift1.i_b_EnablePower AND NOT i_b_AdditionalBrakeCheck;]]></ST>
+o_b_AdditionalBrake := (l_fb_Lift1.l_fb_TonDelayPowerOn.Q OR l_fb_Lift1.l_fb_TofEnable.Q)  AND NOT i_b_AdditionalBrakeCheck;]]></ST>
       </Implementation>
     </Action>
     <Action Name="A_SFC_Auto" Id="{c9ef78b1-0a39-48c1-88f4-e4c829036ae4}">
@@ -1366,7 +1366,7 @@ l_fb_MessageDeleteData(
 IF NOT l_fb_MessageReceiveConfig.P_IsSetUp
 THEN
 	l_fb_MessageReceiveConfig.M_SetupErr(
-		i_di_MsgNo				:= 1,
+		i_di_MsgNo				:= 5100,
 		i_str_Text				:= 'Falsche Config Gebinde empfangen Achse',
 		i_t_DelayOn				:= T#500MS,
 		i_t_DelayOff			:= T#0MS,
@@ -1383,7 +1383,7 @@ l_fb_MessageReceiveConfig(
 IF NOT l_fb_MessageEnablePosNeg.P_IsSetUp
 THEN
 	l_fb_MessageEnablePosNeg.M_SetupErr(
-		i_di_MsgNo				:= 1,
+		i_di_MsgNo				:= 5101,
 		i_str_Text				:= 'Falsche Config Enable Pos/Neg ',
 		i_t_DelayOn				:= T#500MS,
 		i_t_DelayOff			:= T#0MS,
@@ -1398,7 +1398,7 @@ l_fb_MessageEnablePosNeg(
 	
 // Rollenschalter Riemen 1 NIO
 l_fb_MessageRollswitchBelt1(
-	i_di_MessageNr			:= 1,
+	i_di_MessageNr			:= 5102,
 	i_ref_b_Signal			:= i_ref_b_LiftRollSwitchBelt1IO,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
@@ -1413,7 +1413,7 @@ l_fb_MessageRollswitchBelt1(
 	
 // Rollenschalter Riemen 2 NIO
 l_fb_MessageRollswitchBelt1(
-	i_di_MessageNr			:= 1,
+	i_di_MessageNr			:= 5102,
 	i_ref_b_Signal			:= i_ref_b_LiftRollSwitchBelt2IO,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
@@ -1428,7 +1428,7 @@ l_fb_MessageRollswitchBelt1(
 
 // Sicherheitsrelais Riemen NIO
 l_fb_MessageSafetyRelaisBelt(
-	i_di_MessageNr			:= 1,
+	i_di_MessageNr			:= 5103,
 	i_ref_b_Signal			:= i_ref_b_LiftSafetyRelaysBelt,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
@@ -1443,7 +1443,7 @@ l_fb_MessageSafetyRelaisBelt(
 	
 // Sicherheitsrelais Heber NIO
 l_fb_MessageSafetyRelaisLift(
-	i_di_MessageNr			:= 1,
+	i_di_MessageNr			:= 5104,
 	i_ref_b_Signal			:= i_ref_b_LiftSafetyRelaysEnabled,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
@@ -1458,7 +1458,7 @@ l_fb_MessageSafetyRelaisLift(
 															
 // Rollenschalter oben hat ausgelöst
 l_fb_MessageRollswitchTop(
-	i_di_MessageNr			:= 1,
+	i_di_MessageNr			:= 5105,
 	i_ref_b_Signal			:= i_ref_b_LiftRollSwitchTop,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_b_SignalNegation		:= TRUE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
@@ -1473,7 +1473,7 @@ l_fb_MessageRollswitchTop(
 		
 // Rollenschalter unten hat ausgelöst
 l_fb_MessageRollswitchBottom(
-	i_di_MessageNr			:= 1,
+	i_di_MessageNr			:= 5105,
 	i_ref_b_Signal			:= i_ref_b_LiftRollSwitchBottom,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_b_SignalNegation		:= TRUE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
