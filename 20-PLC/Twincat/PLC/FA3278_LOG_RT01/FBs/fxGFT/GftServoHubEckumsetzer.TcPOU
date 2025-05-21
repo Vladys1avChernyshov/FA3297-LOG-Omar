@@ -261,10 +261,14 @@ VAR
 
 	l_fb_Sensor1Occupied			:FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
 	l_fb_Sensor2Occupied			:FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftUp						: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftDn						: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
 	
-	l_fb_TonMinTransTime		: FxSTon;				//minimale Transportzeit von Platz zu Platz
-	l_fb_TofConveyorEmpty		: TOF;				//entprellen Förderer leer
-	l_fb_TpCorrData				: TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
+	l_fb_TonMinTransTime			: FxSTon;		//minimale Transportzeit von Platz zu Platz
+	l_fb_TofConveyorEmpty			: TOF;			//entprellen Förderer leer
+	l_fb_TpCorrData					: TP;			//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
+	l_fb_TonLiftIn                  :TON;			//Hub einfahren Inpos
+	l_fb_TonLiftOut                 :TON;			//Hub ausfahren Inpos
 	
 	//lokale Variablen	
 	{attribute 'OPC.UA.DA'  := '1'}
@@ -303,6 +307,8 @@ VAR
 	l_lr_SollPrePos				: LREAL;
 	l_b_LiftEnable				: BOOL;	
 	l_di_CyclesLubricated		: DINT;				//Schmierzyklen Gesamt
+	l_b_LiftFw					: BOOL;
+	l_b_LiftBw					: BOOL;
 	
 	{attribute 'OPC.UA.DA' := '1'}
 	 l_stc_ItemInfDrive1		: stc_FxCompItemInfo;	// Item Info Antrieb 1 Förderer
@@ -362,6 +368,7 @@ IF i_b_ConfigExtLogicActive THEN
 END_IF;
 //MultiControl
 A_Item();
+A_ItemHubMot();
 //Automaitkablauf in Externen Editor ausgelagert
 IF NOT i_b_ExtCmdActive THEN
 	A_SFC_Auto();
@@ -371,6 +378,7 @@ END_IF;
 ]]></ST>
     </Implementation>
     <Folder Name="_Protected" Id="{5c955ca6-bc65-4212-a767-288fcb1b84ee}" />
+    <Folder Name="Items" Id="{2ca58547-673d-489f-a877-be1373f827fe}" />
     <Action Name="A_General" Id="{3d92af53-5db8-4028-af06-e564fb969ea1}">
       <Implementation>
         <ST><![CDATA[
@@ -488,7 +496,7 @@ IF i_i_ReceiveCmd = op_i_SendCmd THEN
 END_IF;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Item" Id="{03908af7-fdef-40d8-a29a-584dcc6ce536}">
+    <Action Name="A_Item" Id="{03908af7-fdef-40d8-a29a-584dcc6ce536}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
 
@@ -676,6 +684,59 @@ l_fb_Lubricator(
 	
 //Ansteuerung Zusatzbremse
 o_b_AdditionalBrake := (l_fb_Lift1.l_fb_TonDelayPowerOn.Q OR l_fb_Lift1.l_fb_TofEnable.Q)  AND NOT i_b_AdditionalBrakeCheck;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemHubMot" Id="{a29738f4-d773-488b-9d82-fe72250a4f6f}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
+
+IF i_b_ExtCmdActive THEN
+	l_fb_LiftMot.i_b_AutoFW := l_fb_LiftMot.i_b_AutoFW; 
+	l_fb_LiftMot.i_b_AutoBW := l_fb_LiftMot.i_b_AutoBw; 
+ELSE
+	l_fb_LiftMot.i_b_AutoFW := l_b_AutoLiftOut; 
+	l_fb_LiftMot.i_b_AutoBW := NOT l_b_AutoLiftOut; 
+	l_fb_LiftMot.ip_t_DelTOutErr := ip_t_TimeOutLift; 
+END_IF;
+
+
+//Hubeinheit auf/ab motorisch
+l_fb_LiftMot(
+	//Eingänge
+	i_i_HandFuncNoStart		:= i_i_HandFuncNoStart + 4, 
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK,
+	i_b_ModeSingle			:= FALSE, 
+	i_b_AutoActive			:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto, 
+	i_b_AutoFW				:= , 
+	i_b_AutoBW				:= , 
+	i_ref_b_Fw				:= l_b_LiftFw, 
+	i_ref_b_Bw				:= l_b_LiftBw,
+	i_b_DisableFW			:= l_fb_TonLiftOut.Q, 
+	i_b_DisableBW			:= l_fb_TonLiftIn.Q,
+	i_ref_b_DriveOK			:= i_b_McConveyorDriveLiftReady, 
+	i_b_CheckDrive			:= i_b_ConfigCheckDrive, 
+	i_b_CheckTOut			:= l_b_AutoActive OR o_stc_StatusPar.b_ResetActive, 
+	ip_t_DelDriveErr		:= T#1S, 
+	ip_t_DelTOutErr			:= , 
+	//Ausgänge
+	o_stc_ItemInfo				=> l_stc_ItemInfLiftMot, 
+	o_str_Diag					=> , 
+	io_ref_stc_MessageControl	:= o_stc_MessageControl);
+	
+//Ansteuerung Interroll Multicontrol
+//gleiche Drehrichtung für auf und ab => schneller und genauer positionieren
+
+IF (l_b_LiftFw AND NOT l_fb_TonLiftOut.Q) OR (l_b_LiftBw AND NOT l_fb_TonLiftIn.Q) THEN
+	o_si_LiftDriveSpeed := INT_TO_SINT (ip_i_VelLift);
+ELSE
+	o_si_LiftDriveSpeed := 0;
+END_IF;
+
+//Struktur zur Ansteuerung MultiControl Lift
+//Liftantrieb wird immer in die gleiche Richtung angesteuert
+o_stc_McControlParLift.b_Bw := FALSE;
+o_stc_McControlParLift.b_Fw := l_b_LiftFw OR l_b_LiftBw;
+o_stc_McControlParLift.si_Vel := o_si_LiftDriveSpeed;]]></ST>
       </Implementation>
     </Action>
     <Action Name="A_SFC_Auto" Id="{c9ef78b1-0a39-48c1-88f4-e4c829036ae4}">
@@ -1198,6 +1259,20 @@ l_fb_Sensor2Occupied(
 	i_str_ReplacementBMK	:= i_str_ReplacementBMK, 
 	o_b_Signal				=> l_b_ConveyorSensor2Occupied);
 	
+// Sensor Lift ausgefahren
+l_fb_LiftUp(
+	i_ref_b_Signal			:= i_ref_b_LiftInPosUp, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+
+// Sensor Lift eingefahren
+l_fb_LiftDn(
+	i_ref_b_Signal			:= i_ref_b_LiftInPosDn, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+	
 // Signal nur bei geschlossenem Schutz übernehmen
 IF l_b_PeriEnable THEN
 	l_b_ConveyorSensor1Occupied := l_fb_Sensor1Occupied.o_b_Signal;
@@ -1212,8 +1287,11 @@ END_IF]]></ST>
         <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse
 
 //Anmelden der Items für die externe Kommandierung
-M_RegisterForExtCmd(l_fb_Drive1, 1);
-M_RegisterForExtCmd(l_fb_Lift1, 2);
+M_RegisterForExtCmd(l_fb_Drive1, 1); //Antrieb 1
+M_RegisterForExtCmd(l_fb_Drive2, 2); //Antrieb 2
+M_RegisterForExtCmd(l_fb_Lift1, 3);	//ServoHub
+M_RegisterForExtCmd(l_fb_LiftMot, 4); //Transferhub
+
 ]]></ST>
       </Implementation>
     </Method>
@@ -1519,7 +1597,9 @@ METHOD PROTECTED M_MsgWarn : BOOL
       </Implementation>
     </Method>
     <LineIds Name="GftServoHubEckumsetzer">
-      <LineId Id="3" Count="22" />
+      <LineId Id="3" Count="16" />
+      <LineId Id="368" Count="0" />
+      <LineId Id="20" Count="5" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.A_General">
@@ -1541,6 +1621,10 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="186" Count="0" />
       <LineId Id="185" Count="0" />
     </LineIds>
+    <LineIds Name="GftServoHubEckumsetzer.A_ItemHubMot">
+      <LineId Id="2" Count="47" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.A_SFC_Auto">
       <LineId Id="2" Count="340" />
       <LineId Id="1" Count="0" />
@@ -1554,11 +1638,19 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.M_InDefinition">
-      <LineId Id="3" Count="22" />
+      <LineId Id="3" Count="17" />
+      <LineId Id="26" Count="0" />
+      <LineId Id="28" Count="11" />
+      <LineId Id="27" Count="0" />
+      <LineId Id="21" Count="4" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.M_Init">
-      <LineId Id="3" Count="4" />
+      <LineId Id="3" Count="3" />
+      <LineId Id="9" Count="0" />
+      <LineId Id="11" Count="0" />
+      <LineId Id="10" Count="0" />
+      <LineId Id="7" Count="0" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.M_MsgErr">
