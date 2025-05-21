@@ -1,0 +1,373 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_BpsGetLabelData" Id="{d9c27be0-e81f-40f9-aec9-b6d93421a8c8}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_BpsGetLabelData
+(*
+short description	:	Datenanforderung via BPS für Label-Daten
+versionNo.			:	2.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2020-09-18
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2020
+
+
+changes to version		:	1.00 		on <2021-09-14> by <fste>: - Konvertierung TC3
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+
+
+functional description:
+	Aufbereitung der via BPS empfangenen Daten
+	Labeldata abfragen
+	DF		Daten gefunden			z.B. TRUE
+	LFNR	Laufende Nummer		z.B. 1,2,3	
+	PID 	Printer ID´s			z.B. 1,3,7	
+	EID	Etikettenidentnummer	z.B. 11111111,33333333,77777777	
+
+
+
+Benötigte Bausteine:
+	fb_BypassProcessingService 		(Version >= 1.00)
+
+BPS-BEFEHLE:
+
+Anfrage:
+GET_LABEL_DATA#AK
+
+AK = Auftragskennung 				(13stellig)
+
+Antwort:
+GET_LABEL_DATA#TRUE#TRUE#1*1*11111111#2*3*33333333#3*7*77777777
+
+
+
+*)
+VAR CONSTANT
+	lc_i_maxPrinter									:INT:= 10;											(* maximale Anzahl an Druckern *)
+END_VAR
+
+
+VAR_INPUT
+	i_str_IpAdrRemoteHost						:STRING(15):='127.0.0.1';						(* IPv4 Adresse vom Remote Server *)
+	i_udi_PortRemoteHost							:UDINT:= 2000;										(* Kommunikationsport vom Remote Server *)
+	i_str_NetIdTcpipServer						:STRING(23);										(* NetId Adresse vom TCPIP Server *)
+	i_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+	i_b_start										:BOOL;												(* Abfragestart *)
+	i_i_errorOffset								:INT:= 941;											(* Offset zur internen Fehlernummer *)
+	i_str_variant									:STRING(7);											(* Etikettenvariante *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_busy											:BOOL;												(* Bearbeitung aktiv *)
+	o_b_valid										:BOOL;												(* gültige Daten vorhanden *)
+	o_b_dataFound									:BOOL;												(* Daten gefunden *)
+	o_str_sequentialNumber						:ARRAY[1..lc_i_maxPrinter] OF STRING(MAX_STRING_LENGTH);		(* Laufende Nummer *)
+	o_str_printerId								:ARRAY[1..lc_i_maxPrinter] OF STRING(MAX_STRING_LENGTH);		(* Printer ID´s *)
+	o_str_labelIdentification					:ARRAY[1..lc_i_maxPrinter] OF STRING(MAX_STRING_LENGTH);		(* Etikettenidentnummer *)
+	o_str_barcode1								:ARRAY[1..lc_i_maxPrinter] OF STRING(MAX_STRING_LENGTH);		(* Barcode 1 *)
+	o_str_barcode2								:ARRAY[1..lc_i_maxPrinter] OF STRING(MAX_STRING_LENGTH);		(* Barcode 2 *)
+	o_str_labelWidth								:ARRAY[1..lc_i_maxPrinter] OF STRING(MAX_STRING_LENGTH);		(* Label Breite *)
+	o_str_labelHight								:ARRAY[1..lc_i_maxPrinter] OF STRING(MAX_STRING_LENGTH);		(* Label Grösse *)
+	o_i_numberOfPrinter							:INT;												(* Anzahl gefundener Aufträge *)
+END_VAR
+
+
+
+VAR
+	l_fb_bps											:fb_BypassProcessingService;					(* BypassProcessingService *)
+	l_str_temp										:STRING(255);										(* Temporäredaten *)
+	l_str_dataSend									:STRING(c_udi_BPS_DataSize);					(* Sendedaten *)
+	l_str_dataReceive								:STRING(c_udi_BPS_DataSize);					(* Empfangsdaten *)
+	l_str_command									:STRING(255);										(* Kommando *)
+
+	l_i_i												:INT;													(* Index *)
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_b_repeat										:BOOL;												(* Loopbit *)
+
+	l_i_posDataDelimiter							:INT;													(* Position Trennzeichen *)
+	l_str_orderProcessNumber					:STRING(50);										(* Auftragsnummer komplett *)
+	l_str_errorText								:STRING(60);										(* Empfangsdatenfehler *)
+END_VAR
+
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[	REPEAT
+	l_b_repeat:= FALSE;
+		CASE l_i_sc OF
+
+			0:	(* init *)
+				l_fb_ton_wait(IN := FALSE);
+				l_fb_bps.i_b_execute		:= FALSE;
+				l_fb_bps.i_by_config.1	:= TRUE;	(* Fehler der Applikationsschicht nicht anzeigen *)
+				l_str_dataSend				:= '';
+				l_str_dataReceive			:= '';
+				l_str_command				:= '';
+				l_str_temp					:= '';
+				o_b_valid					:= FALSE;
+				o_b_busy						:= FALSE;
+				o_b_dataFound				:= FALSE;
+				MEMSET(ADR(o_str_sequentialNumber), 0, SIZEOF(o_str_sequentialNumber));
+				MEMSET(ADR(o_str_printerId), 0, SIZEOF(o_str_printerId));
+				MEMSET(ADR(o_str_labelIdentification), 0, SIZEOF(o_str_labelIdentification));
+				MEMSET(ADR(o_str_barcode1), 0, SIZEOF(o_str_barcode1));
+				MEMSET(ADR(o_str_barcode2), 0, SIZEOF(o_str_barcode2));
+				MEMSET(ADR(o_str_labelHight), 0, SIZEOF(o_str_labelHight));
+				MEMSET(ADR(o_str_labelWidth), 0, SIZEOF(o_str_labelWidth));
+
+				l_i_sc:= 100;
+
+
+			100: (* Abfragestart oder Auftragsnummer geändert *)
+				IF i_str_orderProcessNumber <> '' THEN
+					IF i_str_orderProcessNumber <> l_str_orderProcessNumber THEN
+						l_b_repeat	:= TRUE;
+						l_i_sc		:= 110;
+					ELSIF i_b_start THEN
+						l_b_repeat	:= TRUE;
+						l_i_sc		:= 110;
+					END_IF
+				END_IF
+
+			110: (* Konfiguration Kommunikation *)
+				l_fb_bps(
+					i_str_IpAdrRemoteHost	:= i_str_IpAdrRemoteHost,
+					i_udi_PortRemoteHost		:= i_udi_PortRemoteHost,
+					i_str_NetIdTcpipServer	:= i_str_NetIdTcpipServer,
+					i_ptstr_command			:= ADR(l_str_command),
+					i_pvo_ADR_dataSend		:= ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend		:= SIZEOF(l_str_dataSend),
+					i_pvo_ADR_dataReceive	:= ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive	:= SIZEOF(l_str_dataReceive)
+				);
+				o_b_valid	:= FALSE;
+				o_b_busy		:= TRUE;
+				l_b_repeat	:= TRUE;
+				l_i_sc		:= 120;
+
+			120:(* Sendedaten zusammenstellen *)
+				l_str_command	:= 'GET_LABEL_DATA';								(* Befehl für Abfrage Labeldaten *)
+				l_str_temp		:= i_str_orderProcessNumber;					(* Anforderungsdaten übertragen *)
+				l_str_dataSend	:= l_str_temp;
+				l_b_repeat		:= TRUE;
+				l_i_sc			:= 130;
+
+			130:(* Daten anfordern *)
+				l_fb_bps(
+					i_b_execute					:= TRUE,
+					i_ptstr_command			:= ADR(l_str_command),
+					i_pvo_ADR_dataSend		:= ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend		:= SIZEOF(l_str_dataSend),
+					i_pvo_ADR_dataReceive	:= ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive	:= SIZEOF(l_str_dataReceive)
+				);
+				IF l_fb_bps.o_b_busy THEN
+					l_fb_bps.i_b_execute:= FALSE;
+					l_i_sc:= 140;
+				END_IF
+
+			140: (* Daten empfangen *)
+				l_fb_bps(
+					i_ptstr_command			:= ADR(l_str_command),
+					i_pvo_ADR_dataSend		:= ADR(l_str_dataSend),
+					i_udi_SIZE_dataSend		:= SIZEOF(l_str_dataSend),
+					i_pvo_ADR_dataReceive	:= ADR(l_str_dataReceive),
+					i_udi_SIZE_dataReceive	:= SIZEOF(l_str_dataReceive)
+				);
+				IF l_fb_bps.o_b_error THEN
+					o_b_dataFound := FALSE;
+					MEMSET(ADR(o_str_sequentialNumber), 0, SIZEOF(o_str_sequentialNumber));
+					MEMSET(ADR(o_str_printerId), 0, SIZEOF(o_str_printerId));
+					MEMSET(ADR(o_str_labelIdentification), 0, SIZEOF(o_str_labelIdentification));
+					MEMSET(ADR(o_str_barcode1), 0, SIZEOF(o_str_barcode1));
+					MEMSET(ADR(o_str_barcode2), 0, SIZEOF(o_str_barcode2));
+					MEMSET(ADR(o_str_labelHight), 0, SIZEOF(o_str_labelHight));
+					MEMSET(ADR(o_str_labelWidth), 0, SIZEOF(o_str_labelWidth));
+					o_i_numberOfPrinter	:= 0;
+					o_b_busy					:= FALSE;
+					l_i_sc					:= 160;
+				ELSIF NOT l_fb_bps.o_b_busy THEN
+					o_b_dataFound := FALSE;
+					MEMSET(ADR(o_str_sequentialNumber), 0, SIZEOF(o_str_sequentialNumber));
+					MEMSET(ADR(o_str_printerId), 0, SIZEOF(o_str_printerId));
+					MEMSET(ADR(o_str_labelIdentification), 0, SIZEOF(o_str_labelIdentification));
+					MEMSET(ADR(o_str_barcode1), 0, SIZEOF(o_str_barcode1));
+					MEMSET(ADR(o_str_barcode2), 0, SIZEOF(o_str_barcode2));
+					MEMSET(ADR(o_str_labelHight), 0, SIZEOF(o_str_labelHight));
+					MEMSET(ADR(o_str_labelWidth), 0, SIZEOF(o_str_labelWidth));
+					o_i_numberOfPrinter	:= 0;
+					l_b_repeat				:= TRUE;
+					l_i_sc					:= 150;
+				END_IF
+
+			150:(* Daten auswerten *)
+				IF f_xLEN(ADR(l_str_dataReceive)) <= 255 THEN
+					MEMCPY(ADR(l_str_temp), ADR(l_str_dataReceive), 255);
+					a_extractData();
+				ELSE
+					l_str_errorText := 'receivestring to long';
+				END_IF
+				o_b_busy		:= FALSE;
+				l_b_repeat	:= TRUE;
+				l_i_sc		:= 160;
+
+			160: (* start zurückgenommen *)
+				IF NOT i_b_start THEN
+					l_str_orderProcessNumber:= i_str_orderProcessNumber;
+					l_b_repeat	:= TRUE;
+					l_i_sc		:= 100;
+				END_IF
+
+		END_CASE
+	UNTIL l_b_repeat = FALSE
+	END_REPEAT
+
+
+ 	(* Fehleranzeige *)
+	a_errorDisplay();]]></ST>
+    </Implementation>
+    <Action Name="a_errorDisplay" Id="{c88c06a9-48ed-4b92-8286-36fbcbb58e79}">
+      <Implementation>
+        <ST><![CDATA[IF l_str_errorText <> '' THEN
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_errorOffset;
+	_fb_displayErrRepA.i_str_e_text1			:= CONCAT('LabelData:', l_str_errorText);
+	_fb_displayErrRepA.i_i_e_mode				:= report;
+	_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();
+
+	IF _fb_displayErrRepA.o_b_tryToQuit THEN
+		l_str_errorText := '';
+		l_str_orderProcessNumber :='';
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_extractData" Id="{4626d110-c155-4119-956c-d2ca0145223f}">
+      <Implementation>
+        <ST><![CDATA[o_b_valid:= FALSE;
+IF LEN(l_str_temp) = 0 THEN
+	l_str_errorText := 'no data';
+	o_i_numberOfPrinter := 1;
+
+ELSE
+	o_b_valid:= FALSE;
+	l_i_posDataDelimiter := FIND(l_str_temp, '*');
+	IF l_i_posDataDelimiter > 0 THEN
+		o_b_valid := TRUE;
+
+		(* Daten gefunden *)
+		l_i_posDataDelimiter := FIND(l_str_temp, '#');
+		IF l_i_posDataDelimiter > 5 + 1 THEN
+			o_b_valid := FALSE;
+			l_str_errorText := 'DR';
+		ELSIF l_i_posDataDelimiter = 1 THEN
+			l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSIF l_i_posDataDelimiter > 1 THEN
+			o_b_dataFound := STRING_TO_BOOL(LEFT(l_str_temp, l_i_posDataDelimiter - 1));
+			l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+		ELSE
+			o_b_valid := FALSE;
+			l_str_errorText := 'DF';
+		END_IF
+
+		IF o_b_dataFound THEN
+			FOR l_i_i := 1 TO lc_i_maxPrinter DO
+				(* Laufende Nummer *)
+				l_i_posDataDelimiter := FIND(l_str_temp, '*');
+				IF l_i_posDataDelimiter > 0 THEN
+					o_str_sequentialNumber[l_i_i] := LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+					l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+				ELSIF LEN(l_str_temp) > 0 THEN
+					o_str_sequentialNumber[l_i_i] := l_str_temp;
+					l_str_temp := '';
+					EXIT;
+				END_IF
+				(* Printer ID´s *)
+				l_i_posDataDelimiter := FIND(l_str_temp, '*');
+				IF l_i_posDataDelimiter > 0 THEN
+					o_str_printerId[l_i_i] := LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+					l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+				ELSIF LEN(l_str_temp) > 0 THEN
+					o_str_printerId[l_i_i] := l_str_temp;
+					l_str_temp := '';
+					EXIT;
+				END_IF
+				(* Etikettenidentnummer *)
+				l_i_posDataDelimiter := FIND(l_str_temp, '*');
+				IF l_i_posDataDelimiter > 0 THEN
+					o_str_labelIdentification[l_i_i] := LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+					l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+				ELSIF LEN(l_str_temp) > 0 THEN
+					o_str_labelIdentification[l_i_i] := l_str_temp;
+					l_str_temp := '';
+					EXIT;
+				END_IF
+				(* Barcode 1 *)
+				l_i_posDataDelimiter := FIND(l_str_temp, '*');
+				IF l_i_posDataDelimiter > 0 THEN
+					o_str_barcode1[l_i_i] := LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+					l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+				ELSIF LEN(l_str_temp) > 0 THEN
+					o_str_barcode1[l_i_i] := l_str_temp;
+					l_str_temp := '';
+					EXIT;
+				END_IF
+				(* Barcode 2 *)
+				l_i_posDataDelimiter := FIND(l_str_temp, '*');
+				IF l_i_posDataDelimiter > 0 THEN
+					o_str_barcode2[l_i_i] := LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+					l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+				ELSIF LEN(l_str_temp) > 0 THEN
+					o_str_barcode2[l_i_i] := l_str_temp;
+					l_str_temp := '';
+					EXIT;
+				ELSIF LEN(l_str_temp) = 0 THEN
+					EXIT;
+				END_IF
+				(* Label Höhe *)
+				l_i_posDataDelimiter := FIND(l_str_temp, '*');
+				IF l_i_posDataDelimiter > 0 THEN
+					o_str_labelHight[l_i_i] := LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+					l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+				ELSIF LEN(l_str_temp) > 0 THEN
+					o_str_labelHight[l_i_i] := l_str_temp;
+					l_str_temp := '';
+					EXIT;
+				ELSIF LEN(l_str_temp) = 0 THEN
+					EXIT;
+				END_IF
+				(* Label Breite *)
+				l_i_posDataDelimiter := FIND(l_str_temp, '#');
+				IF l_i_posDataDelimiter > 0 THEN
+					o_str_labelWidth[l_i_i] := LEFT(l_str_temp, l_i_posDataDelimiter - 1);
+					l_str_temp := DELETE(l_str_temp, l_i_posDataDelimiter, 1);
+				ELSIF LEN(l_str_temp) > 0 THEN
+					o_str_labelWidth[l_i_i] := l_str_temp;
+					l_str_temp := '';
+					EXIT;
+				ELSIF LEN(l_str_temp) = 0 THEN
+					EXIT;
+				END_IF
+			END_FOR
+			o_i_numberOfPrinter := l_i_i;
+		END_IF
+
+	END_IF
+
+	IF l_i_i > lc_i_maxPrinter THEN
+		o_b_valid := FALSE;
+		l_str_errorText := 'to many data';
+	END_IF
+
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

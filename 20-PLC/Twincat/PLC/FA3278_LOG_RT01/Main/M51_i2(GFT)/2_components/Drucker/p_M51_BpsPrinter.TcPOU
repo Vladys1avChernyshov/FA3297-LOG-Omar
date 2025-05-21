@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_M51_BpsPrinter" Id="{73100b79-c4ff-4290-adc3-c2a950c073fe}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_M51_BpsPrinter
+VAR_INPUT
+	(* Druckeranforderung *)
+	l_fb_printer											:fb_BpsPrinter :=(
+																	i_str_machine	:= 'IL43G',								(* Anlagenname *)
+																	i_str_variant	:= '',									(* Etikettenvariante *)
+																	i_udint_number	:= 1										(* Anzahl zu druckenden Etiketten *)
+																);
+	l_udi_occ												:UDINT:= 16#FFFFFFFF;										(* OnlineChangeCounter *)
+END_VAR
+
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF _AppInfo.OnlineChangeCnt <> l_udi_occ THEN
+	l_udi_occ := _AppInfo.OnlineChangeCnt;
+	l_fb_printer.i_str_IpAdrRemoteHost := gvZP_GML.gc_str_IPv4_ZP;												(* IPv4 Adresse wo BPS Dienst installiert *)
+END_IF
+l_fb_printer();
+
+//(* Aktuelle Auftrags-/ Fertigungsnummer an ZPoint übertragen *)
+//IF p_TypData_i1.automaticConversion.usi_Gebindetype < 10 THEN
+//	p_MachineParameter_i1.ToZpoint.M63_651_legiair.str_actual_OrderPrcessNumber:= p_str_OrderNumber_IR04VPE;
+//ELSE
+//	p_MachineParameter_i1.ToZpoint.M63_651_legiair.str_actual_OrderPrcessNumber:= 'Kein Karton aktiv';
+//END_IF
+//
+//p_str_OrderNumber_IR04VPE	:= _interface_IR04VPA_PLC03_RT1_to_RTx.str_OrderNumber;]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,25 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_Example_BpsPrinter" Id="{841b8ff1-143e-44e5-adf8-b5020f5171f9}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_Example_BpsPrinter
+VAR_INPUT
+	(* Druckeranforderung *)
+	l_fb_printer											:fb_BpsPrinter :=(
+																	i_str_machine	:= 'IRxxG',								(* Anlagenname *)
+																	i_str_variant	:= 'LEFT*1',							(* Etikettenvariante *)
+																	i_udint_number	:= 1										(* Anzahl zu druckenden Etiketten *)
+																);
+	l_udi_occ												:UDINT:= 16#FFFFFFFF;										(* OnlineChangeCounter *)
+END_VAR
+
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF _AppInfo.OnlineChangeCnt <> l_udi_occ THEN
+	l_udi_occ := _AppInfo.OnlineChangeCnt;
+	l_fb_printer.i_str_IpAdrRemoteHost := c_str_IPv4_ZP;															(* IPv4 Adresse wo BPS Dienst installiert *)
+END_IF
+l_fb_printer();]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

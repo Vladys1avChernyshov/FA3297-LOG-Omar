@@ -1,0 +1,742 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_printer_legi_air_4050E_US" Id="{0046348c-f480-48f7-ae13-2fcce6ec251b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_printer_legi_air_4050E_US
+(*
+short description	:	printer legi air controller 
+versionNo.			:	2.20
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-05-07
+programmer			:	Gappmaier Michael
+
+(c) BLUM, 2011
+
+changes to version		:	2.10 		on <2024-09-25> by <davs>: - Ausgänge Trigger 1-3 umbenannt auf die Funktionsweiße, da je nach Druckerversion Trigger 2 und 3 vertauscht sind.
+																					- Nach drucker quittieren, wird auf das Signal prt_ready 10s gewartet und nicht sofort evaluiert. 
+																					- a_acknowledgePrinter hinzugefügt.
+changes to version		:	2.02 		on <2023-09-15> by <davs>: - l_fb_tof_minLeaveHomeTime hinzugefügt, da Drucker Signal flakern kann.
+																					- fb_scDebugger hinzugefügt.
+																					- tPS_printer_legi_air_4050E_US erweitert (V_leaveShapeWhenStampMovingHome, V_timeDelayStampMovingHome)
+																					- Konstante hinzugefügt für Enumerationen
+																					- Allgemeines refactoring
+																					- Schritt 140: ELSIF NOT i_b_prt_Error ==> "Not" war hier falsch
+changes to version		:	2.01 		on on <2023-07-17> by <fefr>: - "o_b_stamp_moving_to_home" hinzugefügt
+changes to version		:	2.00 		on <2023-03-09> by <lij>:  - Schritte 20-40 zum Ausschalten des Druckers wieder ergänzt, Drucker konnte sonst via Baustein nicht mehr abgeschaltet werden!!
+																					- Schritte 120-140 zum Einschalten des Druckers wieder ergänzt, ansonsten passierte keine Fehlerausgabe mehr während dem Einschaltvorgang! 
+changes to version		:	2.00 		on <2021-12-16> by <bauj>: - TWINCAT3																			 
+changes to version		:	1.03 		on <2018-04-24> by <alt/davs>: 	- Schritt 200: Prüfen ob ein Fehler anliegt, nur dann quittieren
+																				  			- Störungsausgabe: "Druckerstörung" "quitfromModul" durch "withoutQuit" ersetzt, da beim manuellen Anfordern dauernd quittiert werden musste.
+																							- Schritt 300,310,320 und 400,410,420: Druckerfehler nicht mehr automatisch quittieren, es dann nicht nachvollziehbar welcher Fehler am 
+																								Drucker angelegen ist.
+changes to version		:	1.02 		on <2017-12-12> by <pth>: - "l_fb_ton_wait" im Step 340 von T#2s auf T#5s / Grund: neue BPS Version.
+changes to version		:	1.01 		on <2016-01-14> by <alt>: - "l_fb_ton_label_at_stamp" eingebaut, da sonst das Triggersignal für das Applizieren z.T. nicht erkannt wurde.
+changes to version		:	1.00 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+#OBFUSCATOR-OFF#
+#Begin-Wiki "fb_printer_legi_air_4050E_US_general_DE"#
+
+Systemanforderungen:
+----------------------
+	Tc2_Standard.lib, Tc2_Utilities, fb_scDebugger
+
+Funktionsbeschreibung:
+----------------------
+	Ansteuerung für Thermotransferdrucker legi air
+	
+#End-Wiki "fb_printer_legi_air_4050E_US_general_DE"#
+#OBFUSCATOR-ON#
+
+*)
+
+VAR_IN_OUT
+	io_ParameterStructure						:tPS_printer_legi_air_4050E_US;
+	io_gml_dataSet									:tGmlStruct;
+END_VAR
+
+
+VAR_INPUT
+	i_b_prt_print_signal							:BOOL;												(* Druckvorgang aktiv *)
+	i_b_prt_label_at_stamp						:BOOL;												(* Etikett auf Stempel *)
+	i_b_prt_home_position 						:BOOL;												(* Applikator in Grundstellung *)
+	i_b_prt_data_rdy								:BOOL;												(* Druckdaten vorhanden und bereit zum drucken *)
+	i_b_prt_ready									:BOOL;												(* Drucker bereit *)
+	i_b_prt_error									:BOOL;												(*	Etikettierer ist nicht in Etikettierbereitschaft
+																													Drucker im Pause-Zustand *)																													
+	i_b_prt_warning								:BOOL;												(* Vorwarnung Thermotransferfolie oder Etikettenrolle *)
+	i_b_prt_sync									:BOOL;												(* Sync Signal *)
+	i_b_debug										:BOOL;												(* Debugging aktivieren*)
+	i_i_DisplayErrOffset							:INT := 2086;										(* FehlerOffset für Meldungsanzeige *)
+	i_str_bmk_printer								:STRING(30):= '?';								(* BMK Drucker *)
+END_VAR
+
+
+VAR_OUTPUT
+	o_b_power										:BOOL;												(* Versorungsspannung Drucker EIN *)
+	o_b_prt_apply									:BOOL;												(* spenden *)
+	o_b_prt_print									:BOOL;												(* drucken *)
+	o_b_prt_acknowledge							:BOOL;												(* quittieren *)
+	o_b_stamp_moving_to_home					:BOOL;												(* Rückmeldung des Bausteins wenn das Etikett ampliziert wurde *)
+END_VAR
+
+
+VAR
+	l_i_sc											:INT;													(* Schrittkettenzeiger *)
+	l_usi_sc_quitPrinter							:USINT;												(* Schrittkette für quittieren des Druckers*)
+	l_b_fisc_step									:BOOL;												(* einmalig aktiv beim Schrittaufruf *)
+	l_b_autoNeustart								:BOOL;												(* automatischer Neustart nach Ausschalten *)
+	l_b_leaveShapeWhenStampMovingHome		:BOOL;												(* Variable zwischenspeichern*)
+	l_fb_ton_waitSignalStampMovingHome		:TON;													(* Wartezeit Output stamp moving to home*)
+	l_fb_ton_wait									:TON;													(* Schrittkettenwartezeit *)
+	l_fb_ton_waitQuitPrinat						:TON;													(* Schrittkettenwartezeit *)
+	l_fb_ton_gml									:TON;													(* Verzweigungszeit *)
+	l_fb_ton_label_at_stamp						:TON := (PT := T#10MS);							(* Verzögerung Etikett auf Stempel, verhindert zu frühes triggern des Applizieres *)
+	l_fb_tof_minLeaveHomeTime					:TOF := (PT := T#200MS);						(* Zeit die mindestens vergehen muss, wenn Stempel ausfährt.*)
+	l_str_errortext								:STRING(30);										(* Fehlertext *)
+	
+	l_usi_iterationCounterMainSequence		:USINT;												(* Schleifenzähler für erneute Bearbeitung der Schrittkette *)
+	l_b_loopCycleMainSequence					:BOOL;												
+		
+	(* debug *)
+	l_b_dbgStepFw									:BOOL;												(* Einzelschritt ausführen *)
+	l_dbg_startRecTime							:T_ULARGE_INTEGER;								(* LDINT - Zyklusticks beim Start der Messung *)
+	l_dbg_scLog										:ARRAY [1..c_i_scDbg_maxLogEntrys] OF STRING (c_i_scDbg_nrOfCharLogEntry); (* Array zum Mitloggen der Schrittzähler *)
+
+	l_fb_scDebugger_sc							:fb_scDebugger := (i_str_stepcounterDescription := 'l_i_sc');
+END_VAR
+
+VAR CONSTANT
+	
+	lc_usi_maximumNumberOfIterationsMainSequence		:USINT := USINT#10;	(* Maximale Iterationen der Hauptschrittkette in einem Zyklus *)
+	lc_t_minWaitStampMovingHomeTime						:TIME := T#100MS; 	(* Minimale Wartezeit bevor Schritt verlassen wird -> so dass der Zylinder schon angefangen hat einzufahren. *)
+
+	lc_A_mainVariantEnumTable			:(	(* Enumerations Liste der Main A Variante *)
+		mv_A_printerPowerOn				:= 1,
+		mv_A_printerPowerOff				:= 2,
+		mv_A_printerAcknowledge			:= 3,
+		mv_A_checkNoError					:= 4
+		) := -1;
+	
+		lc_V_mainVariantEnumTable		:(	(* Enumerations Liste der Main V Variante *)
+		mv_V_checkReadyToPrint			:= 1,
+		mv_V_printLabel					:= 2,
+		mv_V_applyLabel					:= 3,
+		mv_V_labelAtStamp					:= 4,
+		mv_V_checkDataNotReady			:= 5
+		) := -1;
+
+	lc_scEnumTable							:( (* Enumerations Liste für Schrittkette *)
+		sc_setPrinterOff					:= 0, 	(* Set printer off*)
+		sc_printerIsOff					:= 40,  	(* Printer is off*)
+		sc_setPrinterOn					:= 100, 	(* Set printer on *)
+		sc_printerIsOn						:= 170, 	(* Printer is on *)
+		sc_acknPrinter						:= 200, 	(* Acknowledge printer *)
+		sc_printerReadyAfterAckn		:= 220, 	(* Printer ready after acknowledge *)
+		sc_startPrintLabel				:= 300, 	(* Start printing label *)
+		sc_succPrinting					:= 370, 	(* Successful printed *)
+		sc_errPrinting						:= 380, 	(* Error on printed occured *)
+		sc_startAppLabel					:= 400,	(* Start applying label *)
+		sc_succApplying					:= 470, 	(* Successful applied *)
+		sc_errApplying						:= 480 	(* Error on applying occured *)
+		) := -1;
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF io_gml_dataSet.Reset THEN
+		l_b_fisc_step			:= FALSE;
+		l_usi_sc_quitPrinter := USINT#0;		
+		o_b_prt_acknowledge 	:= FALSE;
+		l_fb_ton_gml(IN:= FALSE);	
+		
+ELSIF io_Gml_DataSet.Aktiv THEN
+	
+	(* Auswahl der main variante Aktionsschritt *)
+	CASE io_ParameterStructure.A_function OF
+		
+		mv_A_printerPowerOn:
+			IF NOT l_b_fisc_step THEN
+				l_i_sc 			:= sc_setPrinterOn;
+				l_b_fisc_step 	:= TRUE;
+			ELSE
+				IF l_i_sc = sc_printerIsOn THEN
+					l_b_fisc_step 			:= FALSE;
+					io_gml_dataSet.Ready := TRUE;
+				END_IF
+			END_IF
+			
+		mv_A_printerPowerOff:
+			IF NOT l_b_fisc_step THEN
+				l_i_sc 			:= sc_setPrinterOff;
+				l_b_fisc_step 	:= TRUE;
+			ELSE
+				IF l_i_sc = sc_printerIsOff THEN
+					l_b_fisc_step 			:= FALSE;
+					io_gml_dataSet.Ready := TRUE;
+				END_IF
+			END_IF
+		
+		mv_A_printerAcknowledge:
+			IF NOT l_b_fisc_step THEN
+				IF i_b_prt_ready THEN
+					io_gml_dataSet.Ready := TRUE;
+				ELSE
+					l_i_sc			:= sc_acknPrinter;
+					l_b_fisc_step	:= TRUE;
+				END_IF
+			ELSE
+				IF l_i_sc = sc_printerReadyAfterAckn THEN
+					l_b_fisc_step			:= FALSE;
+					io_gml_dataSet.Ready	:= TRUE;
+				END_IF
+			END_IF
+			
+		mv_A_checkNoError:
+			IF NOT i_b_prt_error THEN
+				io_gml_dataSet.Ready := TRUE;
+			END_IF				
+	END_CASE			
+	
+	(* Auswahl der main variante Verzweigerschritte *)
+	CASE io_ParameterStructure.V_variant OF
+		
+		mv_V_checkReadyToPrint:
+			l_fb_ton_gml(IN:= TRUE, PT:= io_ParameterStructure.V_timeDelay);
+			IF i_b_prt_data_rdy AND i_b_prt_ready THEN
+				l_fb_ton_gml(IN:= FALSE);
+				io_gml_dataSet.Ready := TRUE;
+			ELSIF l_fb_ton_gml.Q THEN
+				l_fb_ton_gml(IN:= FALSE);
+				io_gml_dataSet.Jump := TRUE;
+			END_IF
+			
+		mv_V_printlabel:
+			IF NOT l_b_fisc_step THEN
+				l_i_sc 			:= sc_startPrintLabel;
+				l_b_fisc_step 	:= TRUE;
+			ELSE
+				IF l_i_sc = sc_succPrinting THEN
+					l_b_fisc_step := FALSE;
+					io_gml_dataSet.Ready:= TRUE;
+				ELSIF l_i_sc = sc_errPrinting THEN
+					l_b_fisc_step := FALSE;
+					io_gml_dataSet.Jump := TRUE;
+				END_IF
+			END_IF
+			
+		mv_V_applyLabel:
+			IF NOT l_b_fisc_step THEN
+				l_i_sc := sc_startAppLabel;
+				l_b_leaveShapeWhenStampMovingHome 		:= io_ParameterStructure.V_leaveShapeWhenStampMovingHome;
+				l_fb_ton_waitSignalStampMovingHome.PT 	:= MAX(io_ParameterStructure.V_timeDelayStampMovingHome, lc_t_minWaitStampMovingHomeTime);
+				l_b_fisc_step:= TRUE;
+			ELSE
+				IF l_i_sc = sc_succApplying THEN
+					l_b_fisc_step := FALSE;
+					io_gml_dataSet.Ready:= TRUE;
+				ELSIF l_i_sc = sc_errApplying THEN
+					l_b_fisc_step := FALSE;
+					io_gml_dataSet.Jump:= TRUE;
+				END_IF
+			END_IF
+			
+		mv_V_labelAtStamp:
+			l_fb_ton_gml(IN:= TRUE, PT:= io_ParameterStructure.V_timeDelay);
+			IF l_fb_ton_label_at_stamp.q AND NOT i_b_prt_error THEN
+				l_fb_ton_gml(IN:= FALSE);
+				io_gml_dataSet.Ready := TRUE;
+			ELSIF l_fb_ton_gml.Q THEN
+				l_fb_ton_gml(IN:= FALSE);
+				io_gml_dataSet.Jump := TRUE;
+			END_IF
+			
+		mv_V_checkDataNotReady:
+			l_fb_ton_gml(IN:= TRUE, PT:= io_ParameterStructure.V_timeDelay);
+			IF NOT i_b_prt_data_rdy THEN
+				l_fb_ton_gml(IN:= FALSE);
+				io_gml_dataSet.Ready := TRUE;
+			ELSIF l_fb_ton_gml.Q THEN
+				l_fb_ton_gml(IN:= FALSE);
+				io_gml_dataSet.Jump := TRUE;
+			END_IF
+			
+	END_CASE
+	
+ELSE (* io_Gml_DataSet.Aktiv *)	
+
+	(* Delay label at stamp. Prevents premature triggering of the applicator*)
+	l_fb_ton_label_at_stamp(IN := i_b_prt_label_at_stamp);
+	
+	(* Minimum time at which the home position must be vacated *)
+	l_fb_tof_minLeaveHomeTime(IN := i_b_prt_home_position);
+
+	(* Applying stamp has reached home*)
+	IF i_b_prt_home_position THEN
+		o_b_stamp_moving_to_home := FALSE;
+	END_IF
+
+	a_cyclic_call();	
+	
+	a_cyclicErrorReports();
+END_IF]]></ST>
+    </Implementation>
+    <Action Name="a_acknowledgePrinter" Id="{cd3620bd-02ce-45d8-8c02-dc433caa0f73}">
+      <Implementation>
+        <ST><![CDATA[
+CASE l_usi_sc_quitPrinter OF
+	0: (* Init => do nothing*)		
+		l_usi_sc_quitPrinter := l_usi_sc_quitPrinter + USINT#10;
+	
+	10: (* Start quit printer *)
+		o_b_prt_acknowledge := TRUE;
+		l_fb_ton_waitQuitPrinat(IN := TRUE, PT := T#500MS);
+		
+		IF l_fb_ton_waitQuitPrinat.Q THEN
+			l_fb_ton_waitQuitPrinat(IN := FALSE);
+			o_b_prt_acknowledge := FALSE;
+			l_usi_sc_quitPrinter := l_usi_sc_quitPrinter + USINT#10;
+		END_IF
+	
+	20: (* Evaluate result *)
+		l_fb_ton_waitQuitPrinat(IN:= i_b_prt_error, PT:= T#10S);
+		
+		IF i_b_prt_ready THEN
+			l_fb_ton_waitQuitPrinat(IN := FALSE);
+			l_usi_sc_quitPrinter := USINT#100; (* Success *)
+			
+		ELSIF l_fb_ton_waitQuitPrinat.Q THEN
+			l_fb_ton_waitQuitPrinat(IN := FALSE);
+			l_usi_sc_quitPrinter := USINT#110; (* failure *)
+			l_str_errortext:= 'not ready';			
+		END_IF
+	
+	100: ;(* Success *)
+	110: ;(* Failure *)	
+	
+END_CASE]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_cyclic_call" Id="{edaacbb7-17aa-49e7-8700-b81d42e91a64}">
+      <Implementation>
+        <ST><![CDATA[FOR l_usi_iterationCounterMainSequence := 0 TO lc_usi_maximumNumberOfIterationsMainSequence DO 
+
+	l_b_loopCycleMainSequence := FALSE;
+		
+	CASE	l_i_sc OF
+
+	(* Set printer off ***************************************)
+			sc_setPrinterOff:
+				f_scDebugger_updateDescription('init', ADR(l_fb_scDebugger_sc));
+				l_fb_ton_wait(IN:= FALSE);
+				o_b_power				:= FALSE;
+				o_b_prt_apply			:= FALSE;
+				o_b_prt_print			:= FALSE;
+				o_b_prt_acknowledge	:= FALSE;
+				o_b_stamp_moving_to_home := FALSE;
+				l_str_errortext := '';
+				l_i_sc := l_i_sc + 10;
+
+			10: f_scDebugger_updateDescription('Waitingtime signal control', ADR(l_fb_scDebugger_sc));
+				l_fb_ton_wait(IN:= TRUE, PT:= T#2S);
+				IF	l_fb_ton_wait.Q THEN
+					l_fb_ton_wait(IN:= FALSE);
+					l_i_sc := l_i_sc + 10;
+				END_IF
+
+			20: f_scDebugger_updateDescription('Query printer signales log.0', ADR(l_fb_scDebugger_sc));
+				IF i_b_prt_data_rdy THEN
+					l_str_errortext:= 'data rdy not log.0';
+				ELSIF i_b_prt_ready THEN
+					l_str_errortext:= 'ready not log.0';
+				ELSIF i_b_prt_warning THEN
+					l_str_errortext:= 'warning not log.0';
+				ELSIF i_b_prt_print_signal THEN
+					l_str_errortext:= 'print signal log.0';
+				ELSIF i_b_prt_label_at_stamp THEN
+					l_str_errortext:= 'stamp not log.0';
+				ELSIF i_b_prt_home_position THEN
+					l_str_errortext:= 'home not log.0';					
+				ELSE
+					l_i_sc:= sc_printerIsOff;
+				END_IF
+				
+				IF l_i_sc <> sc_printerIsOff THEN
+					l_i_sc:= 30; (* error *)
+				END_IF
+
+			30: f_scDebugger_updateDescription('Error on trying switch printer off', ADR(l_fb_scDebugger_sc));
+				_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+				_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset;
+				_fb_displayErrRepA.i_i_e_mode				:= error;
+				_fb_displayErrRepA.i_i_quitMode			:= quitFromModul;
+				_fb_displayErrRepA.i_str_e_text1 		:= CONCAT(CONCAT(i_str_bmk_printer,':'),l_str_errortext);
+				_fb_displayErrRepA.i_b_start 				:= TRUE;
+				_fb_displayErrRepA();
+				IF _fb_displayErrRepA.o_b_tryToQuit THEN
+					l_str_errortext:= '';
+					l_i_sc:= 20;
+				END_IF
+
+		  	sc_printerIsOff:
+				f_scDebugger_updateDescription('printer is off', ADR(l_fb_scDebugger_sc));
+		  		IF l_b_autoNeustart THEN
+					f_scDebugger_createNewEntry(ADR(l_fb_scDebugger_sc));
+					f_scDebugger_updateDescription('l_b_autoNeustart = TRUE', ADR(l_fb_scDebugger_sc));
+		  			l_b_autoNeustart := FALSE;
+					l_i_sc := sc_setPrinterOn;
+				END_IF
+
+
+	(* Set printer on ***************************************)
+			sc_setPrinterOn:
+				f_scDebugger_updateDescription('Set printer on', ADR(l_fb_scDebugger_sc));
+				IF o_b_power THEN
+					l_i_sc := sc_printerIsOn;
+					l_b_loopCycleMainSequence := TRUE;
+				ELSE
+					o_b_power := TRUE;
+					l_i_sc := l_i_sc + 10;
+				END_IF
+
+			110: f_scDebugger_updateDescription('Query inicialized active?', ADR(l_fb_scDebugger_sc));
+				l_fb_ton_wait(IN:= TRUE, PT:= T#15s);
+				IF i_b_prt_print_signal THEN
+					l_fb_ton_wait(IN:= FALSE);
+					l_i_sc := l_i_sc + 10;
+				ELSIF l_fb_ton_wait.Q THEN
+					l_fb_ton_wait(IN:= FALSE);
+					l_str_errortext:= 'init dont start';
+					l_i_sc:= 150;
+				END_IF
+
+			120: f_scDebugger_updateDescription('Query inicialized active?', ADR(l_fb_scDebugger_sc));
+				l_fb_ton_wait(IN:= TRUE, PT:= T#45s);
+				IF NOT i_b_prt_print_signal THEN
+					l_fb_ton_wait(IN:= FALSE);
+					l_i_sc := l_i_sc + 10;
+				ELSIF l_fb_ton_wait.Q THEN
+					l_fb_ton_wait(IN:= FALSE);
+					l_str_errortext:= 'init not finish';
+					l_i_sc:= 150;
+				END_IF
+				
+			130: f_scDebugger_updateDescription('Waitingtime before acknowledge printer', ADR(l_fb_scDebugger_sc));
+				l_fb_ton_wait(IN:= TRUE, PT:= T#25S);
+				IF l_fb_ton_wait.Q THEN
+					l_fb_ton_wait(IN:=FALSE);
+					l_i_sc := l_i_sc + 10;
+				END_IF
+				
+			140: f_scDebugger_updateDescription('Acknowledge printer', ADR(l_fb_scDebugger_sc));			
+				a_acknowledgePrinter();
+				IF l_usi_sc_quitPrinter = USINT#100 THEN (* success *)
+					l_usi_sc_quitPrinter := 0;
+					l_i_sc := sc_printerIsOn;
+				ELSIF l_usi_sc_quitPrinter = USINT#110 THEN (* failure *)
+					l_usi_sc_quitPrinter := 0;
+					l_i_sc := 160;
+				END_IF
+
+
+			150: f_scDebugger_updateDescription('Error: printer is not inicialized', ADR(l_fb_scDebugger_sc));
+				_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+				_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset;
+				_fb_displayErrRepA.i_i_e_mode				:= error;
+				_fb_displayErrRepA.i_i_quitMode			:= quitFromModul;
+				_fb_displayErrRepA.i_str_e_text1 		:= CONCAT(CONCAT(i_str_bmk_printer,':'),l_str_errortext);
+				_fb_displayErrRepA.i_b_start 				:= TRUE;
+				_fb_displayErrRepA();
+				IF _fb_displayErrRepA.o_b_tryToQuit THEN
+					l_str_errortext:= '';
+					l_b_autoNeustart:= TRUE;
+					l_i_sc := sc_setPrinterOff;
+				END_IF
+
+			160: f_scDebugger_updateDescription('Error: printer is not ready', ADR(l_fb_scDebugger_sc));
+				_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+				_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset;
+				_fb_displayErrRepA.i_i_e_mode				:= error;
+				_fb_displayErrRepA.i_i_quitMode			:= quitFromModul;
+				_fb_displayErrRepA.i_str_e_text1 		:= CONCAT(CONCAT(i_str_bmk_printer,':'),l_str_errortext);
+				_fb_displayErrRepA.i_b_start 				:= TRUE;
+				_fb_displayErrRepA();
+				IF _fb_displayErrRepA.o_b_tryToQuit THEN
+					l_str_errortext:= '';
+					l_i_sc:= 140;
+				END_IF
+
+		  	sc_printerIsOn:
+			 	f_scDebugger_updateDescription('printer is on', ADR(l_fb_scDebugger_sc));
+		  		
+
+
+	(* Acknowledge printer ***************************************)
+			sc_acknPrinter:
+				f_scDebugger_updateDescription('Start acknowledge printer', ADR(l_fb_scDebugger_sc));			
+				a_acknowledgePrinter();
+				IF l_usi_sc_quitPrinter = USINT#100 THEN (* success *)
+					l_usi_sc_quitPrinter := 0;
+					l_i_sc := sc_printerReadyAfterAckn;
+				ELSIF l_usi_sc_quitPrinter = USINT#110 THEN (* failure *)
+					l_usi_sc_quitPrinter := 0;
+					l_i_sc := 210;
+				END_IF
+
+
+			210: f_scDebugger_updateDescription('Error: Printer not ready', ADR(l_fb_scDebugger_sc));
+				_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+				_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset;
+				_fb_displayErrRepA.i_i_e_mode				:= error;
+				_fb_displayErrRepA.i_i_quitMode			:= quitFromModul;
+				_fb_displayErrRepA.i_str_e_text1 		:= CONCAT(CONCAT(i_str_bmk_printer,':'),l_str_errortext);
+				_fb_displayErrRepA.i_b_start 				:= TRUE;
+				_fb_displayErrRepA();
+				IF _fb_displayErrRepA.o_b_tryToQuit THEN		
+					l_str_errortext := '';
+					l_i_sc := sc_acknPrinter; (* Retry acknowledge printer *)
+				END_IF
+
+		  	sc_printerReadyAfterAckn: f_scDebugger_updateDescription('Printer is ready', ADR(l_fb_scDebugger_sc));	
+
+
+	(* start printing **************************************************)
+			sc_startPrintLabel:
+				f_scDebugger_updateDescription('Query printer is ready and Stamp in Home?', ADR(l_fb_scDebugger_sc));
+				IF i_b_prt_ready THEN
+					IF NOT o_b_stamp_moving_to_home THEN
+						l_fb_ton_wait(IN:= FALSE);
+						l_i_sc:= 330; (* Start Print *)
+						l_b_loopCycleMainSequence := TRUE;
+					END_IF
+				ELSE
+					l_str_errortext:= 'not ready';
+					l_i_sc:= 320;
+				END_IF
+
+			310: f_scDebugger_updateDescription('Acknowledge printer', ADR(l_fb_scDebugger_sc));			
+				a_acknowledgePrinter();
+				IF l_usi_sc_quitPrinter = USINT#100 THEN (* success *)
+					l_usi_sc_quitPrinter := 0;
+					l_i_sc := 300;
+				ELSIF l_usi_sc_quitPrinter = USINT#110 THEN (* failure *)
+					l_usi_sc_quitPrinter := 0;
+					l_i_sc := 320;
+				END_IF
+
+			320: f_scDebugger_updateDescription('Error printer is not ready', ADR(l_fb_scDebugger_sc));
+				_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+				_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset;
+				_fb_displayErrRepA.i_i_e_mode				:= error;
+				_fb_displayErrRepA.i_i_quitMode			:= quitFromModul;
+				_fb_displayErrRepA.i_str_e_text1 		:= CONCAT(CONCAT(i_str_bmk_printer,':'),l_str_errortext);
+				_fb_displayErrRepA.i_b_start 				:= TRUE;
+				_fb_displayErrRepA();
+				IF _fb_displayErrRepA.o_b_tryToQuit THEN	
+					l_str_errortext:= '';
+					l_i_sc:= 310;
+				END_IF
+
+			330: f_scDebugger_updateDescription('Start printing', ADR(l_fb_scDebugger_sc));
+				o_b_prt_print:= TRUE;
+				l_fb_ton_wait(IN:= TRUE, PT:= T#5S);
+				IF i_b_prt_print_signal THEN
+					l_fb_ton_wait(IN:= FALSE);
+					o_b_prt_print := FALSE;
+					l_i_sc:= 340;
+					l_b_loopCycleMainSequence := TRUE;
+				ELSIF l_fb_ton_wait.Q THEN
+					l_fb_ton_wait(IN:= FALSE);
+					o_b_prt_print:= FALSE;
+					l_i_sc := sc_errPrinting;
+				END_IF
+
+			340: f_scDebugger_updateDescription('Printer ready?', ADR(l_fb_scDebugger_sc));
+				l_fb_ton_wait(IN:= TRUE, PT:= T#5S);
+				IF NOT i_b_prt_print_signal THEN
+					l_fb_ton_wait(IN:= FALSE);
+					l_b_loopCycleMainSequence := TRUE;
+					l_i_sc:= 350;
+				ELSIF l_fb_ton_wait.Q THEN
+					l_fb_ton_wait(IN:= FALSE);
+					l_i_sc:= sc_errPrinting;
+				END_IF
+
+			350: f_scDebugger_updateDescription('Query printer has no errror', ADR(l_fb_scDebugger_sc));
+				IF i_b_prt_error THEN
+					l_i_sc := sc_errPrinting;
+				ELSE					
+					l_i_sc := sc_succPrinting;
+					l_b_loopCycleMainSequence := TRUE;
+				END_IF
+
+		  	sc_succPrinting: f_scDebugger_updateDescription('Finished printing', ADR(l_fb_scDebugger_sc));
+		  		
+			sc_errPrinting: f_scDebugger_updateDescription('Error on printing', ADR(l_fb_scDebugger_sc));		
+
+
+	(* Applying *********************************************)
+			sc_startAppLabel: 
+				f_scDebugger_updateDescription('Query printer ready?', ADR(l_fb_scDebugger_sc));
+				IF i_b_prt_ready THEN
+					IF i_b_prt_label_at_stamp THEN
+						l_fb_ton_wait(IN:= FALSE);
+						l_i_sc:= 440;
+					ELSE
+						f_scDebugger_createNewEntry(ADR(l_fb_scDebugger_sc));
+						f_scDebugger_updateDescription('No label at stamp', ADR(l_fb_scDebugger_sc));
+						l_i_sc := sc_errApplying;
+					END_IF
+					l_b_loopCycleMainSequence := TRUE;
+					
+				ELSE
+					IF i_b_prt_label_at_stamp THEN
+						l_str_errortext:= 'label at stamp';
+					ELSE
+						l_str_errortext:= 'not ready';
+					END_IF
+					l_i_sc:= 430;
+				END_IF
+
+			410: f_scDebugger_updateDescription('Acknowledge printer', ADR(l_fb_scDebugger_sc));
+				a_acknowledgePrinter();
+				IF l_usi_sc_quitPrinter = USINT#100 THEN (* Success *)
+					l_usi_sc_quitPrinter := 0;
+					l_i_sc := 400;
+				ELSIF l_usi_sc_quitPrinter = USINT#110 THEN (* failure *)
+					l_usi_sc_quitPrinter := 0;
+					l_i_sc := 430;
+				END_IF
+
+			430: f_scDebugger_updateDescription('Error printer not ready', ADR(l_fb_scDebugger_sc));
+				_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+				_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset;
+				_fb_displayErrRepA.i_i_e_mode				:= error;
+				_fb_displayErrRepA.i_i_quitMode			:= quitFromModul;
+				_fb_displayErrRepA.i_str_e_text1 		:= CONCAT(CONCAT(i_str_bmk_printer,':'),l_str_errortext);
+				_fb_displayErrRepA.i_b_start 				:= TRUE;
+				_fb_displayErrRepA();
+				IF _fb_displayErrRepA.o_b_tryToQuit THEN	
+					l_str_errortext:= '';
+					l_i_sc:= 410;
+				END_IF
+
+			440: f_scDebugger_updateDescription('Start applying', ADR(l_fb_scDebugger_sc));
+				o_b_prt_apply := TRUE;
+				l_fb_ton_wait								(IN:= TRUE, PT:= T#3S);
+				l_fb_ton_waitSignalStampMovingHome	(IN:= FALSE);
+				
+				IF NOT l_fb_tof_minLeaveHomeTime.Q THEN
+					l_fb_ton_wait(IN:= FALSE);
+					o_b_prt_apply := FALSE;
+					l_b_loopCycleMainSequence := TRUE;
+					l_i_sc:= 450;
+				ELSIF l_fb_ton_wait.Q THEN
+					l_fb_ton_wait(IN:= FALSE);
+					o_b_prt_apply := FALSE;
+					l_i_sc := sc_errApplying;
+				END_IF
+					
+
+
+			450: f_scDebugger_updateDescription('Applying finished?', ADR(l_fb_scDebugger_sc));
+				l_fb_ton_wait(IN:= TRUE, PT:= T#5s);
+				l_fb_ton_waitSignalStampMovingHome(IN := NOT i_b_prt_label_at_stamp,
+																Q => o_b_stamp_moving_to_home);
+				IF i_b_prt_home_position THEN
+					IF NOT o_b_stamp_moving_to_home THEN
+						l_fb_ton_wait	(IN:= FALSE);
+						l_i_sc			:= 451;
+					ELSE
+						l_fb_ton_wait	(IN:= FALSE);
+						l_b_loopCycleMainSequence := TRUE;
+						l_i_sc := 460;
+					END_IF
+				ELSIF l_b_leaveShapeWhenStampMovingHome AND o_b_stamp_moving_to_home THEN
+					l_fb_ton_wait	(IN:= FALSE);
+					l_b_loopCycleMainSequence := TRUE;
+					l_i_sc := 460;
+				ELSIF l_fb_ton_wait.Q THEN
+					l_fb_ton_wait	(IN:= FALSE);
+					l_i_sc := sc_errApplying;
+				END_IF
+
+			451:(* Error: "o_b_stamp_moving_to_home" was set to late *)
+				f_scDebugger_updateDescription('Error: "o_b_stamp_moving_to_home" was set to late', ADR(l_fb_scDebugger_sc));
+				_fb_displayErrRepA.i_i_numberOfLines 	:= 1;											(* <= Anzahl der verwendeten Zeilen (1-4) *)
+				_fb_displayErrRepA.i_i_e_errRepType1	:= 31099;									(* <= Fehlernummer *)
+				_fb_displayErrRepA.i_i_e_mode				:= error;									(* <= Fehlerart (pstError, error, report) *)
+				_fb_displayErrRepA.i_i_quitMode			:= quitFromZPoint;						(* <= Fehlerquittierung (withoutQuit, quitFromZPointOrModul, quitFromZPoint, quitFromModul) *)
+				_fb_displayErrRepA.i_str_e_text1 		:= 'fb_printer_legi_air_4050E_US>V_timeDelayStampMovingHome';
+				_fb_displayErrRepA.i_b_start 				:= TRUE;
+				_fb_displayErrRepA();
+				IF _fb_displayErrRepA.o_b_tryToQuit THEN
+					l_i_sc := sc_errApplying;
+				END_IF
+
+			460: f_scDebugger_updateDescription('Query error exist', ADR(l_fb_scDebugger_sc));
+				IF i_b_prt_error THEN
+					l_i_sc := sc_errApplying;
+				ELSE					
+					l_i_sc := sc_succApplying;
+					l_b_loopCycleMainSequence := TRUE;					
+				END_IF
+				
+
+		  	sc_succApplying: f_scDebugger_updateDescription('Applying finished', ADR(l_fb_scDebugger_sc));
+		  		
+			sc_errApplying: f_scDebugger_updateDescription('Error on applying', ADR(l_fb_scDebugger_sc));
+				
+
+		END_CASE
+		
+	IF i_b_debug THEN 
+		(* Step chain debugging *)
+		l_fb_scDebugger_sc(
+								i_b_debug		:=i_b_debug,
+								io_i_step		:=l_i_sc ,
+								io_b_stepFw		:=l_b_dbgStepFw ,
+								io_b_repeat		:=l_b_loopCycleMainSequence,
+								io_startRecTime:=l_dbg_startRecTime,
+								io_logArray		:=l_dbg_scLog );
+	END_IF
+END_FOR]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_cyclicErrorReports" Id="{f48da117-686e-4062-9bb8-3238fc5b34d3}">
+      <Implementation>
+        <ST><![CDATA[(* Trouble shooting *)
+IF NOT o_b_power THEN
+	RETURN;
+END_IF
+
+IF l_i_sc >= sc_setPrinterOn AND l_i_sc <= 140 THEN	(* Message: Printer is booting up  *)
+	_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset + 3;
+	_fb_displayErrRepA.i_i_e_mode				:= report;
+	_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
+	_fb_displayErrRepA.i_str_e_text1 		:= i_str_bmk_printer;
+	_fb_displayErrRepA.i_b_start 				:= TRUE;
+	_fb_displayErrRepA();
+ELSIF i_b_prt_error THEN 	(* Printer has an error *)
+	_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset + 1;
+	_fb_displayErrRepA.i_i_e_mode				:= error;
+	_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
+	_fb_displayErrRepA.i_str_e_text1 		:= i_str_bmk_printer;
+	_fb_displayErrRepA.i_b_start 				:= TRUE;
+	_fb_displayErrRepA();
+ELSIF i_b_prt_warning THEN (* Pre-warning thermal transfer ribbon or label roll empty *)
+	_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= i_i_DisplayErrOffset + 2;
+	_fb_displayErrRepA.i_i_e_mode				:= report;
+	_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
+	_fb_displayErrRepA.i_str_e_text1 		:= i_str_bmk_printer;
+	_fb_displayErrRepA.i_b_start 				:= TRUE;
+	_fb_displayErrRepA();
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+  </POU>
+</TcPlcObject>

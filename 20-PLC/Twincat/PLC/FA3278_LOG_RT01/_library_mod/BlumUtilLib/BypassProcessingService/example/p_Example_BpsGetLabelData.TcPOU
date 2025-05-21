@@ -1,0 +1,26 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_Example_BpsGetLabelData" Id="{5e1a8246-aa65-4f03-b10d-83cda82caba9}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_Example_BpsGetLabelData
+VAR
+	
+	(* Anforderung Daten *)
+	l_fb_request_data										:fb_BpsGetLabelData:=(
+																	i_str_variant:= 'LEFT*4'										(* Etikettenvariante *)
+																);
+	l_udi_occ												:UDINT:= 16#FFFFFFFF;												(* OnlineChangeCounter *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF _AppInfo.OnlineChangeCnt <> l_udi_occ THEN
+	l_udi_occ := _AppInfo.OnlineChangeCnt;
+	l_fb_request_data.i_str_IpAdrRemoteHost := c_str_IPv4_ZP;															(* IPv4 Adresse wo BPS Dienst installiert *)
+END_IF
+
+(* Anforderung Daten via BPS *)
+l_fb_request_data(
+	i_str_orderProcessNumber	:= _OrderInfo.str_OrderProcessNumber,												(* Auftragsnummer von Ausgabemodul *)
+	i_b_start 						:=																								(* manuelle Anforderung *)
+);]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

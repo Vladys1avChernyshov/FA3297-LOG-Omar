@@ -1,0 +1,64 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_Mxx_Etikettendrucker" Id="{261be80e-6254-4c98-af93-bd454f0f654b}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_Mxx_Etikettendrucker
+(*
+short description	:	Thermotransferdrucker LegiAir4050E
+versionNo.			:	2.02
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2011-05-07
+pprogrammer			:	Gappmaier Michael
+
+(c) BLUM, 2009
+changes to version		:	2.01		on <2024-11-08> by <davs>: - Ausgänge umbennant
+changes to version		:	2.01		on <2023-09-21> by <davs>: - i_b_debug hinzugefügt
+changes to version		:	2.00 		on <2021-12-16> by <bauj>: - TWINCAT3
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+functional description:
+
+*)
+VAR
+	l_fb_legiair					:fb_printer_legi_air_4050E_US:= (
+												i_b_debug				:= FALSE,											(* Debugging aktivieren *)
+												i_str_bmk_printer		:= '+x.xxx',										(* BMK Drucker *)
+												i_i_DisplayErrOffset	:= 2086);											(* FehlerOffset für Meldungsanzeige *)
+END_VAR
+
+VAR_IN_OUT
+	io_parameterStructure		:tPS_printer_legi_air_4050E_US;
+	io_Gml_DataSet					:tGmlStruct;
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Ansteuerung Drucker *)
+	l_fb_legiair(
+	
+		io_ParameterStructure	:= io_parameterStructure,
+		io_gml_dataSet				:= io_Gml_DataSet,
+							
+		i_b_prt_print_signal		:= _b_x_pxxx_sB3_t_TEH_Etikettier_EH_print,
+		i_b_prt_sync				:= _b_x_pxxx_sB1_t_TEH_Etikettier_EH_sync,
+		i_b_prt_label_at_stamp	:= _b_x_pxxx_sB6_t_TEH_Etikettier_EH_label_at_stamp,
+		i_b_prt_home_position	:= _b_x_pxxx_sB2_t_TEH_Etikettier_EH_home_position,
+		i_b_prt_data_rdy			:= _b_x_pxxx_sB8_t_TEH_Etikettier_EH_data_ready,
+		i_b_prt_ready				:= _b_x_pxxx_sB5_t_TEH_Etikettier_EH_ready,
+		i_b_prt_error				:= _b_x_pxxx_sB4_t_TEH_Etikettier_EH_alarm,
+		i_b_prt_warning			:= _b_x_pxxx_sB7_t_TEH_Etikettier_EH_warning,
+
+
+		o_b_power				=> _b_SC01_sK1a_p1_t_Technologie_230V_geschalten,
+		o_b_prt_apply 			=> _b_26_p891_sA2_t_TEH_Drucker_trigger_1,			(* Spenden/Applizieren *)
+		o_b_prt_acknowledge 	=> _b_26_p891_sA3_t_TEH_Drucker_trigger_2,			(* Funktion *)
+		o_b_prt_print 			=> _b_26_p891_sA4_t_TEH_Drucker_trigger_3);			(* Drucker *)
+
+
+	(* ZPoint Menü aktivieren/deaktivieren *)
+		p_MachineParameter_ix.ToZpoint.Mxx_xxx_legiair.b_printer_on := l_fb_legiair.o_b_power;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>
