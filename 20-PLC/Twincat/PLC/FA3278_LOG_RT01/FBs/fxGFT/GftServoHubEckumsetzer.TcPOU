@@ -251,6 +251,9 @@ VAR
 	l_fb_MessageDeleteData			:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
 	l_fb_MessageReceiveConfig		:FxMessage_V1;	// Error: Falsche Config Gebinde empfangen Achse
 	l_fb_MessageEnablePosNeg		:FxMessage_V1;	// Error: Falsche Config Enable Pos/Neg 
+	l_fb_MessageTimeOutHubMotOut		:FxMessage_V1;	// Error: Timeout motorischer Hub einfahren 
+	l_fb_MessageTimeOutHubMotIn			:FxMessage_V1;	// Error: Timeout motorischer Hub beide Endlagen belegt
+	l_fb_MessageTimeOutHubMotInOut		:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
 
 	l_fb_MessageRollswitchBelt1		:FxIWithBmkAndObservation;	// Error: Rollenschalter Riemen 1 NIO
 	l_fb_MessageRollswitchBelt2		:FxIWithBmkAndObservation;	// Error: Rollenschalter Riemen 2 NIO
@@ -426,10 +429,24 @@ ELSE
 	l_i_VelDrive1 := ip_i_VelDrive1;
 END_IF;
 
+//Sollgeschwindigkeit übergeben
+IF l_b_VelSlowDrive2 THEN
+	l_i_VelDrive2 := ip_i_VelSlowDrive2;
+ELSE
+	l_i_VelDrive2 := ip_i_VelDrive2;
+END_IF;
+
 //Allgemeines Hubachse
 o_b_ReleaseLiftBeltBreak:= l_b_OpModeValid AND l_b_PeriEnable; //wird hardwaremäßig abgeschalten über Rollschalter Riemen + Bedienerschutzkreis
 l_b_LiftEnable:= l_fb_MessageRollswitchBelt1.o_b_Signal AND l_fb_MessageRollswitchBelt2.o_b_Signal AND l_fb_MessageSafetyRelaisBelt.o_b_Signal AND l_fb_MessageSafetyRelaisLift.o_b_Signal AND l_fb_MessageRollswitchTop.o_b_Signal AND l_fb_MessageRollswitchBottom.o_b_Signal;
 l_b_LiftReady:= l_fb_Lift1.o_b_HasRef AND l_fb_Lift1.o_b_Ready;
+
+//Hub/Lift eingefahren
+l_fb_TonLiftIn(IN:= l_fb_LiftDn.o_b_Signal, PT:= ip_t_DelLiftInPos);
+l_b_LiftIn := l_fb_TonLiftIn.Q;
+//Hub/Lift ausgefahren
+l_fb_TonLiftOut(IN:= l_fb_LiftUp.o_b_Signal, PT:= ip_t_DelLiftInPos);
+l_b_LiftOut := l_fb_TonLiftOut.Q;
 
 ]]></ST>
       </Implementation>
@@ -499,16 +516,20 @@ END_IF;]]></ST>
     <Action Name="A_Item" Id="{03908af7-fdef-40d8-a29a-584dcc6ce536}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
-
 IF i_b_ExtCmdActive THEN
-	l_b_AutoDrive1Fw := l_fb_Drive1.i_b_AutoFw; 
-	l_b_AutoDrive1Bw := l_fb_Drive1.i_b_AutoBW;
-	ip_t_MaxTransportTime := l_fb_Drive1.ip_t_DelTOutErr; 
+	l_b_AutoDrive1Fw := l_fb_Drive1.i_b_AutoFW; 
+	l_b_AutoDrive1Bw := l_fb_Drive1.i_b_AutoBW; 
+	l_b_AutoDrive2Fw := l_fb_Drive2.i_b_AutoFW; 
+	l_b_AutoDrive2Bw := l_fb_Drive2.i_b_AutoBW; 
 ELSE
-	l_fb_Drive1.i_b_AutoFw := l_b_AutoDrive1Fw; 
-	l_fb_Drive1.i_b_AutoBw := l_b_AutoDrive1Bw;
-	l_fb_Drive1.ip_t_DelTOutErr := ip_t_MaxTransportTime; 
-END_IF;
+	l_fb_Drive1.i_b_AutoFW := l_b_AutoDrive1Fw; 
+	l_fb_Drive1.i_b_AutoBW := l_b_AutoDrive1Bw; 
+	l_fb_Drive2.i_b_AutoFW := l_b_AutoDrive2Fw; 
+	l_fb_Drive2.i_b_AutoBW := l_b_AutoDrive2Bw; ;
+	l_fb_Drive1.ip_t_DelTOutErr := ip_t_MaxTransportTime;
+	l_fb_Drive2.ip_t_DelTOutErr := ip_t_MaxTransportTime;
+	
+END_IF
 
 
 //Antriebförderer 
@@ -706,7 +727,7 @@ l_fb_LiftMot(
 	i_i_HandFuncNoStart		:= i_i_HandFuncNoStart + 4, 
 	i_str_ReplacementBMK	:= i_str_ReplacementBMK,
 	i_b_ModeSingle			:= FALSE, 
-	i_b_AutoActive			:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto, 
+	i_b_AutoActive			:= not i_b_EmergencyStopActiv AND l_b_ModeAuto, 
 	i_b_AutoFW				:= , 
 	i_b_AutoBW				:= , 
 	i_ref_b_Fw				:= l_b_LiftFw, 
@@ -1139,7 +1160,8 @@ END_IF;
 //MoveEnable TransferPar
 o_stc_OutTransferPar1Bottom.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
 o_stc_OutTransferPar2Bottom.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
-
+o_stc_OutTransferPar1Top.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
+o_stc_OutTransferPar2Top.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
 
 IF i_b_ExtCmdActive THEN
 	op_i_TransferMode := i_i_ExtTransferMode;
@@ -1147,16 +1169,26 @@ END_IF;
 
 CASE op_i_TransferMode OF
 	1: //Transfer Ready
-	//Reset TransferPar 1
+	//Reset TransferPar Bottom 1
 	o_stc_OutTransferPar1Bottom.b_ReceiveReq := NOT (l_b_ConveyorSensor1Occupied OR l_b_ConveyorSensor2Occupied);
 	o_stc_OutTransferPar1Bottom.b_ReceiveActive := FALSE;
 	o_stc_OutTransferPar1Bottom.b_SendActive := FALSE;
 	o_stc_OutTransferPar1Bottom.b_SendOK := FALSE;
-	//Reset TransferPar 2
+	//Reset TransferPar Bottom 2
 	o_stc_OutTransferPar2Bottom.b_ReceiveReq := NOT l_b_ConveyorSensor2Occupied;
 	o_stc_OutTransferPar2Bottom.b_ReceiveActive := FALSE;
 	o_stc_OutTransferPar2Bottom.b_SendActive := FALSE;
 	o_stc_OutTransferPar2Bottom.b_SendOK := FALSE;
+	//Reset TransferPar Top 1
+	o_stc_OutTransferPar1Top.b_ReceiveReq := NOT l_b_ConveyorSensor2Occupied;
+	o_stc_OutTransferPar1Top.b_ReceiveActive := FALSE;
+	o_stc_OutTransferPar1Top.b_SendActive := FALSE;
+	o_stc_OutTransferPar1Top.b_SendOK := FALSE;
+	//Reset TransferPar Top 2
+	o_stc_OutTransferPar2Top.b_ReceiveReq := NOT l_b_ConveyorSensor2Occupied;
+	o_stc_OutTransferPar2Top.b_ReceiveActive := FALSE;
+	o_stc_OutTransferPar2Top.b_SendActive := FALSE;
+	o_stc_OutTransferPar2Top.b_SendOK := FALSE;
 	//Transferaktiv
 	l_b_TransportActive := FALSE;
 	
@@ -1440,6 +1472,67 @@ l_fb_MessageDeleteData(
 	i_b_Activate 		:= l_b_ErrDatenGeloescht,
 	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
 	
+	// Timeout motorischer Hub ausfahren 
+IF NOT l_fb_MessageTimeOutHubMotOut.P_IsSetUp
+THEN
+	l_fb_MessageTimeOutHubMotOut.M_SetupErr(
+		i_di_MsgNo				:= 5006,
+		i_str_Text				:= 'Timeout motorischer Hub ausfahren',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageTimeOutHubMotOut(
+	i_b_Activate 			:=			l_fb_LiftMot.o_b_MovementTimedOut
+								AND 	l_fb_LiftMot.i_b_AutoFw
+								AND NOT l_fb_TonLiftOut.Q,
+	i_str_DynWildcard_1	:= l_fb_LiftUp.o_str_BMK);
+
+// Timeout motorischer Hub einfahren 
+IF NOT l_fb_MessageTimeOutHubMotIn.P_IsSetUp
+THEN
+	l_fb_MessageTimeOutHubMotIn.M_SetupErr(
+		i_di_MsgNo				:= 5007,
+		i_str_Text				:= 'Timeout motorischer Hub einfahren',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageTimeOutHubMotIn(
+	i_b_Activate			:=			l_fb_LiftMot.o_b_MovementTimedOut
+								AND 	l_fb_LiftMot.i_b_AutoFw
+								AND NOT l_fb_TonLiftIn.Q,
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+
+// Timeout motorischer Hub beide Endlagen belegt 
+IF NOT l_fb_MessageTimeOutHubMotInOut.P_IsSetUp
+THEN
+	l_fb_MessageTimeOutHubMotInOut.M_SetupErr(
+		i_di_MsgNo				:= 5008,
+		i_str_Text				:= 'Timeout motorischer Hub beide Endlagen belegt',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageTimeOutHubMotInOut(
+	i_b_Activate		:=		l_fb_LiftMot.o_b_MovementTimedOut
+							AND	l_fb_TonLiftIn.Q
+							AND	l_fb_TonLiftOut.Q,
+	i_str_DynWildcard_1	:= l_fb_Sensor1Occupied.o_str_BMK,
+	i_str_DynWildcard_2	:= l_fb_Sensor2Occupied.o_str_BMK);
+	
 // Falsche Config Gebinde empfangen Achse
 IF NOT l_fb_MessageReceiveConfig.P_IsSetUp
 THEN
@@ -1596,70 +1689,5 @@ METHOD PROTECTED M_MsgWarn : BOOL
 ;]]></ST>
       </Implementation>
     </Method>
-    <LineIds Name="GftServoHubEckumsetzer">
-      <LineId Id="3" Count="16" />
-      <LineId Id="368" Count="0" />
-      <LineId Id="20" Count="5" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_General">
-      <LineId Id="2" Count="49" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_Init">
-      <LineId Id="2" Count="43" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_InterfaceLogic">
-      <LineId Id="2" Count="7" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_Item">
-      <LineId Id="2" Count="181" />
-      <LineId Id="1" Count="0" />
-      <LineId Id="184" Count="0" />
-      <LineId Id="186" Count="0" />
-      <LineId Id="185" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_ItemHubMot">
-      <LineId Id="2" Count="47" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_SFC_Auto">
-      <LineId Id="2" Count="340" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_SFC_Reset">
-      <LineId Id="2" Count="38" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.A_TransferMode">
-      <LineId Id="2" Count="102" />
-      <LineId Id="1" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.M_InDefinition">
-      <LineId Id="3" Count="17" />
-      <LineId Id="26" Count="0" />
-      <LineId Id="28" Count="11" />
-      <LineId Id="27" Count="0" />
-      <LineId Id="21" Count="4" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.M_Init">
-      <LineId Id="3" Count="3" />
-      <LineId Id="9" Count="0" />
-      <LineId Id="11" Count="0" />
-      <LineId Id="10" Count="0" />
-      <LineId Id="7" Count="0" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.M_MsgErr">
-      <LineId Id="3" Count="261" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="GftServoHubEckumsetzer.M_MsgWarn">
-      <LineId Id="3" Count="22" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>
