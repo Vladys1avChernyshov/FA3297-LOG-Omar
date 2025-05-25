@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="p_posTransport_ZpointUi_M51" Id="{85b6e55e-0371-4753-95d9-26cf48c722b6}" SpecialFunc="None">
+  <POU Name="p_posTransport_ZpointUi_M51" Id="{ea2267f5-2656-4953-8cc5-7f59f34f788f}" SpecialFunc="None">
     <Declaration><![CDATA[PROGRAM p_posTransport_ZpointUi_M51
 
 VAR
@@ -20,28 +20,36 @@ VAR
 END_VAR
 
 VAR CONSTANT
-		c_i_nbOfPositions					:INT := 6;
+		c_i_nbOfPositions					:INT := 15;
 END_VAR]]></Declaration>
     <Implementation>
       <ST><![CDATA[
-l_dw_posData[1] := 7201;
-l_dw_posData[2] := 7202;
-l_dw_posData[3] := 7203;
-l_dw_posData[4] := 7211;
-l_dw_posData[5] := 7212;
-l_dw_posData[6] := 7213;
+l_dw_posData[1] := 5001;
+l_dw_posData[2] := 5002;
+l_dw_posData[3] := 5003;
+l_dw_posData[4] := 5004;
+l_dw_posData[5] := 5005;
+l_dw_posData[6] := 5005;
+l_dw_posData[7] := 5021;
+l_dw_posData[8] := 5022;
+l_dw_posData[9] := 5041;
+l_dw_posData[10] := 5042;
+l_dw_posData[11] := 5043;
+l_dw_posData[12] := 5044;
+l_dw_posData[13] := 5045;
+l_dw_posData[14] := 5046;
 
 l_fb_tonCyclicCall(IN:= NOT l_fb_tonCyclicCall.Q);
 
 IF l_fb_tonCyclicCall.Q THEN
 
-	IF M51_HMI.POS_UserInterface.dw_POS_number <> l_dw_IdentificationKey THEN
+	IF M50_HMI.POS_UserInterface.dw_POS_number <> l_dw_IdentificationKey THEN
 	(* Platz-Nr. wurde im Varmenü manuell eingegeben --> auf Gültigkeit überprüfen *)
 
 		FOR l_i_i := 1 TO c_i_nbOfPositions DO
-			IF M51_HMI.POS_UserInterface.dw_POS_number = l_dw_posData[l_i_i] THEN
-				M51_HMI.POS_UserInterface.b_platzAnwahl[l_i_i] := TRUE;
-				l_dw_IdentificationKey:= M51_HMI.POS_UserInterface.dw_POS_number;
+			IF M50_HMI.POS_UserInterface.dw_POS_number = l_dw_posData[l_i_i] THEN
+				M50_HMI.POS_UserInterface.b_platzAnwahl[l_i_i] := TRUE;
+				l_dw_IdentificationKey:= M50_HMI.POS_UserInterface.dw_POS_number;
 				l_b_deleteOldSelection := TRUE;
 				l_i_currentIndex := l_i_i;
 				EXIT;
@@ -50,7 +58,7 @@ IF l_fb_tonCyclicCall.Q THEN
 		
 		IF l_i_i > c_i_nbOfPositions THEN
 			(* keine gültige Platznummer eingegeben --> wieder mit letzter gültiger Nr. überschreiben *)
-			M51_HMI.POS_UserInterface.dw_POS_number := l_dw_IdentificationKey;
+			M50_HMI.POS_UserInterface.dw_POS_number := l_dw_IdentificationKey;
 		END_IF
 
 	END_IF
@@ -58,51 +66,84 @@ IF l_fb_tonCyclicCall.Q THEN
 	FOR l_i_i := 1 TO c_i_nbOfPositions DO
 	(* Platzanwahl aus Varmenü übernehmen bzw. aktualisieren *)
 
-		IF M51_HMI.POS_UserInterface.b_platzAnwahl[l_i_i]	THEN
+		IF M50_HMI.POS_UserInterface.b_platzAnwahl[l_i_i]	THEN
 	
-			IF M51_HMI.POS_UserInterface.dw_POS_number <> l_dw_posData[l_i_i] THEN
+			IF M50_HMI.POS_UserInterface.dw_POS_number <> l_dw_posData[l_i_i] THEN
 				
 				IF NOT l_b_deleteOldSelection THEN
 					(* neue Anwahl übernehmen *)
-					M51_HMI.POS_UserInterface.dw_POS_number := l_dw_posData[l_i_i];
-					l_dw_IdentificationKey:= M51_HMI.POS_UserInterface.dw_POS_number;
+					M50_HMI.POS_UserInterface.dw_POS_number := l_dw_posData[l_i_i];
+					l_dw_IdentificationKey:= M50_HMI.POS_UserInterface.dw_POS_number;
 					l_b_deleteOldSelection := TRUE;
 					l_i_currentIndex := l_i_i;
 					EXIT;
 				ELSE
 					(* Anwahl löschen, wenn neue gemacht wurde *)
-					M51_HMI.POS_UserInterface.b_platzAnwahl[l_i_i] := FALSE;
+					M50_HMI.POS_UserInterface.b_platzAnwahl[l_i_i] := FALSE;
 					l_b_deleteOldSelection := FALSE;					
 				END_IF
 				
 			END_IF
 		END_IF
-		M51_HMI.POS_UserInterface.b_Platz_OK 		:= FALSE;			
-		CASE M51_HMI.POS_UserInterface.dw_POS_number OF
-			7201: M51_HMI.POS_UserInterface.b_Platz_belegt 	:= gvM72_i3_GFT.ProdDatGF1Links.Handle <> 0;			//Produktdaten Gebindeförderer 1 links
-					IF M51_HMI.POS_UserInterface.b_Platz_belegt THEN
-						M51_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+		M50_HMI.POS_UserInterface.b_Platz_OK 		:= FALSE;			
+		CASE M50_HMI.POS_UserInterface.dw_POS_number OF
+			5001: M50_HMI.POS_UserInterface.b_Platz_belegt 	:= gvM50_i1_GFT.gp_stc_ProdDatAufnahmeplatzPos5001.di_Handle <> 0;			
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
 					END_IF			
-			7202: M51_HMI.POS_UserInterface.b_Platz_belegt	:= gvM72_i3_GFT.ProdDatGF2Links.Handle <> 0;			//Produktdaten Gebindeförderer 2 links
-					IF M51_HMI.POS_UserInterface.b_Platz_belegt THEN
-						M51_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+			5002: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatFoerdererPos5002.di_Handle <> 0;			
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
 					END_IF			
-			7203: M51_HMI.POS_UserInterface.b_Platz_belegt	:= gvM72_i3_GFT.ProdDatAbnahmebandLinks.Handle <> 0;	//Produktdaten Abnahmeband links
-					IF M51_HMI.POS_UserInterface.b_Platz_belegt THEN
-						M51_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+			5003: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatHubLiftFoerdererPos5003.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
 					END_IF			
-			7211: M51_HMI.POS_UserInterface.b_Platz_belegt	:= gvM72_i3_GFT.ProdDatGF1Rechts.Handle <> 0;			//Produktdaten Gebindeförderer 1 rechts
-					IF M51_HMI.POS_UserInterface.b_Platz_belegt THEN
-						M51_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+			5004: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5004.di_Handle <> 0;			
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
 					END_IF			
-			7212: M51_HMI.POS_UserInterface.b_Platz_belegt	:= gvM72_i3_GFT.ProdDatGF2Rechts.Handle <> 0;			//Produktdaten Gebindeförderer 2 rechts
-					IF M51_HMI.POS_UserInterface.b_Platz_belegt THEN
-						M51_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+			5005: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5005.di_Handle <> 0;			
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
 					END_IF			
-			7213: M51_HMI.POS_UserInterface.b_Platz_belegt	:= gvM72_i3_GFT.ProdDatAbnahmebandRechts.Handle <> 0;	//Produktdaten Abnahmeband rechts
-					IF M51_HMI.POS_UserInterface.b_Platz_belegt THEN
-						M51_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+			5006: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatLinksBlum.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
 					END_IF			
+			5021: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatHubLiftEckumsetzerPos5021.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+					END_IF			
+			5022: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5022.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+					END_IF			
+			5041: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5041.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+					END_IF			
+			5042: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5042.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+					END_IF			
+			5043: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5043.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+					END_IF			
+			5044: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5044.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+					END_IF			
+			5045: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5045.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+					END_IF			
+			5046: M50_HMI.POS_UserInterface.b_Platz_belegt	:= gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5046.di_Handle <> 0;	
+					IF M50_HMI.POS_UserInterface.b_Platz_belegt THEN
+						M50_HMI.POS_UserInterface.b_Platz_OK 		:= TRUE;
+					END_IF			
+
 		END_CASE
 		
 	END_FOR
@@ -119,35 +160,47 @@ IF l_fb_tonCyclicCall.Q THEN
 		
 
 		(* Platz löschen *)
-		IF M51_HMI.POS_UserInterface.b_Platz_loeschen THEN
-			CASE M51_HMI.POS_UserInterface.dw_POS_number OF
-				7201: gvM72_i3_GFT.ProdDatGF1Links			:= gvM72_i3_GFT.mClr_ProdDat;		//Produktdaten Gebindeförderer 1 links
-				7202: gvM72_i3_GFT.ProdDatGF2Links			:= gvM72_i3_GFT.mClr_ProdDat;		//Produktdaten Gebindeförderer 2 links
-				7203: gvM72_i3_GFT.ProdDatAbnahmebandLinks	:= gvM72_i3_GFT.mClr_ProdDat;		//Produktdaten Abnahmeband links
-				7211: gvM72_i3_GFT.ProdDatGF1Rechts			:= gvM72_i3_GFT.mClr_ProdDat;		//Produktdaten Gebindeförderer 1 rechts
-				7212: gvM72_i3_GFT.ProdDatGF2Rechts			:= gvM72_i3_GFT.mClr_ProdDat;		//Produktdaten Gebindeförderer 2 rechts
-				7213: gvM72_i3_GFT.ProdDatAbnahmebandRechts	:= gvM72_i3_GFT.mClr_ProdDat;		//Produktdaten Abnahmeband rechts
+		IF M50_HMI.POS_UserInterface.b_Platz_loeschen THEN
+			CASE M50_HMI.POS_UserInterface.dw_POS_number OF
+				5001: gvM50_i1_GFT.gp_stc_ProdDatAufnahmeplatzPos5001		:= gvM50_i1_GFT.gp_stc_ClrProdDat;			
+				5002: gvM50_i1_GFT.gp_stc_ProdDatFoerdererPos5002			:= gvM50_i1_GFT.gp_stc_ClrProdDat;		
+				5003: gvM50_i1_GFT.gp_stc_ProdDatHubLiftFoerdererPos5003	:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5004: gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5004			:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5005: gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5005			:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5006: gvM50_i1_GFT.gp_stc_ProdDatLinksBlum					:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5021: gvM50_i1_GFT.gp_stc_ProdDatHubLiftEckumsetzerPos5021	:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5022: gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5022			:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5041: gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5041		:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5042: gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5042		:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5043: gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5043		:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5044: gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5044		:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5045: gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5045		:= gvM50_i1_GFT.gp_stc_ClrProdDat;
+				5046: gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5046		:= gvM50_i1_GFT.gp_stc_ClrProdDat;
 			END_CASE
 				
 		END_IF
 
 		(* ZPoint Schnittstelle aktualisieren *)
-		M51_HMI.POS_UserInterface.b_platzBelegt[1] 	:= gvM72_i3_GFT.ProdDatGF1Links.Handle <> 0;	
-		M51_HMI.POS_UserInterface.b_platzBelegt[2] 	:= gvM72_i3_GFT.ProdDatGF2Links.Handle <> 0;	
-		M51_HMI.POS_UserInterface.b_platzBelegt[3] 	:= gvM72_i3_GFT.ProdDatAbnahmebandLinks.Handle <> 0;	
-		M51_HMI.POS_UserInterface.b_platzBelegt[4] 	:= gvM72_i3_GFT.ProdDatGF1Rechts.Handle <> 0;	
-		M51_HMI.POS_UserInterface.b_platzBelegt[5] 	:= gvM72_i3_GFT.ProdDatGF2Rechts.Handle <> 0;	
-		M51_HMI.POS_UserInterface.b_platzBelegt[6] 	:= gvM72_i3_GFT.ProdDatAbnahmebandRechts.Handle <> 0;	
-																														
+		M50_HMI.POS_UserInterface.b_platzBelegt[1] := gvM50_i1_GFT.gp_stc_ProdDatAufnahmeplatzPos5001.di_Handle <> 0;			   
+		M50_HMI.POS_UserInterface.b_platzBelegt[2] := gvM50_i1_GFT.gp_stc_ProdDatFoerdererPos5002.di_Handle <> 0;			       
+		M50_HMI.POS_UserInterface.b_platzBelegt[3] := gvM50_i1_GFT.gp_stc_ProdDatHubLiftFoerdererPos5003.di_Handle <> 0;	  
+		M50_HMI.POS_UserInterface.b_platzBelegt[4] := gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5004.di_Handle <> 0;			     
+		M50_HMI.POS_UserInterface.b_platzBelegt[5] := gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5005.di_Handle <> 0;			     
+		M50_HMI.POS_UserInterface.b_platzBelegt[6] := gvM50_i1_GFT.gp_stc_ProdDatLinksBlum.di_Handle <> 0;	                
+        M50_HMI.POS_UserInterface.b_platzBelegt[7] := gvM50_i1_GFT.gp_stc_ProdDatHubLiftEckumsetzerPos5021.di_Handle <> 0;	
+		M50_HMI.POS_UserInterface.b_platzBelegt[8] := gvM50_i1_GFT.gp_stc_ProdDatEckumsetzerPos5022.di_Handle <> 0;	       
+		M50_HMI.POS_UserInterface.b_platzBelegt[9] := gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5041.di_Handle <> 0;	     
+		M50_HMI.POS_UserInterface.b_platzBelegt[10] := gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5042.di_Handle <> 0;	     
+		M50_HMI.POS_UserInterface.b_platzBelegt[11] := gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5043.di_Handle <> 0;	     
+		M50_HMI.POS_UserInterface.b_platzBelegt[12] := gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5044.di_Handle <> 0;	     
+		M50_HMI.POS_UserInterface.b_platzBelegt[13] := gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5045.di_Handle <> 0;	     
+		M50_HMI.POS_UserInterface.b_platzBelegt[14] := gvM50_i1_GFT.gp_stc_ProdDatObenFoerdererPos5046.di_Handle <> 0;	     
+		                                            																												
 	END_IF
 	
-	M51_HMI.POS_UserInterface.b_Platz_loeschen := FALSE;
+	M50_HMI.POS_UserInterface.b_Platz_loeschen := FALSE;
 	
 END_IF]]></ST>
     </Implementation>
-    <LineIds Name="p_posTransport_ZpointUi_M51">
-      <LineId Id="3" Count="119" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
   </POU>
 </TcPlcObject>
