@@ -11,77 +11,77 @@
 FUNCTION_BLOCK Palettenspender EXTENDS FxComponent_V2_mod
 
 VAR_IN_OUT
-	 io_stc_PalDat1                  :stc_PalData;	//Palettendaten von Förderer an Seite 1
-	 io_stc_PalDat                   :stc_PalData;	//Palettendaten von diesem Platz
-	 io_stc_PalDat2                  :stc_PalData;	//Palettendaten von Förderer an Seite 2
-	 io_stc_PalDatClr                :stc_PalData;	//leerer Palettendatensatz um die Daten zu löschen
+	io_stc_PalDat1                  :stc_PalData;	//Palettendaten von Förderer an Seite 1
+	io_stc_PalDat                   :stc_PalData;	//Palettendaten von diesem Platz
+	io_stc_PalDat2                  :stc_PalData;	//Palettendaten von Förderer an Seite 2
+	io_stc_PalDatClr                :stc_PalData;	//leerer Palettendatensatz um die Daten zu löschen
 END_VAR
 
 VAR_INPUT
-	 i_i_HandFuncNoStart             :INT;
-	 i_by_ModulNummer                :BYTE;
-	 i_i_Auftragsstatus              :INT;
+	i_i_HandFuncNoStart             :INT;
+	i_by_ModulNummer                :BYTE;
+	i_i_Auftragsstatus              :INT;
 	
 	{attribute 'OPC.UA.DA' := '1'}
-	 i_b_CorrDataReq                 :BOOL;
+	i_b_CorrDataReq                 :BOOL;
 	{attribute 'OPC.UA.DA' := '1'}
-	 i_i_CorrDataType                :INT;
+	i_i_CorrDataType                :INT;
 	
-	 i_i_ExtTransferMode             :INT;		//ExtTransfermode steuert aus dem externen Automatikablauf das TransferPar, es darf KEINE Variable außen angehängt werden
-	 i_stc_InTransferPar1            :stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer
-	 i_stc_InTransferPar2            :stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	
+	i_i_ExtTransferMode             :INT;		//ExtTransfermode steuert aus dem externen Automatikablauf das TransferPar, es darf KEINE Variable außen angehängt werden
+	i_stc_InTransferPar1            :stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer
+	i_stc_InTransferPar2            :stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer	
 	
 	i_b_OptionInfeedAlignment		: BOOL;	// Option Palettenspender kann vorwärts takten bei Nachfüllvorgang (Palettenstapel bei Aufgabe korrekt einfahren)
 	i_b_OptionOutfeedAllignment		: BOOL;	// Option Palettenspender kann rückwärts takten bei Nachfüllvorgang (Palettenstapel rücktakten)
 	i_b_OptionAbfDruckueberwachung	: BOOL;	// Option Palettenspender überwacht seinen Drucksensor (falls vorhanden)
 	
-	 i_ref_b_LiftDriveTopPosition       :REFERENCE TO BOOL;			//Sensor Klammer Hub oben
-	 i_ref_b_LiftDriveMiddlePosition    :REFERENCE TO BOOL;			//Sensor Klammer Hub mitte
-	 i_ref_b_LiftDriveBottomPosition    :REFERENCE TO BOOL;			//Sensor Klammer Hub unten
-	 i_ref_b_ClampOpen                  :REFERENCE TO BOOL;			//Sensor Klammer Zylinder offen
-	 i_ref_b_ClampClosed                :REFERENCE TO BOOL;			//Sensor Klammer Zylinder geschlossen	
-	 i_ref_b_ClampOccupied              :REFERENCE TO BOOL;			//Sensor Klammer belegt
-	 i_ref_b_ClampSecuringOk1           :REFERENCE TO BOOL;			//Sensor Klammersicherung IO
-	 i_ref_b_ClampSecuringOk2           :REFERENCE TO BOOL;			//Sensor Klammersicherung IO
-	 i_ref_b_RefillReq                  :REFERENCE TO BOOL;			//Anforderung Nachfüllen
-	 i_ref_b_AckLightGridReq            :REFERENCE TO BOOL;			//Lichtgitter quittieren
-	 i_ref_b_MaxFillingLevel            :REFERENCE TO BOOL;			//Füllstand max.überschritten
-	 i_ref_b_DruckNio                   :REFERENCE TO BOOL;			//Luftdruck am Palettenspender ist nicht ausreichend
-	 i_ref_b_ConveyorSensor1Occupied    :REFERENCE TO BOOL;			//Sensor Seite 1
-	 i_ref_b_ConveyorSensor2Occupied    :REFERENCE TO BOOL;			//Sensor Seite 2
-	 i_ref_b_ConveyorNotOccupied        :REFERENCE TO BOOL;			//Sensor Rollbahn frei
-	 i_ref_b_LightGridInterrupted       :REFERENCE TO BOOL;			//Lichtgitter unterbrochen/nicht quittiert
-	 i_ref_b_InnerGapControlFree     	:REFERENCE TO BOOL;			//Spaltkontrolle: Innere Spaltkontrolle frei (hinter Palette)
-	 i_ref_b_OuterGapControlFree     	:REFERENCE TO BOOL;			//Spaltkontrolle: Äußere Spaltkontrolle frei (nach Palettenspender)
-	 i_ref_b_24VPowerMonitoring         :REFERENCE TO BOOL;        //Störung 24V lastüberwachung
-	 i_ref_b_MotorProtecionSwitchNio    :REFERENCE TO BOOL;        //Motorschutzschalter hat ausgelöst
+	i_ref_b_LiftDriveTopPosition       :REFERENCE TO BOOL;			//Sensor Klammer Hub oben
+	i_ref_b_LiftDriveMiddlePosition    :REFERENCE TO BOOL;			//Sensor Klammer Hub mitte
+	i_ref_b_LiftDriveBottomPosition    :REFERENCE TO BOOL;			//Sensor Klammer Hub unten
+	i_ref_b_ClampOpen                  :REFERENCE TO BOOL;			//Sensor Klammer Zylinder offen
+	i_ref_b_ClampClosed                :REFERENCE TO BOOL;			//Sensor Klammer Zylinder geschlossen	
+	i_ref_b_ClampOccupied              :REFERENCE TO BOOL;			//Sensor Klammer belegt
+	i_ref_b_ClampSecuringOk1           :REFERENCE TO BOOL;			//Sensor Klammersicherung IO
+	i_ref_b_ClampSecuringOk2           :REFERENCE TO BOOL;			//Sensor Klammersicherung IO
+	i_ref_b_RefillReq                  :REFERENCE TO BOOL;			//Anforderung Nachfüllen
+	i_ref_b_AckLightGridReq            :REFERENCE TO BOOL;			//Lichtgitter quittieren
+	i_ref_b_MaxFillingLevel            :REFERENCE TO BOOL;			//Füllstand max.überschritten
+	i_ref_b_DruckNio                   :REFERENCE TO BOOL;			//Luftdruck am Palettenspender ist nicht ausreichend
+	i_ref_b_ConveyorSensor1Occupied    :REFERENCE TO BOOL;			//Sensor Seite 1
+	i_ref_b_ConveyorSensor2Occupied    :REFERENCE TO BOOL;			//Sensor Seite 2
+	i_ref_b_ConveyorNotOccupied        :REFERENCE TO BOOL;			//Sensor Rollbahn frei
+	i_ref_b_LightGridInterrupted       :REFERENCE TO BOOL;			//Lichtgitter unterbrochen/nicht quittiert
+	i_ref_b_InnerGapControlFree     	:REFERENCE TO BOOL;			//Spaltkontrolle: Innere Spaltkontrolle frei (hinter Palette)
+	i_ref_b_OuterGapControlFree     	:REFERENCE TO BOOL;			//Spaltkontrolle: Äußere Spaltkontrolle frei (nach Palettenspender)
+	i_ref_b_24VPowerMonitoring         :REFERENCE TO BOOL;        //Störung 24V lastüberwachung
+	i_ref_b_MotorProtecionSwitchNio    :REFERENCE TO BOOL;        //Motorschutzschalter hat ausgelöst
 	 
-	 i_b_CheckLamps                 		:BOOL;						//Lampentest
-	 i_i_PalType                    		:INT;	 						
-	 i_b_LeerfahrenRuesten          		:BOOL;			
-	 i_b_IgnoreData                 		:BOOL;	
-	 i_b_ConveyorDriveReady   	    		:BOOL;							//Antrieb ok
-	 i_ref_b_OpenClamp                   :REFERENCE TO BOOL;			//Ventil Klammer öffnen
-	 i_ref_b_CloseClamp                  :REFERENCE TO BOOL;			//Ventil Klammer schließen	
-	 i_ref_b_LiftDriveUp                 :REFERENCE TO BOOL; 			//Klammer Hub nach oben
-	 i_ref_b_LiftDriveDown               :REFERENCE TO BOOL; 			//Klammer Hub nach unten
-	 i_ref_b_IndicatorLightRefillReq     :REFERENCE TO BOOL; 			//Anzeige Nachfüllen angefordert
-	 i_ref_b_IndicatorLightAcknLightGrid :REFERENCE TO BOOL; 			//Anzeige Lichtgitter quittieren	
-	 i_ref_b_AcknLightGrid               :REFERENCE TO BOOL; 			//Lichtigitter quittieren
+	i_b_CheckLamps                 		:BOOL;						//Lampentest
+	i_i_PalType                    		:INT;	 						
+	i_b_LeerfahrenRuesten          		:BOOL;			
+	i_b_IgnoreData                 		:BOOL;	
+	i_b_ConveyorDriveReady   	    		:BOOL;							//Antrieb ok
+	i_ref_b_OpenClamp                   :REFERENCE TO BOOL;			//Ventil Klammer öffnen
+	i_ref_b_CloseClamp                  :REFERENCE TO BOOL;			//Ventil Klammer schließen	
+	i_ref_b_LiftDriveUp                 :REFERENCE TO BOOL; 			//Klammer Hub nach oben
+	i_ref_b_LiftDriveDown               :REFERENCE TO BOOL; 			//Klammer Hub nach unten
+	i_ref_b_IndicatorLightRefillReq     :REFERENCE TO BOOL; 			//Anzeige Nachfüllen angefordert
+	i_ref_b_IndicatorLightAcknLightGrid :REFERENCE TO BOOL; 			//Anzeige Lichtgitter quittieren	
+	i_ref_b_AcknLightGrid               :REFERENCE TO BOOL; 			//Lichtigitter quittieren
 
 END_VAR
 
 VAR_INPUT
-	 i_b_ConfigMoviMotEtc            :BOOL := TRUE;		//MoviMot mit direkter EtherCat Anbindung
-	 i_b_ConfigCheckDrive            :BOOL := TRUE;		//Aktivierung/Deaktivierung der Motorschutz-Überwachung
-	 i_b_ConfigCheckTransportTime    :BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
-	 i_b_ConfigDriveRotationInvers   :BOOL := FALSE;	//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;
+	i_b_ConfigMoviMotEtc            :BOOL := TRUE;		//MoviMot mit direkter EtherCat Anbindung
+	i_b_ConfigCheckDrive            :BOOL := TRUE;		//Aktivierung/Deaktivierung der Motorschutz-Überwachung
+	i_b_ConfigCheckTransportTime    :BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
+	i_b_ConfigDriveRotationInvers   :BOOL := FALSE;	//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;
 	
-	 i_b_ConfigCheckLift             :BOOL := TRUE;		//Aktivierung/Deaktivierung der Motorschutz-Überwachung
-	 i_b_ConfigCheckTransportTimeLift:BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
+	i_b_ConfigCheckLift             :BOOL := TRUE;		//Aktivierung/Deaktivierung der Motorschutz-Überwachung
+	i_b_ConfigCheckTransportTimeLift:BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
 	
-	 i_b_ConfigCheckClampCylinder    :BOOL := TRUE; 	//Aktivierung/Deaktivierung Endlagenüberwachung Klammerzylinder
-	 i_b_ConfigDetailError           :BOOL := TRUE; 	//Aktivierung/Deaktivierung Errormeldungen in Detail
+	i_b_ConfigCheckClampCylinder    :BOOL := TRUE; 	//Aktivierung/Deaktivierung Endlagenüberwachung Klammerzylinder
+	i_b_ConfigDetailError           :BOOL := TRUE; 	//Aktivierung/Deaktivierung Errormeldungen in Detail
 	 
 	i_b_ConfigInnerGapSensorExists	: BOOL := TRUE;	// Option innerer Spaltsensor (Bereich hinter Palette) existiert
 	i_b_ConfigOuterGapSensorExists	: BOOL := TRUE;	// Option äußerer Spaltsensor (Bereich nach Palettenspender) existiert
@@ -92,50 +92,50 @@ END_VAR
 
 VAR_INPUT PERSISTENT
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_MaxTransportTime           :TIME := T#20S;		//Maximale Transportzeit, darf nicht überschritten werden  
+	ip_t_MaxTransportTime           :TIME := T#20S;		//Maximale Transportzeit, darf nicht überschritten werden  
 	{attribute 'OPC.UA.DA' := '1'}	
-	 ip_t_MinTransportTime           :TIME := T#500MS;		//Minimale Transportzeit, darf nicht unterschritten werden  
+	ip_t_MinTransportTime           :TIME := T#500MS;		//Minimale Transportzeit, darf nicht unterschritten werden  
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelPalInPos                :TIME:= T#250MS;
+	ip_t_DelPalInPos                :TIME:= T#250MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelPalRetracted            :TIME:= T#250MS;
+	ip_t_DelPalRetracted            :TIME:= T#250MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_TimeOutLift                :TIME:= T#10S;
+	ip_t_TimeOutLift                :TIME:= T#10S;
 	{attribute 'OPC.UA.DA' := '1'}			  
-	 ip_t_TimeOutCyclicMonitoring 	 :TIME := T#30MS;		//Timeout Zyklische Überwachung
+	ip_t_TimeOutCyclicMonitoring 	 :TIME := T#30MS;		//Timeout Zyklische Überwachung
 	{attribute 'OPC.UA.DA' := '1'}			  	
-	 ip_t_DelayCyclicMonitoring		 :TIME := T#500MS;		//Verzögerung Zyklische Überwachung
+	ip_t_DelayCyclicMonitoring		 :TIME := T#500MS;		//Verzögerung Zyklische Überwachung
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelLiftTopPosition         :TIME:= T#100MS;
+	ip_t_DelLiftTopPosition         :TIME:= T#100MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelLiftBottomPosition      :TIME:= T#100MS;
+	ip_t_DelLiftBottomPosition      :TIME:= T#100MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_TimeOutClampCylinder       :TIME:= T#10S;
+	ip_t_TimeOutClampCylinder       :TIME:= T#10S;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelClampOccupied           :TIME:= T#250MS;
+	ip_t_DelClampOccupied           :TIME:= T#250MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelClampInPosition         :TIME:= T#500MS;
+	ip_t_DelClampInPosition         :TIME:= T#500MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelTopToBottom             :TIME:= T#150MS;
+	ip_t_DelTopToBottom             :TIME:= T#150MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelBottomToTop             :TIME:= T#300MS;
+	ip_t_DelBottomToTop             :TIME:= T#300MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_t_DelConveyorEmpty           :TIME:= T#500MS;
+	ip_t_DelConveyorEmpty           :TIME:= T#500MS;
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_i_Vel                        :INT := 100;			//Geschwindigkeit Förderer [1 - 100 %]
+	ip_i_Vel                        :INT := 100;			//Geschwindigkeit Förderer [1 - 100 %]
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_i_VelSlow                    :INT := 50;			//reduzierte Geschwindigkeit Förderer
+	ip_i_VelSlow                    :INT := 50;			//reduzierte Geschwindigkeit Förderer
 	{attribute 'OPC.UA.DA' := '1'}
-	 ip_i_Acc                        :INT := 100;			//Beschleunigung Förderer [100 - 10000 ms] 	
+	ip_i_Acc                        :INT := 100;			//Beschleunigung Förderer [100 - 10000 ms] 	
 END_VAR
 
 VAR_OUTPUT
-	 o_stc_OutTransferPar2           :stc_FxTransferPar2;		//TransferPar zwischen diesem Förderer und dem nächsten
-	 o_stc_OutTransferPar1           :stc_FxTransferPar2;		//TransferPar zwischen diesem Förderer und dem vorherigen
+	o_stc_OutTransferPar2           :stc_FxTransferPar2;		//TransferPar zwischen diesem Förderer und dem nächsten
+	o_stc_OutTransferPar1           :stc_FxTransferPar2;		//TransferPar zwischen diesem Förderer und dem vorherigen
 				
 	o_b_DriveMovementTimedOut	: BOOL;	// Maximale Laufzeit Drive überschritten
 
-	 o_stc_PoArr                     :stc_FxSEWMovimotMFE72_PDArr; //Prozess-Ausgangsdatenworte
+	o_stc_PoArr                     :stc_FxSEWMovimotMFE72_PDArr; //Prozess-Ausgangsdatenworte
 
     o_b_StateDi0                    :BOOL;		//Binäreingang 0
     o_b_StateDi1                    :BOOL;		//Binäreingang 1
@@ -147,77 +147,77 @@ END_VAR
 
 VAR_OUTPUT PERSISTENT
 	{attribute 'OPC.UA.DA' := '1'}
-	 op_i_TransferMode               :INT;					//Aktueller TransferMode
+	op_i_TransferMode               :INT;					//Aktueller TransferMode
 END_VAR
 
 VAR PERSISTENT
-	 lp_di_Ringspeicher              :DINT := DINT#50;
+	lp_di_Ringspeicher              :DINT := DINT#50;
 END_VAR
 
 VAR
-	 l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V3;
+	l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V3;
 	{attribute 'OPC.UA.DA'  := '1'}	
-	 l_fb_DriveEtc                   :FxCompItemSEWMovimotMFE72_V2_mod;
+	l_fb_DriveEtc                   :FxCompItemSEWMovimotMFE72_V2_mod;
 	{attribute 'OPC.UA.DA' := '1'}
-	 l_fb_Drive                      :FxCompItemSEWMovimot_V2_mod; 
+	l_fb_Drive                      :FxCompItemSEWMovimot_V2_mod; 
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_fb_Lift                       :FxCompItemConveyor_V4_mod;
+	l_fb_Lift                       :FxCompItemConveyor_V4_mod;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_fb_Clamp                      :FxCompItemCylinder_V5_mod;
+	l_fb_Clamp                      :FxCompItemCylinder_V5_mod;
 	
-	 l_i_State                       :INT;
-	 l_b_GotoNextState               :BOOL;
+	l_i_State                       :INT;
+	l_b_GotoNextState               :BOOL;
 	
-	 l_b_AutoActive                  :BOOL;
-	 l_b_AutoFw                      :BOOL;				//Ansteuerung Förderer Vorwärts
-	 l_b_AutoBw                      :BOOL;				//Ansteuerung Förderer Rückwärts
-	 l_b_AutoLiftUp                  :BOOL;
-	 l_b_AutoLiftDown                :BOOL;
-	 l_b_AutoOpenClamp               :BOOL;
+	l_b_AutoActive                  :BOOL;
+	l_b_AutoFw                      :BOOL;				//Ansteuerung Förderer Vorwärts
+	l_b_AutoBw                      :BOOL;				//Ansteuerung Förderer Rückwärts
+	l_b_AutoLiftUp                  :BOOL;
+	l_b_AutoLiftDown                :BOOL;
+	l_b_AutoOpenClamp               :BOOL;
 	
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_b_ClampIsOpen               	:BOOL;
+	l_b_ClampIsOpen               	:BOOL;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_b_ClampIsClosed             	:BOOL;
+	l_b_ClampIsClosed             	:BOOL;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_b_LiftTopPosition           	:BOOL;
+	l_b_LiftTopPosition           	:BOOL;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_b_LiftBottomPosition        	:BOOL;
+	l_b_LiftBottomPosition        	:BOOL;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_b_LiftMiddlePosition        	:BOOL;
+	l_b_LiftMiddlePosition        	:BOOL;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_b_ConveyorEmpty              	:BOOL;
+	l_b_ConveyorEmpty              	:BOOL;
 	
-	 l_b_Flanke                      :BOOL;
-	 l_b_TargetBottom                :BOOL;
-	 l_b_TrigDisHand                 :BOOL;
+	l_b_Flanke                      :BOOL;
+	l_b_TargetBottom                :BOOL;
+	l_b_TrigDisHand                 :BOOL;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_b_PosRefill                   :BOOL;
+	l_b_PosRefill                   :BOOL;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_b_PosInit                     :BOOL;
-	 l_b_FlankeKorrData              :BOOL;
+	l_b_PosInit                     :BOOL;
+	l_b_FlankeKorrData              :BOOL;
 
-	 l_fb_FxPulseAcknLightGrid       :FxPulse_V2;
-	 l_fb_FxPulseRefillReq           :FxPulse_V2;
+	l_fb_FxPulseAcknLightGrid       :FxPulse_V2;
+	l_fb_FxPulseRefillReq           :FxPulse_V2;
 	
-	 l_fb_TonSetPalHandle            :TON;
-	 l_fb_TonDeletePalHandle         :TON;
-	 l_fb_TonLiftTopPosition         :TON;
-	 l_fb_TonLiftMiddlePosition      :TON;
-	 l_fb_TonLiftBottomPosition      :TON;	
-	 l_fb_TonClampOccupied           :TON;
-	 l_fb_TonConveyorEmpty           :TON;
+	l_fb_TonSetPalHandle            :TON;
+	l_fb_TonDeletePalHandle         :TON;
+	l_fb_TonLiftTopPosition         :TON;
+	l_fb_TonLiftMiddlePosition      :TON;
+	l_fb_TonLiftBottomPosition      :TON;	
+	l_fb_TonClampOccupied           :TON;
+	l_fb_TonConveyorEmpty           :TON;
 	
-	 l_fb_RTrigLiftStop              :R_TRIG;
-	 l_fb_RTrigRefillReq             :R_TRIG;
+	l_fb_RTrigLiftStop              :R_TRIG;
+	l_fb_RTrigRefillReq             :R_TRIG;
 	
-	 l_t_DelLiftMiddlePosition       :TIME;
-	 l_b_TransportActive             :BOOL;				//Transport aktiv
+	l_t_DelLiftMiddlePosition       :TIME;
+	l_b_TransportActive             :BOOL;				//Transport aktiv
 	
-	 l_fb_TonMinTransTime            :FxSTon;
-	 l_b_MinTransportTimeOk          :BOOL;
-	 l_b_VelSlow                     :BOOL;
-	 l_i_Vel                         :INT;
+	l_fb_TonMinTransTime            :FxSTon;
+	l_b_MinTransportTimeOk          :BOOL;
+	l_b_VelSlow                     :BOOL;
+	l_i_Vel                         :INT;
 	 
 	{attribute 'OPC.UA.DA' := '1'}
 	l_stc_ItemInfDrive	: stc_FxCompItemInfo;
@@ -228,68 +228,67 @@ VAR
 
 //-------------------------------------------------------------------------------------------------------------
 
-	 // Messages
-	 // --- Info ---
-	 // --- Warnung ---
-	 l_fb_WrnLightGrid               :FxMessage_V1;
-	 l_fb_WrnReqRefill               :FxMessage_V1;
-	 l_fb_WrnPalDispenserEmpty       :FxMessage_V1;
-	 l_fb_WrnEmptyPalDispenser       :FxMessage_V1;
-	 l_fb_WrnDruckNio                :FxMessage_V1;
-	 // --- Error ---
-	 l_fb_ErrMaxFillingLevel         :FxMessage_V1;
-	 l_fb_ErrClampSecuring           :FxMessage_V1;
-	 l_fb_ErrInnerGapControl         :FxMessage_V1;
-	 l_fb_ErrOuterGapControl         :FxMessage_V1;
-	 l_fb_ErrDataState1              :FxMessage_V1;
-	 l_fb_ErrDataState2              :FxMessage_V1;	
-	 l_fb_Err24VPowerMonitoring      :FxMessage_V1;
-	 l_fb_ErrDriveProtectionSwitch   :FxMessage_V1;
-	 l_fb_ErrMinTransportTime        :FxMessage_V1;
-
+	// Messages
+	// --- Info ---
+	// --- Warnung ---
+	l_fb_WrnLightGrid               :FxMessage_V1;
+	l_fb_WrnReqRefill               :FxMessage_V1;
+	l_fb_WrnPalDispenserEmpty       :FxMessage_V1;
+	l_fb_WrnEmptyPalDispenser       :FxMessage_V1;
+	l_fb_WrnDruckNio                :FxMessage_V1;
+	// --- Error ---
+	l_fb_ErrMaxFillingLevel         :FxMessage_V1;
+	l_fb_ErrClampSecuring           :FxMessage_V1;
+	l_fb_ErrInnerGapControl         :FxMessage_V1;
+	l_fb_ErrOuterGapControl         :FxMessage_V1;
+	l_fb_ErrDataState1              :FxMessage_V1;
+	l_fb_ErrDataState2              :FxMessage_V1;	
+	l_fb_Err24VPowerMonitoring      :FxMessage_V1;
+	l_fb_ErrDriveProtectionSwitch   :FxMessage_V1;
+	l_fb_ErrMinTransportTime        :FxMessage_V1;
 
 	//---------------------------------------------------------------------	 
 	 
 	//Lokale Physikalische Eingangsvariablen	 
 	 
-	 l_b_LiftDriveTopPosition       	:BOOL;			//Merker Sensor Klammer Hub oben
-	 l_b_LiftDriveMiddlePosition    	:BOOL;			//Merker Sensor Klammer Hub mitte
-	 l_b_LiftDriveBottomPosition    	:BOOL;			//Merker Sensor Klammer Hub unten
-	 l_b_ClampOpen                  	:BOOL;			//Merker Sensor Klammer Zylinder offen
-	 l_b_ClampClosed                	:BOOL;			//Merker Sensor Klammer Zylinder geschlossen
-	 l_b_ClampOccupied              	:BOOL;			//Merker Sensor Klammer belegt
-	 l_b_ClampSecuringOk1           	:BOOL;			//Merker Sensor Klammersicherung IO
-	 l_b_ClampSecuringOk2           	:BOOL;			//Merker Sensor Klammersicherung IO
-	 l_b_RefillReq                  	:BOOL;			//Merker Anforderung Nachfüllen 
-	 l_b_AckLightGridReq            	:BOOL;			//Merker Lichtgitter quittieren
-	 l_b_MaxFillingLevel            	:BOOL;			//Merker Füllstand max.überschritten
-	 l_b_DruckNio                   	:BOOL;			//Merker Luftdruck am Palettenspender ist nicht ausreichend
-	 l_b_ConveyorSensor1Occupied    	:BOOL;			//Merker Sensor Seite 1 belegt
-	 l_b_ConveyorSensor2Occupied  	:BOOL;			//Merker Sensor Seite 2 belegt
-	 l_b_ConveyorNotOccupied        	:BOOL;			//Merker Sensor Rollbahn frei
-	 l_b_LightGridInterrupted       	:BOOL;			//Merker Lichtgitter unterbrochen/nicht quittiert
+	l_b_LiftDriveTopPosition       	:BOOL;			//Merker Sensor Klammer Hub oben
+	l_b_LiftDriveMiddlePosition    	:BOOL;			//Merker Sensor Klammer Hub mitte
+	l_b_LiftDriveBottomPosition    	:BOOL;			//Merker Sensor Klammer Hub unten
+	l_b_ClampOpen                  	:BOOL;			//Merker Sensor Klammer Zylinder offen
+	l_b_ClampClosed                	:BOOL;			//Merker Sensor Klammer Zylinder geschlossen
+	l_b_ClampOccupied              	:BOOL;			//Merker Sensor Klammer belegt
+	l_b_ClampSecuringOk1           	:BOOL;			//Merker Sensor Klammersicherung IO
+	l_b_ClampSecuringOk2           	:BOOL;			//Merker Sensor Klammersicherung IO
+	l_b_RefillReq                  	:BOOL;			//Merker Anforderung Nachfüllen 
+	l_b_AckLightGridReq            	:BOOL;			//Merker Lichtgitter quittieren
+	l_b_MaxFillingLevel            	:BOOL;			//Merker Füllstand max.überschritten
+	l_b_DruckNio                   	:BOOL;			//Merker Luftdruck am Palettenspender ist nicht ausreichend
+	l_b_ConveyorSensor1Occupied    	:BOOL;			//Merker Sensor Seite 1 belegt
+	l_b_ConveyorSensor2Occupied  	:BOOL;			//Merker Sensor Seite 2 belegt
+	l_b_ConveyorNotOccupied        	:BOOL;			//Merker Sensor Rollbahn frei
+	l_b_LightGridInterrupted       	:BOOL;			//Merker Lichtgitter unterbrochen/nicht quittiert
 	l_b_InnerGapControlFree				: BOOL;	// Merker Spaltkontrolle: Innere Spaltkontrolle frei (Bereich hinter der Palette)
 	l_b_OuterGapControlFree				: BOOL;	// Merker Spaltkontrolle: Äußere Spaltkontrolle frei (Bereich nach Palettenspender)
 	l_b_GapControlNotFree				: BOOL;	// Merker Spaltkontrolle: Eine der beiden Spaltkontrollen nicht frei
-	 l_b_24VPowerMonitoring         	:BOOL;         //Merker Störung 24V lastüberwachung
-	 l_b_MotorProtecionSwitchNio    	:BOOL;         //Merker Motorschutzschalter hat ausgelöst	 
+	l_b_24VPowerMonitoring         	:BOOL;         //Merker Störung 24V lastüberwachung
+	l_b_MotorProtecionSwitchNio    	:BOOL;         //Merker Motorschutzschalter hat ausgelöst	 
 	//Lokale Physikalische Eingangsvariablen Fbs
-	 l_fb_LiftDriveTopPosition       :FxIWithBmk;			//fb_IO Sensor Klammer Hub oben
-	 l_fb_LiftDriveMiddlePosition    :FxIWithBmk;			//fb_IO Sensor Klammer Hub mitte
-	 l_fb_LiftDriveBottomPosition    :FxIWithBmk;			//fb_IO Sensor Klammer Hub unten
-	 l_fb_ClampOpen                  :FxIWithBmk;			//fb_IO Sensor Klammer Zylinder offen
-	 l_fb_ClampClosed                :FxIWithBmk;			//fb_IO Sensor Klammer Zylinder geschlossen	
-	 l_fb_ClampOccupied              :FxIWithBmk;			//fb_IO Sensor Klammer belegt
-	 l_fb_ClampSecuringOk1           :FxIWithBmk;			//fb_IO Sensor Klammersicherung IO 1
-	 l_fb_ClampSecuringOk2           :FxIWithBmk;			//fb_IO Sensor Klammersicherung IO 2	
-	 l_fb_RefillReq                  :FxIWithBmk;			//fb_IO Anforderung Nachfüllen
-	 l_fb_AckLightGridReg            :FxIWithBmk;			//fb_IO Lichtgitter quittieren
-	 l_fb_MaxFillingLevel            :FxIWithBmk;			//fb_IO Füllstand max.überschritten
-	 l_fb_DruckNio                   :FxIWithBmk;			//fb_IO Luftdruck am Palettenspender ist nicht ausreichend
-	 l_fb_ConveyorSensor1Occupied    :FxIWithBmk;			//fb_IO Sensor Seite 1
-	 l_fb_ConveyorSensor2Occupied    :FxIWithBmk;			//fb_IO Sensor Seite 2
-	 l_fb_ConveyorNotOccupied        :FxIWithBmk;			//fb_IO Sensor Rollbahn frei
-	 l_fb_LightGridInterrupted       :FxIWithBmk;			//fb_IO Lichtgitter unterbrochen/nicht quittiert
+	l_fb_LiftDriveTopPosition       :FxIWithBmk;			//fb_IO Sensor Klammer Hub oben
+	l_fb_LiftDriveMiddlePosition    :FxIWithBmk;			//fb_IO Sensor Klammer Hub mitte
+	l_fb_LiftDriveBottomPosition    :FxIWithBmk;			//fb_IO Sensor Klammer Hub unten
+	l_fb_ClampOpen                  :FxIWithBmk;			//fb_IO Sensor Klammer Zylinder offen
+	l_fb_ClampClosed                :FxIWithBmk;			//fb_IO Sensor Klammer Zylinder geschlossen	
+	l_fb_ClampOccupied              :FxIWithBmk;			//fb_IO Sensor Klammer belegt
+	l_fb_ClampSecuringOk1           :FxIWithBmk;			//fb_IO Sensor Klammersicherung IO 1
+	l_fb_ClampSecuringOk2           :FxIWithBmk;			//fb_IO Sensor Klammersicherung IO 2	
+	l_fb_RefillReq                  :FxIWithBmk;			//fb_IO Anforderung Nachfüllen
+	l_fb_AckLightGridReg            :FxIWithBmk;			//fb_IO Lichtgitter quittieren
+	l_fb_MaxFillingLevel            :FxIWithBmk;			//fb_IO Füllstand max.überschritten
+	l_fb_DruckNio                   :FxIWithBmk;			//fb_IO Luftdruck am Palettenspender ist nicht ausreichend
+	l_fb_ConveyorSensor1Occupied    :FxIWithBmk;			//fb_IO Sensor Seite 1
+	l_fb_ConveyorSensor2Occupied    :FxIWithBmk;			//fb_IO Sensor Seite 2
+	l_fb_ConveyorNotOccupied        :FxIWithBmk;			//fb_IO Sensor Rollbahn frei
+	l_fb_LightGridInterrupted       :FxIWithBmk;			//fb_IO Lichtgitter unterbrochen/nicht quittiert
 	l_fb_InnerGapControl			: FxIWithBmk;	// fb_IO Spaltkontrolle: Innere Spaltkontrolle frei (hinter Palette)
 	l_fb_OuterGapControl			: FxIWithBmk;	// fb_IO Spaltkontrolle: Äußere Spaltkontrolle frei (nach Palettenspender)
 	l_fb_24VPowerMonitoring         : FxIWithBmk;	// fb_IO Störung 24V lastüberwachung
@@ -1683,10 +1682,10 @@ THEN
 END_IF
 //Baustein Aufruf
 l_fb_ErrInnerGapControl(
-	i_b_Activate		:=		l_b_ModeAutoActive
-							AND (		l_fb_Lift.i_b_AutoBW
-									OR	l_fb_Lift.i_b_AutoFW
-								)
+	i_b_Activate		:=	(l_b_ModeAutoActive OR o_stc_StatusPar.b_ResetActive)
+							AND (	l_fb_Lift.i_b_AutoBW
+								OR	l_fb_Lift.i_b_AutoFW
+							)
 							AND NOT l_b_InnerGapControlFree,
 	i_str_DynWildcard_1	:= l_fb_InnerGapControl.o_str_BMK,
 	i_b_Disable 		:= NOT i_b_ConfigInnerGapSensorExists);
@@ -1706,10 +1705,10 @@ THEN
 END_IF
 //Baustein Aufruf
 l_fb_ErrOuterGapControl(
-	i_b_Activate		:=		l_b_ModeAutoActive
-							AND (		l_fb_Lift.i_b_AutoBW
-									OR	l_fb_Lift.i_b_AutoFW
-								)
+	i_b_Activate		:=	(l_b_ModeAutoActive OR o_stc_StatusPar.b_ResetActive)
+							AND (	l_fb_Lift.i_b_AutoBW
+								OR	l_fb_Lift.i_b_AutoFW
+							)
 							AND NOT	l_b_OuterGapControlFree,
 	i_str_DynWildcard_1	:= l_fb_OuterGapControl.o_str_BMK,
 	i_b_Disable 		:= NOT i_b_ConfigOuterGapSensorExists);]]></ST>
