@@ -1,9 +1,9 @@
 <gml-ps versionNr="4">
   <header>
-    <createDate value="14.04.2025 14:57:36" />
+    <createDate value="28.05.2025 15:18:45" />
     <iecSource path=".\..\..\..\FA3278_LOG_RT01.plcproj" />
-    <standardLib name="stiwa_standard_ssw_tc3_compiledlib_version_2_5_24021_3.compiled-library" mainVersionNr="3" subVersionNr="02" />
-    <successData nrOfErrors="0" nrOfLibs="0" parseTimeSpan="0,6623259" />
+    <standardLib name="fb_SSW_ST.TcPOU" mainVersionNr="3" subVersionNr="02" />
+    <successData nrOfErrors="0" nrOfLibs="0" parseTimeSpan="0,8458172" />
   </header>
   <parameterStructures>
     <parameterStructure name="tPS_bps2_printer_GML_S" prefix="tPS" postfix="S">
@@ -168,6 +168,7 @@
             <enum value="10" description="Motor" />
             <enum value="20" description="Zylinder" />
             <enum value="30" description="Vacuum" />
+            <enum value="40" description="Servoachse" />
           </enums>
           <varTypes value="2">
             <varType value="I" />
@@ -205,8 +206,8 @@
             <enum value="2" description="einfahren" />
             <enum value="3" description="drucklos" />
           </enums>
-          <varTypes value="2">
-            <varType value="I" />
+          <varTypes value="0">
+            <varType value="C" />
           </varTypes>
         </parameter>
         <parameter name="A_VacCmd" type="INT">
@@ -223,8 +224,31 @@
             <enum value="2" description="saugen" />
             <enum value="3" description="blasen" />
           </enums>
-          <varTypes value="2">
-            <varType value="I" />
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_ServoCmd" type="INT">
+          <help lang="en">servoaxis</help>
+          <help lang="de">Servoachse</help>
+          <displays>
+            <display parameter="I_CompType" value="40" />
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums>
+            <enum value="1" description="reset" />
+            <enum value="2" description="referenzieren" />
+            <enum value="3" description="vorwärts" />
+            <enum value="4" description="rückwärts" />
+            <enum value="5" description="positionieren absolut" />
+            <enum value="6" description="positionieren relativ" />
+            <enum value="7" description="positionieren auf Festanschlag" />
+            <enum value="8" description="stop" />
+          </enums>
+          <varTypes value="0">
+            <varType value="C" />
           </varTypes>
         </parameter>
         <parameter name="I_nItemIndex" type="INT">
@@ -239,11 +263,37 @@
             <varType value="I" />
           </varTypes>
         </parameter>
+        <parameter name="A_MoveAbsolut" type="BOOL">
+          <help lang="en">specify speed absolutely</help>
+          <help lang="de">Geschwindigkeit Absolut angeben</help>
+          <displays>
+            <display parameter="I_CompType" value="40" />
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums>
+            <enum value="1" description="TRUE" />
+            <enum value="0" description="FALSE" />
+          </enums>
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
         <parameter name="A_nVel" type="INT">
           <help lang="en">Speed in% 0-100</help>
           <help lang="de">Geschwindigkeit in% 0-100</help>
           <displays>
-            <display parameter="I_CompType" value="10" />
+            <display2>
+              <bracket relation="OrRel" isNot="False">
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="I_CompType" isNot="False" paramExpr="10" />
+                </bracket>
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="A_MoveAbsolut" isNot="False" paramExpr="0" />
+                </bracket>
+              </bracket>
+            </display2>
           </displays>
           <prefixis>
             <prefix value="A" />
@@ -257,7 +307,260 @@
           <help lang="en">acceleration in% 0-100</help>
           <help lang="de">Beschleunigung in% 0-100</help>
           <displays>
-            <display parameter="I_CompType" value="10" />
+            <display2>
+              <bracket relation="OrRel" isNot="False">
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="I_CompType" isNot="False" paramExpr="10" />
+                </bracket>
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="A_MoveAbsolut" isNot="False" paramExpr="0" />
+                </bracket>
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nDec" type="INT">
+          <help lang="en">deceleration in% 0-100</help>
+          <help lang="de">Verzögerung in% 0-100</help>
+          <displays>
+            <display2>
+              <bracket relation="AndRel" isNot="False">
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="I_CompType" isNot="False" paramExpr="40" />
+                </bracket>
+                <expr paramName="A_MoveAbsolut" isNot="False" paramExpr="0" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nJerk" type="INT">
+          <help lang="en">jerk in% 0-100</help>
+          <help lang="de">Ruck in% 0-100</help>
+          <displays>
+            <display2>
+              <bracket relation="AndRel" isNot="False">
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="I_CompType" isNot="False" paramExpr="40" />
+                </bracket>
+                <expr paramName="A_MoveAbsolut" isNot="False" paramExpr="0" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nVelAbs" type="INT">
+          <help lang="en">Speed absolut</help>
+          <help lang="de">Geschwindigkeit absolut</help>
+          <displays>
+            <display2>
+              <bracket relation="AndRel" isNot="False">
+                <expr paramName="I_CompType" isNot="False" paramExpr="40" />
+                <expr paramName="A_MoveAbsolut" isNot="False" paramExpr="1" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nAccAbs" type="INT">
+          <help lang="en">acceleration absolut</help>
+          <help lang="de">Beschleunigung absolut</help>
+          <displays>
+            <display2>
+              <bracket relation="AndRel" isNot="False">
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="I_CompType" isNot="False" paramExpr="40" />
+                </bracket>
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="A_MoveAbsolut" isNot="False" paramExpr="1" />
+                </bracket>
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nDecAbs" type="INT">
+          <help lang="en">deceleration absolut</help>
+          <help lang="de">Verzögerung absolut</help>
+          <displays>
+            <display2>
+              <bracket relation="AndRel" isNot="False">
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="I_CompType" isNot="False" paramExpr="40" />
+                </bracket>
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="A_MoveAbsolut" isNot="False" paramExpr="1" />
+                </bracket>
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nJerkAbs" type="INT">
+          <help lang="en">jerk absolut</help>
+          <help lang="de">Ruck absolut</help>
+          <displays>
+            <display2>
+              <bracket relation="AndRel" isNot="False">
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="I_CompType" isNot="False" paramExpr="40" />
+                </bracket>
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="A_MoveAbsolut" isNot="False" paramExpr="1" />
+                </bracket>
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nPosition" type="REAL">
+          <help lang="en">Target position</help>
+          <help lang="de">Zielposition</help>
+          <displays>
+            <display parameter="I_CompType" value="40" />
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nMaxTorque" type="REAL">
+          <help lang="en">maximum torque</help>
+          <help lang="de">maximales Drehmoment</help>
+          <displays>
+            <display2>
+              <bracket relation="Undefined" isNot="False">
+                <expr paramName="A_ServoCmd" isNot="False" paramExpr="7" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums />
+          <varTypes value="2">
+            <varType value="I" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nBlending" type="INT">
+          <help lang="en">Blending 0-3</help>
+          <help lang="de">Überschleifen 0-3</help>
+          <displays>
+            <display parameter="I_CompType" value="40" />
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums>
+            <enum value="0" description="Kein Überschleifen" />
+            <enum value="1" description="Gering Überschleifen" />
+            <enum value="2" description="Hoch Überschleifen" />
+            <enum value="3" description="Abbruch/Sofortiges ausführen" />
+          </enums>
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nRefMode" type="INT">
+          <help lang="en">Reference Mode</help>
+          <help lang="de">Referenz Modus</help>
+          <displays>
+            <display2>
+              <bracket relation="Undefined" isNot="False">
+                <expr paramName="A_ServoCmd" isNot="False" paramExpr="2" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums>
+            <enum value="1" description="ForceCalibration" />
+            <enum value="2" description="Default Homing" />
+            <enum value="3" description="Direct" />
+            <enum value="4" description="Blockreferenzierung" />
+            <enum value="99" description="Reset Calibration" />
+          </enums>
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nRefSearchDir" type="INT">
+          <help lang="en">Reference Searchdirection</help>
+          <help lang="de">Referenz Suchrichtung</help>
+          <displays>
+            <display2>
+              <bracket relation="Undefined" isNot="False">
+                <expr paramName="A_nRefMode" isNot="False" paramExpr="2:4" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums>
+            <enum value="0" description="Suchrichtung Positiv und Syncrichtung Negativ" />
+            <enum value="1" description="Suchrichtung Negativ und Syncrichtung Positiv" />
+          </enums>
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
+        <parameter name="A_nRefDistanceMoveBw" type="INT">
+          <help lang="en">Distance after block referencing from block</help>
+          <help lang="de">Distanz nach Blockreferenzierung von Block</help>
+          <displays>
+            <display2>
+              <bracket relation="Undefined" isNot="False">
+                <expr paramName="A_nRefMode" isNot="False" paramExpr="4" />
+              </bracket>
+            </display2>
           </displays>
           <prefixis>
             <prefix value="A" />
@@ -278,6 +581,9 @@
                 </bracket>
                 <bracket relation="Undefined" isNot="False">
                   <expr paramName="A_CylCmd" isNot="False" paramExpr="1:2" />
+                </bracket>
+                <bracket relation="Undefined" isNot="False">
+                  <expr paramName="A_ServoCmd" isNot="False" paramExpr="2:5:6:7" />
                 </bracket>
               </bracket>
             </display2>
@@ -310,6 +616,7 @@
           <displays>
             <display parameter="I_CompType" value="20" />
             <display parameter="I_CompType" value="30" />
+            <display parameter="I_CompType" value="40" />
           </displays>
           <prefixis>
             <prefix value="A" />
@@ -1792,11 +2099,135 @@
         </parameter>
       </parameters>
     </parameterStructure>
+    <parameterStructure name="tPS_printer_legi_air_4050E_US" prefix="tPS">
+      <parameters>
+        <parameter name="A_function" type="INT">
+          <help lang="en">[function]:\n
+																							 - printer power on: switch power on\n
+																							 - printer power off: switch power off\n
+																							 - printer ack: try to acknowledge\n
+																							 - check no error: no printer errror\n</help>
+          <help lang="de">[function]:\n
+																							 - printer power on: Drucker mit Spannung versorgen\n
+																							 - printer power off: Drucker Spannung aus\n
+																							 - printer ack: Fehler quittieren\n
+																							 - check no error: kein Fehler vom Drucker\n</help>
+          <displays />
+          <prefixis>
+            <prefix value="A" />
+          </prefixis>
+          <enums>
+            <enum value="1" description="printer power on" />
+            <enum value="2" description="printer power off" />
+            <enum value="3" description="printer ack" />
+            <enum value="4" description="check no error" />
+          </enums>
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
+        <parameter name="V_variant" type="INT">
+          <help lang="en">[variant]:\n
+																							 - check ready to print: check printer ready for print\n
+																							 - print label: start print order\n
+																							 - apply label: apply label\n
+																							 - label at stamp: label at stamp\n
+																							 - check data not ready: check data not ready for print\n</help>
+          <help lang="de">[variant]:\n
+																							 - check ready to print: Abfrage Drucker bereit zum Drucken \n
+																							 - print label: Druckauftrag starten\n 
+																							 - apply label: Etikett applizieren\n
+																							 - label at stamp: Etikett auf Stempel\n
+																							 - check data not ready: Abfrage kein Druckauftrag im Drucker\n</help>
+          <displays />
+          <prefixis>
+            <prefix value="V" />
+          </prefixis>
+          <enums>
+            <enum value="1" description="check ready to print" />
+            <enum value="2" description="print label" />
+            <enum value="3" description="apply label" />
+            <enum value="4" description="label at stamp" />
+            <enum value="5" description="check data not ready" />
+          </enums>
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
+        <parameter name="V_leaveShapeWhenStampMovingHome" type="BOOL">
+          <help lang="en">[leaveShapeWhenStampMovingHome]:\n
+																							No = Step is exited when applicator cylinder is in Home.\n
+																							Yes = Step is exited once the label is applied.\n</help>
+          <help lang="de">[leaveShapeWhenStampMovingHome]:\n
+																							No = Schritt wird verlassen, wenn Applizierzylinder in Home ist.\n
+																							Yes = Schritt wird verlassen, sobald das Etikett angebracht wurde.\n</help>
+          <displays>
+            <display2>
+              <bracket relation="Undefined" isNot="False">
+                <expr paramName="variant" isNot="False" paramExpr="3" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="V" />
+          </prefixis>
+          <enums>
+            <enum value="TRUE" description="Yes" />
+            <enum value="FALSE" description="No" />
+          </enums>
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+          <defaultValue value="FALSE" />
+        </parameter>
+        <parameter name="V_timeDelayStampMovingHome" type="TIME">
+          <help lang="en">[timeDelayStampMovingHome] \n
+																							Waiting time before leaving step -&gt; so that the cylinder has already started to retract.  min: t#100ms\n 
+																							Also used for the output "o_b_stamp_moving_to_home". \n</help>
+          <help lang="de">[timeDelayStampMovingHome] \n
+																							Wartezeit bevor Schritt verlassen wird -&gt; so dass der Zylinder schon angefangen hat einzufahren. min: t#100ms\n 
+																							Wird für den Ausgang "o_b_stamp_moving_to_home" auch verwendet. \n</help>
+          <displays>
+            <display2>
+              <bracket relation="Undefined" isNot="False">
+                <expr paramName="variant" isNot="False" paramExpr="3" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="V" />
+          </prefixis>
+          <enums />
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
+        <parameter name="V_timeDelay" type="TIME">
+          <help lang="en">[timeDelay] \ne.g.: t#2s</help>
+          <help lang="de">[timeDelay] \nz.B.: t#2s</help>
+          <displays>
+            <display2>
+              <bracket relation="Undefined" isNot="False">
+                <expr paramName="variant" isNot="False" paramExpr="1:4:5" />
+              </bracket>
+            </display2>
+          </displays>
+          <prefixis>
+            <prefix value="V" />
+          </prefixis>
+          <enums />
+          <varTypes value="0">
+            <varType value="C" />
+          </varTypes>
+        </parameter>
+      </parameters>
+    </parameterStructure>
   </parameterStructures>
   <instances>
     <instance name="p_M50_771_sM1_Aufnahmeplatz_Pos5001_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_772_sM1_Foerderer_Pos5002_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_773_sM1_HubLift_Foerderer_Pos5003_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M50_773_VTK_HubLift_Foerderer_Pos5003_AXIS" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_774_sM1_Eckumsetzer_Pos5004_HUB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_774_sM2_Eckumsetzer_Pos5004_GB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_774_sM3_Eckumsetzer_Pos5004_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
@@ -1812,17 +2243,22 @@
     <instance name="p_M50_77l_sM1_Eckumsetzer_Pos5021_HUB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_77l_sM2_Eckumsetzer_Pos5021_GB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_77l_sM3_Eckumsetzer_Pos5021_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M50_77l_VTK_HubLift_Eckumsetzer_Pos5021_AXIS" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_77m_sM1_Eckumsetzer_Pos5022_HUB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_77m_sM2_Eckumsetzer_Pos5022_GB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M50_77m_sM3_Eckumsetzer_Pos5022_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M51_Bps2Printer" parameterStructure="tPS_bps2_printer_GML_S" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M51_Etikettendrucker" parameterStructure="tPS_printer_legi_air_4050E_US" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M51_771_sM1_Aufnahmeplatz_Pos5101_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M51_772_sM1_Foerderer_Pos5102_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M51_773_sM1_Foerderer_Pos5103_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M51_774_sM1_Foerderer_Pos5104_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M51_775_sM1_Abnahmeband_Pos5105_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M51_775_VTK_Abnahmeband_Pos5105_AXIS" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_770_sM1_Foerderer_Pos5200_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_771_sM2_Foerderer_Pos5201_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_771_VTK_Foerderer_Pos5201_ZYL" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M52_771_VTK_Foerderer_Pos5201_AXIS" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_772_sM3_Foerderer_Pos5202_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_773_sM4_Foerderer_Pos5203_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_774_sM1_Eckumsetzer_Pos5204_HUB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
@@ -1836,6 +2272,7 @@
     <instance name="p_M52_77k_sM1_Foerderer_Pos5220_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_77l_sM2_Foerderer_Pos5221_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_77l_VTK_Foerderer_Pos5221_ZYL" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M52_77l_VTK_Foerderer_Pos5221_AXIS" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_77m_sM1_Eckumsetzer_Pos5222_HUB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_77m_sM2_Eckumsetzer_Pos5222_GB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M52_77m_sM3_Eckumsetzer_Pos5222_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
@@ -1849,14 +2286,14 @@
     <instance name="p_M53_211_sM2_Eckumsetzer_Pos5302_KF" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M53_211_VTK_Eckumsetzer_Pos5302_Hub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M53_213_sM1_Depalettierplatz_Pos5303_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M53_213_sM2_Depalettierplatz_Pos5303_KB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M53_213_sM2_Depalettierplatz_Pos5303_KF" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M53_213_VTK_Depalettierplatz_Pos5303_Hub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M53_215_sM1_Palettenspender_Pos5304_KF" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M53_215_sM1_Palettenspender_Pos5304_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M53_215_sM1_Palettenspender_Pos5304_MotorHub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M53_215_VTK_Palettenspender_Pos5304_Klammerhub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_210_sM1_Palettenspender_Pos6001_KF" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_211_sM1_Palettenspender_Pos6001_MotorHub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_211_VTK_Palettenspender_Pos6001_Klammerhub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_210_sM1_Palettenspender_Pos6001_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_210_sM2_Palettenspender_Pos6001_MotorHub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_210_VTK_Palettenspender_Pos6001_Klammerhub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_212_sM1_Eckumsetzer_Pos6002_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_212_sM2_Eckumsetzer_Pos6002_KF" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_212_VTK_Eckumsetzer_Pos6002_Hub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
@@ -1864,23 +2301,24 @@
     <instance name="p_M60_214_sM2_Weiche_Pos6003_KF" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_214_VTK_Weiche_Pos6003_Hub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_216_sM1_Palettierplatz_Pos6011_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_216_VTK1_Palettierplatz_Pos6011_Stopper" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_216_VTK2_Palettierplatz_Pos6011_Zentrierstation" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_216_VTK3_Palettierplatz_Pos6011_Anschlagwand" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_216_STO_Palettierplatz_Pos6011_Stopper" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_216_HOZ_Palettierplatz_Pos6011_Zentrierstation" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_216_HOZ_Palettierplatz_Pos6011_Anschlagwand" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_219_sM1_Abnahmeplatz_Pos6012_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_219_sM2_Abnahmeplatz_Pos6012_Schnellauftor" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_219_sM2_Abnahmeplatz_Pos6012_SLT" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_220_sM1_Kettenband_Pos6004_KF" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_221_sM2_Eckumsetzer_Pos6005_KF" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_221_sM1_Eckumsetzer_Pos6005_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_221_VTK_Eckumsetzer_Pos6005_Hub" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_223_sM1_Palettierplatz_Pos6021_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_223_VTK1_Palettierplatz_Pos6021_Stopper" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_223_VTK2_Palettierplatz_Pos6021_Zentrierung" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_223_VTK3_Palettierplatz_Pos6021_Anschlagwand" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_223_STO_Palettierplatz_Pos6021_Stopper" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_223_HOZ_Palettierplatz_Pos6021_Zentrierung" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_223_HOZ_Palettierplatz_Pos6021_Anschlagwand" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_226_sM1_Abnahmeplatz_Pos6022_RB" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
-    <instance name="p_M60_226_sM1_Abnahmeplatz_Pos6022_Schnaellauftor" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_M60_226_sM1_Abnahmeplatz_Pos6022_SLT" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_M60_CC31_Excalibur" parameterStructure="tPS_FxExtCmdCompItem_UR" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <instance name="p_Mx_xxx_KukaRobot" parameterStructure="tPS_KukaRobot_KRC5_US" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
+    <instance name="p_Mxx_Etikettendrucker" parameterStructure="tPS_printer_legi_air_4050E_US" typeOF_IN_InDirection="" typeOF_IN_AgainstDirection="" typeOF_OUT_InDirection="" typeOF_OUT_AgainstDirection="" />
     <program name="p_sswTime">
       <subElements>
         <subelement name="o_t_sswTime" type="TIME" />
@@ -3015,21 +3453,21 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K1DI_1_Wartungeinheit_Druck_iO_M53</name>
+      <name namespace="gvIO">i_b_CC50_1K1DI_1_WartungeinheitDruckIoM53</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K1DI_2_Wartungseinheit_Druck_NOT_Halt_ES_OK_M53</name>
+      <name namespace="gvIO">i_b_CC50_1K1DI_2_WartungseinheitDruckNotHaltEsOkM53</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K1DI_3_WartungeinheitDruckIOM60</name>
+      <name namespace="gvIO">i_b_CC50_1K1DI_3_WartungeinheitDruckIoM60</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -3183,7 +3621,7 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K4DI_1_LDT_Taster_lose_Teile_entfernen_M54_RD</name>
+      <name namespace="gvIO">i_b_CC50_1K4DI_1_LdtTasterLoseTeileEntfernenM54Rd</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -3519,56 +3957,56 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K10DI_1_Heber_1_Riemen_1</name>
+      <name namespace="gvIO">i_b_CC50_1K10DI_1_Heber_POS5003_Riemen_1</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K10DI_2_Heber_1_Riemen_2</name>
+      <name namespace="gvIO">i_b_CC50_1K10DI_2_Heber_POS5003_Riemen_2</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K10DI_3_Heber_2_Riemen_1</name>
+      <name namespace="gvIO">i_b_CC50_1K10DI_3_Heber_POS5021_Riemen_1</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K10DI_4_Heber_2_Riemen_2</name>
+      <name namespace="gvIO">i_b_CC50_1K10DI_4_Heber_POS5021_Riemen_2</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K10DI_5_Riemen_Heber_1</name>
+      <name namespace="gvIO">i_b_CC50_1K10DI_5_Riemen_Heber_POS5003</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K10DI_6_Riemen_Heber_2</name>
+      <name namespace="gvIO">i_b_CC50_1K10DI_6_Riemen_Heber_POS5021</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K10DI_7_Abschaltung_Relais_Herber_1</name>
+      <name namespace="gvIO">i_b_CC50_1K10DI_7_Abschaltung_Relais_Herber_POS5003</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">i_b_CC50_1K10DI_8_Abschaltung_Relais_Herber_2</name>
+      <name namespace="gvIO">i_b_CC50_1K10DI_8_Abschaltung_Relais_Herber_POS5021</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -3834,7 +4272,7 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvIO">o_b_CC50_1K3DO_6_Reserve</name>
+      <name namespace="gvIO">o_b_CC50_1K3DO_6_Reset_Bedienerschutz_A4_M54</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -8328,6 +8766,13 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvZP_GML">gc_str_IPv4_ZP</name>
+      <baseType>STRING</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
       <name namespace="gvZP_GML">gc_str_ModuleName_M50</name>
       <baseType>STRING</baseType>
       <attributes>
@@ -8649,71 +9094,190 @@
       <baseType>stc_ProdData</baseType>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_IN">i_a_by_PpInArr</name>
-      <baseType>ARRAY [1..200] OF BYTE</baseType>
+      <name namespace="gvKomm_M61">o_stc_Send_Data</name>
+      <baseType>stc_Send_Data_M61</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_IN">g_b_CentralAutomaticStartRequest_M61</name>
+      <name namespace="gvKomm_M61">i_stc_Receive_Data</name>
+      <baseType>stc_Receive_Data_M61</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M61">g_b_CentralAutomaticStartRequest_M61</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_IN">g_b_CentralAutomaticStopRequest_M61</name>
+      <name namespace="gvKomm_M61">g_b_CentralAutomaticStopRequest_M61</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_IN">g_b_CentralResetRequest_M61</name>
+      <name namespace="gvKomm_M61">g_b_CentralResetRequest_M61</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_IN">g_b_CentralMessageConfirmRequest_M61</name>
+      <name namespace="gvKomm_M61">g_b_CentralMessageConfirmRequest_M61</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_IN">g_b_ModuleLampAPult1_M61</name>
+      <name namespace="gvKomm_M61">g_b_ModuleLampAPult1_M61</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_IN">g_b_ModuleLampAPult2_M61</name>
+      <name namespace="gvKomm_M61">g_b_ModuleLampAPult2_M61</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_IN">g_b_ModuleLampAPult3_M61</name>
+      <name namespace="gvKomm_M61">g_b_ModuleLampAPult3_M61</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_OUT">o_a_by_PpOutArr</name>
-      <baseType>ARRAY [1..200] OF BYTE</baseType>
+      <name namespace="gvKomm_M54">o_stc_Send_Data</name>
+      <baseType>stc_Send_Data_M54</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvPP_OUT">o_stc_InterfaceLogToRob</name>
-      <baseType>stc_InterfaceLogToRob</baseType>
+      <name namespace="gvKomm_M54">i_stc_Receive_Data</name>
+      <baseType>stc_Receive_Data_M54</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Zu1VorbereitungAktiv</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Zu1FreigabeBearbeitung</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Zu1Stau</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Zu1ProduktNio</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Zu1Leer</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Deckeln1Pos5201VorbereitungAktiv</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Deckeln1Pos5201FreigabeBearbeitung</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Deckeln2Pos5221VorbereitungAktiv</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_Deckeln2Pos5221FreigabeBearbeitung</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_CentralAutomaticStartRequest_M54</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_CentralAutomaticStopRequest_M54</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_CentralResetRequest_M54</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_CentralMessageConfirmRequest_M54</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_ModuleLampAPult1_M54</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_ModuleLampAPult2_M54</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvKomm_M54">g_b_ModuleLampAPult3_M54</name>
+      <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
@@ -8922,6 +9486,20 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
+      <name namespace="gvM50_i1_GFT">g_fb_ServoAxisHubLiftPos5003</name>
+      <baseType>AXIS_REF</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM50_i1_GFT">g_fb_ServoAxisHubLiftPos5021</name>
+      <baseType>AXIS_REF</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
       <name namespace="gvM50_i1_GFT">gp_stc_ProdDatAufnahmeplatzPos5001</name>
       <baseType>stc_ProdData</baseType>
       <attributes>
@@ -9027,7 +9605,7 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvM50_i1_GFT">gp_stc_DummyPalDat</name>
+      <name namespace="gvM50_i1_GFT">gp_stc_DummyProdDat</name>
       <baseType>stc_ProdData</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -9036,6 +9614,13 @@
     <globalVariable isGlobal="True">
       <name namespace="gvM50_i1_GFT">gp_stc_ClrProdDat</name>
       <baseType>stc_ProdData</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM50_i1_GFT">gp_b_Urloeschen</name>
+      <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
@@ -9055,6 +9640,13 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM50_i1_GFT">gp_i_AccRollbahn</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM50_i1_GFT">gp_i_VelGurtband</name>
       <baseType>INT</baseType>
       <attributes>
@@ -9063,6 +9655,13 @@
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM50_i1_GFT">gp_i_VelSlowGurtband</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM50_i1_GFT">gp_i_AccGurtband</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -9106,6 +9705,20 @@
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM50_i1_GFT">gp_t_DelLiftInPos</name>
       <baseType>TIME</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvM50_i1_GFT">gc_stc_SettingsServoAxisLiftPOS5003</name>
+      <baseType>stc_FxNCSettings</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvM50_i1_GFT">gc_stc_SettingsServoAxisLiftPOS5021</name>
+      <baseType>stc_FxNCSettings</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
@@ -9167,6 +9780,20 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
+      <name namespace="gvM51_i2_GFT">g_fb_ServoAxisPusherPos5105</name>
+      <baseType>AXIS_REF</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM51_i2_GFT">gp_b_Etikett_entfernen_aktiv</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
       <name namespace="gvM51_i2_GFT">gp_stc_ProdDatAufnahmeplatzPos5101</name>
       <baseType>stc_ProdData</baseType>
       <attributes>
@@ -9215,6 +9842,13 @@
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM51_i2_GFT">gp_b_Urloeschen</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM51_i2_GFT">gp_i_VelRollbahn</name>
       <baseType>INT</baseType>
@@ -9230,6 +9864,13 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM51_i2_GFT">gp_i_AccRollbahn</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM51_i2_GFT">gp_i_VelGurtband</name>
       <baseType>INT</baseType>
       <attributes>
@@ -9238,6 +9879,13 @@
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM51_i2_GFT">gp_i_VelSlowGurtband</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM51_i2_GFT">gp_i_AccGurtband</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -9281,6 +9929,41 @@
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM51_i2_GFT">gp_t_DelLiftInPos</name>
       <baseType>TIME</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvM51_i2_GFT">gc_stc_SettingsServoAxisPusherPOS5105</name>
+      <baseType>stc_FxNCSettings</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM51_i2_GFT">g_r_PusherPOS5105Open</name>
+      <baseType>REAL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">lr_IB_Pos1</name>
+      <baseType>LREAL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">lr_IB_Pos2</name>
+      <baseType>LREAL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">lr_IB_Pos3</name>
+      <baseType>LREAL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
@@ -9496,6 +10179,20 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
+      <name namespace="gvM52_i3_GFT">g_fb_ServoAxisPusherPos5201</name>
+      <baseType>AXIS_REF</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM52_i3_GFT">g_fb_ServoAxisPusherPos5221</name>
+      <baseType>AXIS_REF</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
       <name namespace="gvM52_i3_GFT">gp_stc_ProdDatBlumPos5200</name>
       <baseType>stc_ProdData</baseType>
       <attributes>
@@ -9615,13 +10312,6 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvM52_i3_GFT">gp_b_Urloeschen</name>
-      <baseType>BOOL</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True">
       <name namespace="gvM52_i3_GFT">gp_stc_DummyProdDat</name>
       <baseType>stc_ProdData</baseType>
       <attributes>
@@ -9631,6 +10321,13 @@
     <globalVariable isGlobal="True">
       <name namespace="gvM52_i3_GFT">gp_stc_ClrProdDat</name>
       <baseType>stc_ProdData</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM52_i3_GFT">gp_b_Urloeschen</name>
+      <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
@@ -9650,6 +10347,13 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">gp_i_AccRollbahn</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM52_i3_GFT">gp_i_VelGurtband</name>
       <baseType>INT</baseType>
       <attributes>
@@ -9658,6 +10362,13 @@
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM52_i3_GFT">gp_i_VelSlowGurtband</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">gp_i_AccGurtband</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -9701,6 +10412,48 @@
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM52_i3_GFT">gp_t_DelLiftInPos</name>
       <baseType>TIME</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">gc_ui_Ueberdruecken</name>
+      <baseType>UINT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">gc_ui_Grenzwertuerblaenge</name>
+      <baseType>UINT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">gc_stc_SettingsServoAxisPusherPOS5201</name>
+      <baseType>stc_FxNCSettings</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">gc_stc_SettingsServoAxisPusherPOS5221</name>
+      <baseType>stc_FxNCSettings</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">g_r_PusherPOS5201Open</name>
+      <baseType>REAL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM52_i3_GFT">g_r_PusherPOS5221Open</name>
+      <baseType>REAL</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
@@ -9789,29 +10542,29 @@
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM53_i4_PFT">gp_b_Palette_stapeln</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM53_i4_PFT">gp_b_LeerfahrenRuesten</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM53_i4_PFT">gp_b_Urloeschen</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM53_i4_PFT">gp_i_VelKettenfoerderer</name>
-      <baseType>INT</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvM53_i4_PFT">gp_i_VelRollbahn</name>
-      <baseType>INT</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvM53_i4_PFT">gp_i_VelSlowKettenfoerderer</name>
-      <baseType>INT</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvM53_i4_PFT">gp_i_VelSlowRollbahn</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -9825,7 +10578,7 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvM53_i4_PFT">gp_i_AccRollbahn</name>
+      <name namespace="gvM53_i4_PFT">gp_i_VelSlowKettenfoerderer</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -9833,6 +10586,27 @@
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM53_i4_PFT">gp_i_AccSlowKettenfoerderer</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM53_i4_PFT">gp_i_VelRollbahn</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM53_i4_PFT">gp_i_AccRollbahn</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM53_i4_PFT">gp_i_VelSlowRollbahn</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -10042,7 +10816,7 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvM53_i4_PFT">g_b_M53_213_M1DI_4_Reserve</name>
+      <name namespace="gvM53_i4_PFT">g_b_M53_213_M1DI_4_Pal_belegt</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -10280,20 +11054,6 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
-      <name namespace="gvM60_i5_PFT">g_b_LeerfahrenRuesten</name>
-      <baseType>BOOL</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True">
-      <name namespace="gvM60_i5_PFT">g_i_PalettentypSafe</name>
-      <baseType>INT</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True">
       <name namespace="gvM60_i5_PFT">g_b_Pp1FalschePalette</name>
       <baseType>BOOL</baseType>
       <attributes>
@@ -10323,6 +11083,20 @@
     </globalVariable>
     <globalVariable isGlobal="True">
       <name namespace="gvM60_i5_PFT">i_i_DewId_M60</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM60_i5_PFT">gp_b_LeerfahrenRuesten</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM60_i5_PFT">gp_i_PalettentypSafe</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -10405,29 +11179,15 @@
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="gvM60_i5_PFT">gp_b_Urloeschen</name>
+      <baseType>BOOL</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM60_i5_PFT">gp_i_VelKettenfoerderer</name>
-      <baseType>INT</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvM60_i5_PFT">gp_i_VelRollbahn</name>
-      <baseType>INT</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvM60_i5_PFT">gp_i_VelSlowKettenfoerderer</name>
-      <baseType>INT</baseType>
-      <attributes>
-        <attribute name="qualified_only" />
-      </attributes>
-    </globalVariable>
-    <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvM60_i5_PFT">gp_i_VelSlowRollbahn</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -10441,7 +11201,7 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvM60_i5_PFT">gp_i_AccRollbahn</name>
+      <name namespace="gvM60_i5_PFT">gp_i_VelSlowKettenfoerderer</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -10449,6 +11209,27 @@
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
       <name namespace="gvM60_i5_PFT">gp_i_AccSlowKettenfoerderer</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM60_i5_PFT">gp_i_VelRollbahn</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM60_i5_PFT">gp_i_AccRollbahn</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" hasAssignment="True">
+      <name namespace="gvM60_i5_PFT">gp_i_VelSlowRollbahn</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -11456,7 +12237,7 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" hasAssignment="True">
-      <name namespace="gvSYS">g_b_UserSafetyOKDepal</name>
+      <name namespace="gvSYS">g_b_UserSafetyOkDepal</name>
       <baseType>BOOL</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -13240,6 +14021,18 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True">
+      <name namespace="ix_variables">_str_ix_send_data_printer</name>
+      <baseType>STRING(255)</baseType>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="ix_variables">_str_ix_rec_data_printer</name>
+      <baseType>STRING(255)</baseType>
+    </globalVariable>
+    <globalVariable isGlobal="True">
+      <name namespace="ix_variables">_str_ix_Auftragsnummer_test</name>
+      <baseType>STRING(25)</baseType>
+    </globalVariable>
+    <globalVariable isGlobal="True">
       <name namespace="scDbgGlobal_Configuration">_b_scDbg_updDesc_IsActive</name>
       <baseType>BOOL</baseType>
     </globalVariable>
@@ -13562,175 +14355,238 @@
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretSuccess</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetSuccess</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretFailed</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetFailed</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretErrNotimplemented</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetErrNotimplemented</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretErrAutoinactive</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetErrAutoInactive</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretErrExtcmdinactive</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetErrExtCmdInactive</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretErrInvalidCompitemno</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetErrInvalidCompItemNo</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretErrInvalidItemcmd</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetErrInvalidItemCmd</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretErrInvalidItemtype</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetErrInvalidItemType</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CmdretErrParamcheck</name>
+      <name namespace="gvFxExtCmd">gc_i_CmdRetErrParamCheck</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_MaxCmdparamcount</name>
+      <name namespace="gvFxExtCmd">gc_i_MaxCmdParamCount</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_MaxCompitemcount</name>
+      <name namespace="gvFxExtCmd">gc_i_MaxCompItemCount</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemtypeUniversal</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemTypeUniversal</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemtypeMot</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemTypeMot</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemtypeCyl</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemTypeCyl</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemtypeVac</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemTypeVac</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemMotCmdFw</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemTypeAxis</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemMotCmdBw</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemMotCmdFw</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemMotCmdStop</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemMotCmdBw</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemCylCmdIdle</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemMotCmdStop</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemCylCmdOut</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemCylCmdIdle</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemCylCmdIn</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemCylCmdOut</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemCylCmdNopressure</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemCylCmdIn</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemVacCmdOff</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemCylCmdNoPressure</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemVacCmdSuck</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemVacCmdOff</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
       </attributes>
     </globalVariable>
     <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
-      <name namespace="gvFxExtCmd">gc_i_CompitemVacCmdBlow</name>
+      <name namespace="gvFxExtCmd">gc_i_CompItemVacCmdSuck</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemVacCmdBlow</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemAxisCmdReset</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemAxisCmdMoveRef</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemAxisCmdFw</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemAxisCmdBw</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemAxisCmdMoveAbs</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemAxisCmdMoveRel</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemAxisCmdMoveTorque</name>
+      <baseType>INT</baseType>
+      <attributes>
+        <attribute name="qualified_only" />
+      </attributes>
+    </globalVariable>
+    <globalVariable isGlobal="True" isConstant="True" hasAssignment="True">
+      <name namespace="gvFxExtCmd">gc_i_CompItemAxisCmdStop</name>
       <baseType>INT</baseType>
       <attributes>
         <attribute name="qualified_only" />
@@ -14553,7 +15409,7 @@
     </globalVariable>
   </globalVariables>
   <programs>
-    <program name="p_groupManagement_APP">
+    <program name="p_GroupManagement_APP">
       <subElements>
         <subelement name="o_b_LogLeer" type="BOOL" />
         <subelement name="o_b_LogPp1Leer" type="BOOL" />
@@ -14574,12 +15430,14 @@
       <subElements>
         <subelement name="o_b_CentralAutomaticStartRequest" type="BOOL" />
         <subelement name="o_b_CentralAutomaticStopRequest" type="BOOL" />
+        <subelement name="o_b_CentralResetRequest" type="BOOL" />
         <subelement name="o_b_CentralMessageConfirmRequest" type="BOOL" />
       </subElements>
     </program>
     <program name="p_broadcastDataToOtherRT" />
     <program name="p_KommBlum" />
-    <program name="p_KommRob">
+    <program name="p_Komm_M54" />
+    <program name="p_Komm_M61">
       <subElements>
         <subelement name="i_b_Zu1VorbereitungAktiv" type="BOOL" />
         <subelement name="i_b_Zu1FreigabeBearbeitung" type="BOOL" />
@@ -14622,9 +15480,15 @@
         <subelement name="io_gml_dataSet" type="tGmlStruct" />
       </subElements>
     </program>
+    <program name="p_M50_773_VTK_HubLift_Foerderer_Pos5003_AXIS">
+      <subElements>
+        <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
+        <subelement name="io_gml_dataSet" type="tGmlStruct" />
+      </subElements>
+    </program>
     <program name="p_M50_773_HubLift_Foerderer_Pos5003">
       <subElements>
-        <subelement name="i_fb_HubLiftFoerderer" type="GftHubFoerderer" />
+        <subelement name="i_fb_HubLiftFoerderer" type="GftServoHubFoerderer" />
       </subElements>
     </program>
     <program name="p_M50_774_sM1_Eckumsetzer_Pos5004_HUB">
@@ -14757,9 +15621,15 @@
         <subelement name="io_gml_dataSet" type="tGmlStruct" />
       </subElements>
     </program>
+    <program name="p_M50_77l_VTK_HubLift_Eckumsetzer_Pos5021_AXIS">
+      <subElements>
+        <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
+        <subelement name="io_gml_dataSet" type="tGmlStruct" />
+      </subElements>
+    </program>
     <program name="p_M50_77l_HubLift_Eckumsetzer_Pos5021">
       <subElements>
-        <subelement name="i_fb_HubLiftEckumsetzer" type="GftEckumsetzer" />
+        <subelement name="i_fb_HubLiftEckumsetzer" type="GftServoHubEckumsetzer" />
       </subElements>
     </program>
     <program name="p_M50_77m_sM1_Eckumsetzer_Pos5022_HUB">
@@ -14819,10 +15689,30 @@
       <subElements>
         <subelement name="o_b_CentralAutomaticStartRequest" type="BOOL" />
         <subelement name="o_b_CentralAutomaticStopRequest" type="BOOL" />
+        <subelement name="o_b_CentralResetRequest" type="BOOL" />
         <subelement name="o_b_CentralMessageConfirmRequest" type="BOOL" />
       </subElements>
     </program>
+    <program name="p_posTransport_ZpointUi_M50" />
     <program name="p_GroupManagement_M51" />
+    <program name="p_M51_Bps2Printer">
+      <subElements>
+        <subelement name="io_parameterStructure" type="tPS_bps2_printer_GML_S" />
+        <subelement name="io_Gml_DataSet" type="tGmlStruct" />
+      </subElements>
+    </program>
+    <program name="p_M51_BpsPrinter">
+      <subElements>
+        <subelement name="l_fb_printer" type="fb_BpsPrinter" />
+        <subelement name="l_udi_occ" type="UDINT" />
+      </subElements>
+    </program>
+    <program name="p_M51_Etikettendrucker">
+      <subElements>
+        <subelement name="io_parameterStructure" type="tPS_printer_legi_air_4050E_US" />
+        <subelement name="io_Gml_DataSet" type="tGmlStruct" />
+      </subElements>
+    </program>
     <program name="p_M51_771_sM1_Aufnahmeplatz_Pos5101_RB">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
@@ -14873,9 +15763,16 @@
         <subelement name="io_gml_dataSet" type="tGmlStruct" />
       </subElements>
     </program>
+    <program name="p_M51_775_VTK_Abnahmeband_Pos5105_AXIS">
+      <subElements>
+        <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
+        <subelement name="io_gml_dataSet" type="tGmlStruct" />
+      </subElements>
+    </program>
     <program name="p_M51_775_Abnahmeband_Pos5105">
       <subElements>
         <subelement name="i_fb_Abnahmeband" type="GftAufAbnahmeplatz" />
+        <subelement name="i_fb_ServoPusher" type="GftServoPusher" />
       </subElements>
     </program>
     <program name="p_i2_GML_Programs" />
@@ -14912,10 +15809,12 @@
       <subElements>
         <subelement name="o_b_CentralAutomaticStartRequest" type="BOOL" />
         <subelement name="o_b_CentralAutomaticStopRequest" type="BOOL" />
+        <subelement name="o_b_CentralResetRequest" type="BOOL" />
         <subelement name="o_b_CentralMessageConfirmRequest" type="BOOL" />
       </subElements>
     </program>
-    <program name="p_groupManagement_M52">
+    <program name="p_posTransport_ZpointUi_M51" />
+    <program name="p_GroupManagement_M52">
       <subElements>
         <subelement name="o_b_LogZu1Leer" type="BOOL" />
         <subelement name="o_b_LogZu2Leer" type="BOOL" />
@@ -14944,9 +15843,16 @@
         <subelement name="io_gml_dataSet" type="tGmlStruct" />
       </subElements>
     </program>
+    <program name="p_M52_771_VTK_Foerderer_Pos5201_AXIS">
+      <subElements>
+        <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
+        <subelement name="io_gml_dataSet" type="tGmlStruct" />
+      </subElements>
+    </program>
     <program name="p_M52_771_Foerderer_Pos5201">
       <subElements>
         <subelement name="i_fb_Foerderer" type="GftFoerderer" />
+        <subelement name="i_fb_ServoPusher" type="GftServoPusher" />
       </subElements>
     </program>
     <program name="p_M52_772_sM3_Foerderer_Pos5202_RB">
@@ -15067,9 +15973,16 @@
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
+    <program name="p_M52_77l_VTK_Foerderer_Pos5221_AXIS">
+      <subElements>
+        <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
+        <subelement name="io_Gml_DataSet" type="tGmlStruct" />
+      </subElements>
+    </program>
     <program name="p_M52_77l_Foerderer_Pos5221">
       <subElements>
         <subelement name="i_fb_Foerderer" type="GftFoerderer" />
+        <subelement name="i_fb_ServoPusher" type="GftServoPusher" />
       </subElements>
     </program>
     <program name="p_M52_77m_sM1_Eckumsetzer_Pos5222_HUB">
@@ -15168,14 +16081,15 @@
       <subElements>
         <subelement name="o_b_CentralAutomaticStartRequest" type="BOOL" />
         <subelement name="o_b_CentralAutomaticStopRequest" type="BOOL" />
+        <subelement name="o_b_CentralResetRequest" type="BOOL" />
         <subelement name="o_b_CentralMessageConfirmRequest" type="BOOL" />
       </subElements>
     </program>
-    <program name="p_groupManagement_M53">
+    <program name="p_posTransport_ZpointUi_M52" />
+    <program name="p_GroupManagement_M53">
       <subElements>
         <subelement name="o_b_LogLeer" type="BOOL" />
-        <subelement name="o_b_LogPp1Leer" type="BOOL" />
-        <subelement name="o_b_LogPp2Leer" type="BOOL" />
+        <subelement name="o_b_LogDp1Leer" type="BOOL" />
       </subElements>
     </program>
     <program name="p_M53_210_sM1_Aufgabeplatz_Pos5301_RB">
@@ -15225,7 +16139,7 @@
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M53_213_sM2_Depalettierplatz_Pos5303_KB">
+    <program name="p_M53_213_sM2_Depalettierplatz_Pos5303_KF">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
@@ -15240,9 +16154,15 @@
     <program name="p_M53_213_Depalettierplatz_Pos5303">
       <subElements>
         <subelement name="i_fb_Depalettierplatz" type="PftEckumsetzerSEW" />
+        <subelement name="i_fb_DepalettierplatzLogik" type="fbPalLogik" />
+        <subelement name="o_b_RcPalInPosDp1" type="BOOL" />
+        <subelement name="o_b_RcWsEnableDp1" type="BOOL" />
+        <subelement name="o_b_RcPalDoneDp1" type="BOOL" />
+        <subelement name="o_b_RcManPalChangeReqDp1" type="BOOL" />
+        <subelement name="o_b_RcManPalChangeEndDp1" type="BOOL" />
       </subElements>
     </program>
-    <program name="p_M53_215_sM1_Palettenspender_Pos5304_KF">
+    <program name="p_M53_215_sM1_Palettenspender_Pos5304_RB">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
@@ -15299,29 +16219,31 @@
       <subElements>
         <subelement name="o_b_CentralAutomaticStartRequest" type="BOOL" />
         <subelement name="o_b_CentralAutomaticStopRequest" type="BOOL" />
+        <subelement name="o_b_CentralResetRequest" type="BOOL" />
         <subelement name="o_b_CentralMessageConfirmRequest" type="BOOL" />
       </subElements>
     </program>
-    <program name="p_groupManagement_M60">
+    <program name="p_posTransport_ZpointUi_M53" />
+    <program name="p_GroupManagement_M60">
       <subElements>
         <subelement name="o_b_LogLeer" type="BOOL" />
         <subelement name="o_b_LogPp1Leer" type="BOOL" />
         <subelement name="o_b_LogPp2Leer" type="BOOL" />
       </subElements>
     </program>
-    <program name="p_M60_210_sM1_Palettenspender_Pos6001_KF">
+    <program name="p_M60_210_sM1_Palettenspender_Pos6001_RB">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_211_sM1_Palettenspender_Pos6001_MotorHub">
+    <program name="p_M60_210_sM2_Palettenspender_Pos6001_MotorHub">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_211_VTK_Palettenspender_Pos6001_Klammerhub">
+    <program name="p_M60_210_VTK_Palettenspender_Pos6001_Klammerhub">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
@@ -15385,19 +16307,19 @@
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_216_VTK1_Palettierplatz_Pos6011_Stopper">
+    <program name="p_M60_216_STO_Palettierplatz_Pos6011_Stopper">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_216_VTK2_Palettierplatz_Pos6011_Zentrierstation">
+    <program name="p_M60_216_HOZ_Palettierplatz_Pos6011_Zentrierstation">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_216_VTK3_Palettierplatz_Pos6011_Anschlagwand">
+    <program name="p_M60_216_HOZ_Palettierplatz_Pos6011_Anschlagwand">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
@@ -15422,7 +16344,7 @@
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_219_sM2_Abnahmeplatz_Pos6012_Schnellauftor">
+    <program name="p_M60_219_sM2_Abnahmeplatz_Pos6012_SLT">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
@@ -15474,19 +16396,19 @@
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_223_VTK1_Palettierplatz_Pos6021_Stopper">
+    <program name="p_M60_223_STO_Palettierplatz_Pos6021_Stopper">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_223_VTK2_Palettierplatz_Pos6021_Zentrierung">
+    <program name="p_M60_223_HOZ_Palettierplatz_Pos6021_Zentrierung">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_223_VTK3_Palettierplatz_Pos6021_Anschlagwand">
+    <program name="p_M60_223_HOZ_Palettierplatz_Pos6021_Anschlagwand">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
@@ -15511,7 +16433,7 @@
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
-    <program name="p_M60_226_sM1_Abnahmeplatz_Pos6022_Schnaellauftor">
+    <program name="p_M60_226_sM1_Abnahmeplatz_Pos6022_SLT">
       <subElements>
         <subelement name="io_ParameterStructure" type="tPS_FxExtCmdCompItem_UR" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
@@ -15535,14 +16457,44 @@
       </subElements>
     </program>
     <program name="p_i5_GML_Programs" />
+    <program name="p_i5_handling">
+      <subElements>
+        <subelement name="iDv_b_firstScan" type="ARRAY [1..17] OF BOOL" />
+        <subelement name="i_ptb_callPermission" type="POINTER TO BOOL" />
+        <subelement name="i_ptb_resetReady" type="POINTER TO BOOL" />
+        <subelement name="i_ptui_functionReady_Counter" type="POINTER TO UINT" />
+        <subelement name="i_ptui_functionReady_Counter_initialHandlingAndHandling" type="POINTER TO UINT" />
+        <subelement name="i_ptb_gmlBreak" type="POINTER TO BOOL" />
+        <subelement name="i_ptb_NoGmlStepActive" type="POINTER TO BOOL" />
+        <subelement name="i_ptb_Automatic" type="POINTER TO BOOL" />
+        <subelement name="i_ptb_StepForward" type="POINTER TO BOOL" />
+        <subelement name="i_ptb_ProgramStop" type="POINTER TO BOOL" />
+        <subelement name="i_pti_GMLStop_causedByProgramstopError" type="POINTER TO INT" />
+        <subelement name="i_ptb_ResetSswFunctions" type="POINTER TO BOOL" />
+        <subelement name="i_ptb_InitHandlingReady" type="POINTER TO BOOL" />
+        <subelement name="i_i_MaxLoops" type="INT" />
+        <subelement name="i_i_liveAnalysisIndex" type="INT" />
+        <subelement name="i_pti_stepInfosPointer" type="POINTER TO INT" />
+        <subelement name="i_pt_stepInfos" type="POINTER TO tLiveAnalysisInterfaceStep" />
+        <subelement name="i_i_nbOfStepInfos" type="INT" />
+        <subelement name="i_b_LA_isActivated" type="BOOL" />
+        <subelement name="o_b_modify_ChanWoSfWoAuto" type="BOOL" />
+        <subelement name="o_b_callGmlDrawingInEC" type="BOOL" />
+        <subelement name="o_str_nameOfDrawing" type="STRING" />
+        <subelement name="o_dw_CheckSum" type="DWORD" />
+        <subelement name="o_str5_TCS" type="STRING" />
+      </subElements>
+    </program>
     <program name="p_flx_ZP_ParameterManagement_M60" />
     <program name="p_OperationModeSelection_i5">
       <subElements>
         <subelement name="o_b_CentralAutomaticStartRequest" type="BOOL" />
         <subelement name="o_b_CentralAutomaticStopRequest" type="BOOL" />
+        <subelement name="o_b_CentralResetRequest" type="BOOL" />
         <subelement name="o_b_CentralMessageConfirmRequest" type="BOOL" />
       </subElements>
     </program>
+    <program name="p_posTransport_ZpointUi_M60" />
     <program name="Main" />
     <program name="p_SYS_EtcDiag" />
     <program name="p_SYS_General">
@@ -15552,11 +16504,24 @@
     </program>
     <program name="p_SYS_OpcUA" />
     <program name="p_SYS_ProcessInfo" />
+    <program name="p_Example_BpsGetLabelData" />
+    <program name="p_Example_BpsPrinter">
+      <subElements>
+        <subelement name="l_fb_printer" type="fb_BpsPrinter" />
+        <subelement name="l_udi_occ" type="UDINT" />
+      </subElements>
+    </program>
     <program name="p_Mx_xxx_KukaRobot">
       <subElements>
         <subelement name="io_parameterStructure" type="tPS_KukaRobot_KRC5_US" />
         <subelement name="io_Gml_DataSet" type="tGmlStruct" />
         <subelement name="o_b_Roboter_bei_TSx" type="BOOL" />
+      </subElements>
+    </program>
+    <program name="p_Mxx_Etikettendrucker">
+      <subElements>
+        <subelement name="io_parameterStructure" type="tPS_printer_legi_air_4050E_US" />
+        <subelement name="io_Gml_DataSet" type="tGmlStruct" />
       </subElements>
     </program>
     <program name="p_i6_GML_Programs" />
