@@ -1,0 +1,178 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_bps2TypeRef_getOrderData_answer" Id="{58654787-026d-46bb-bdc9-9dc302ec32e5}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_bps2TypeRef_getOrderData_answer
+(*
+short description	:	BPS2 (BypassProcessingService JSON) - Variant get order data reflection table answer
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib, JSON, BPS JSON
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion generiert eine Datentyp Reflexions Tabelle für den unten angegebenen Datentyp (l_pt_refSymbolPtr). Die Tabelle
+	wird dann unter "o_typeReflectionTable" ausgegeben.
+	
+Anwendung:
+----------
+	Baustein aufrufen (Task oder konkurrierender Aufruf aus mehreren Tasks ist egeal). Bei erfolgreicher ausführung ist "o_b_done" TRUE.	
+
+*)
+VAR_OUTPUT CONSTANT
+
+	oc_ui_nbOfElementsTypeReflectionTable	:UINT := 23;
+	
+END_VAR
+
+VAR_OUTPUT
+	
+	o_b_done							:BOOL;
+	o_uxi_myOnlineChangeCount	:UDINT := 65535;
+	o_typeReflectionTable		:ARRAY[1..oc_ui_nbOfElementsTypeReflectionTable] OF tJsonReflectionSymbol;
+	
+END_VAR
+
+VAR
+	
+	l_pt_refSymbolPtr				:POINTER TO tBps2_getOrderData_answer;
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF o_uxi_myOnlineChangeCount <> _AppInfo.OnlineChangeCnt THEN
+	
+	o_typeReflectionTable[1].str_symbol	:= 'AK';
+	o_typeReflectionTable[1].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[1].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.order));
+	o_typeReflectionTable[1].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.order);
+	
+	o_typeReflectionTable[2].str_symbol	:= 'AS';
+	o_typeReflectionTable[2].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[2].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.orderStatus));
+	o_typeReflectionTable[2].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.orderStatus);
+
+	o_typeReflectionTable[3].str_symbol	:= 'MA';
+	o_typeReflectionTable[3].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[3].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.machine));
+	o_typeReflectionTable[3].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.machine);	
+	
+	o_typeReflectionTable[4].str_symbol	:= 'BM';
+	o_typeReflectionTable[4].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[4].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.productionEquipment));
+	o_typeReflectionTable[4].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.productionEquipment);	
+	
+	o_typeReflectionTable[5].str_symbol	:= 'PN';
+	o_typeReflectionTable[5].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[5].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.manufacturingSpecificationPlan));
+	o_typeReflectionTable[5].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.manufacturingSpecificationPlan);
+	
+	o_typeReflectionTable[6].str_symbol	:= 'PI';
+	o_typeReflectionTable[6].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[6].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.manufacturingSpecificationPlanIndex));
+	o_typeReflectionTable[6].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.manufacturingSpecificationPlanIndex);
+	
+	o_typeReflectionTable[7].str_symbol	:= 'FN';
+	o_typeReflectionTable[7].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[7].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.bindingNumber));
+	o_typeReflectionTable[7].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.bindingNumber);
+
+	o_typeReflectionTable[8].str_symbol	:= 'ID';
+	o_typeReflectionTable[8].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[8].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.itemNumber));
+	o_typeReflectionTable[8].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.itemNumber);	
+
+	o_typeReflectionTable[9].str_symbol	:= 'IC';
+	o_typeReflectionTable[9].valueType	:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[9].ui_offset	:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.itemNumberCode));
+	o_typeReflectionTable[9].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.itemNumberCode);		
+	
+	o_typeReflectionTable[10].str_symbol	:= 'KT';
+	o_typeReflectionTable[10].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[10].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.shortText));
+	o_typeReflectionTable[10].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.shortText);
+
+	o_typeReflectionTable[11].str_symbol	:= 'SP';
+	o_typeReflectionTable[11].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[11].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.plcText));
+	o_typeReflectionTable[11].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.plcText);	
+
+	o_typeReflectionTable[12].str_symbol	:= 'CR';
+	o_typeReflectionTable[12].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[12].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.relevantBatch));
+	o_typeReflectionTable[12].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.relevantBatch);
+	
+	o_typeReflectionTable[13].str_symbol	:= 'PP';
+	o_typeReflectionTable[13].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[13].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.productionPanningNumber));
+	o_typeReflectionTable[13].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.productionPanningNumber);
+
+	o_typeReflectionTable[14].str_symbol	:= 'VW';
+	o_typeReflectionTable[14].valueType		:= enJsonReflectionValueType.jsonRVT_integer;
+	o_typeReflectionTable[14].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.di_orderQuantity));
+	o_typeReflectionTable[14].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.di_orderQuantity);	
+	
+	o_typeReflectionTable[15].str_symbol	:= 'GU';
+	o_typeReflectionTable[15].valueType		:= enJsonReflectionValueType.jsonRVT_integer;
+	o_typeReflectionTable[15].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.di_goodParts));
+	o_typeReflectionTable[15].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.di_goodParts);
+	
+	o_typeReflectionTable[16].str_symbol	:= 'AU';
+	o_typeReflectionTable[16].valueType		:= enJsonReflectionValueType.jsonRVT_integer;
+	o_typeReflectionTable[16].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.di_rejectParts));
+	o_typeReflectionTable[16].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.di_rejectParts);
+	
+	o_typeReflectionTable[17].str_symbol	:= 'NA';
+	o_typeReflectionTable[17].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[17].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.nextOrder));
+	o_typeReflectionTable[17].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.nextOrder);
+	
+	o_typeReflectionTable[18].str_symbol	:= 'NP';
+	o_typeReflectionTable[18].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[18].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.nextWorkCenter));
+	o_typeReflectionTable[18].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.nextWorkCenter);
+	
+	o_typeReflectionTable[19].str_symbol	:= 'MF';
+	o_typeReflectionTable[19].valueType		:= enJsonReflectionValueType.jsonRVT_integer;
+	o_typeReflectionTable[19].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.volumeFactor));
+	o_typeReflectionTable[19].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.volumeFactor);
+	
+	o_typeReflectionTable[20].str_symbol	:= 'PZ';
+	o_typeReflectionTable[20].valueType		:= enJsonReflectionValueType.jsonRVT_real;
+	o_typeReflectionTable[20].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.pieceTime));
+	o_typeReflectionTable[20].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.pieceTime);
+	
+	o_typeReflectionTable[21].str_symbol	:= 'RS';
+	o_typeReflectionTable[21].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[21].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.receipeStatus));
+	o_typeReflectionTable[21].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.receipeStatus);
+	
+	o_typeReflectionTable[22].str_symbol	:= 'RP';
+	o_typeReflectionTable[22].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[22].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.receipe));
+	o_typeReflectionTable[22].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.receipe);
+	
+	o_typeReflectionTable[23].str_symbol	:= 'RA';
+	o_typeReflectionTable[23].valueType		:= enJsonReflectionValueType.jsonRVT_string;
+	o_typeReflectionTable[23].ui_offset		:= LWORD_TO_UINT(ADR(l_pt_refSymbolPtr^.setupInfo));
+	o_typeReflectionTable[23].ui_size		:= SIZEOF(l_pt_refSymbolPtr^.setupInfo);
+		
+	o_uxi_myOnlineChangeCount := _AppInfo.OnlineChangeCnt;
+	
+	o_b_done := TRUE;
+	
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>
