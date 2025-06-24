@@ -1,11 +1,16 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="FxGroupManagement_V11_mod" Id="{064fd700-c716-4b4d-b62a-bb51f0ee5e66}" SpecialFunc="None">
+  <POU Name="FxGroupManagement_V12" Id="{efba12bc-960e-4571-8b0b-48b34c66fdb7}" SpecialFunc="None">
     <Declaration><![CDATA[{attribute 'reflection'} 
 (*
 ==========================================================
 Zentrales Management und Verwaltung einer Funktionsgruppe.
 ==========================================================
+
+:V12_AW_2025-06-23:
+	- Integration neues Meldungssystem
+	- Holt Meldungen aus allen registrierten Components ab (M_GetCompMessage)
+	
 
 :V11_TB_231219:
 	* Umzug Erzeugung ControlPar in A_GeneralST
@@ -65,7 +70,7 @@ Zentrales Management und Verwaltung einer Funktionsgruppe.
 
 *(c) 2017 FPT Systems GmbH*
 *)
-FUNCTION_BLOCK FxGroupManagement_V11_mod
+FUNCTION_BLOCK FxGroupManagement_V12
 VAR_INPUT
 	i_stc_CmdGroup			: stc_FxCmdGroup;
 	i_stc_CmdHand			: stc_FxCmdHand;
@@ -116,7 +121,7 @@ VAR
     {attribute 'instance-path'} 
     {attribute 'noinit'} 
 	l_str_Path			: STRING[gvLib.gc_i_InstancepathMaxLen];	//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung
-	l_a_stc_CompArr		: ARRAY[0..gvFxStdLib.gc_i_MaxCompNo] OF stc_FxComponentDesc_mod;
+	l_a_stc_CompArr		: ARRAY[0..gvParam.gc_i_MaxCompNo] OF stc_FxComponentDesc;
 	l_i_CompCount		: INT;
 
 	l_fb_MultiBoolToByte	: FxMultiBoolToByte_V2;
@@ -208,9 +213,9 @@ M_MsgWarn();
 M_GetCompMessage();
 ]]></ST>
     </Implementation>
-    <Folder Name="_Protected" Id="{0e92d6e5-d9de-4887-b8d5-b8c670017b07}" />
-    <Folder Name="_Public" Id="{c0768fb0-3732-401a-bb96-78b0bfb7ba42}" />
-    <Action Name="A_General" Id="{bc5eb40d-eef0-4f76-a197-e20d5aa5537c}">
+    <Folder Name="_Protected" Id="{b35723fd-06d8-45c0-8391-f95ae9bf3d55}" />
+    <Folder Name="_Public" Id="{d9d1b01b-1ea0-41d4-9dfb-1c1a28aaf789}" />
+    <Action Name="A_General" Id="{b1cb4014-6ef9-4b42-a5cd-045580e9335b}">
       <Implementation>
         <NWL>
           <XmlArchive>
@@ -3405,7 +3410,7 @@ COMMENT_HG 170819: Wenn Fehler erstmalig auftritt, dann wird der Handbetrieb kur
         </NWL>
       </Implementation>
     </Action>
-    <Action Name="A_GeneralST" Id="{09acc190-de89-43c9-9a8e-c0c97316e661}">
+    <Action Name="A_GeneralST" Id="{02b31b5f-fe0c-418a-b977-09d75f4e0b2b}">
       <Implementation>
         <ST><![CDATA[//V11_TB_231219: Umzug Erzeugung ControlPar in A_GeneralST, Ergänzung ControlPar mit i_RobotState, i_UserInfo
 //Zusammenstellung Funktionsgruppen-Controlpar 
@@ -3491,7 +3496,7 @@ o_stc_GroupStatusPar.b_WaitUser			:= o_b_CompWaitUser;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_SFC_Reset" Id="{18586c02-6491-46ec-bd57-cf023fa0efa7}">
+    <Action Name="A_SFC_Reset" Id="{7cdf8c9c-1291-47ad-baef-67134db2eefc}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
 //Grundstellungsfahrt/Automatik-gvFlexPack.g_b_Reset
@@ -3541,7 +3546,7 @@ l_b_GoToNextState:=FALSE;
 ]]></ST>
       </Implementation>
     </Action>
-    <Method Name="M_AutoReset" Id="{180dc9e3-4f7b-49e2-b036-1d2f792e7239}" FolderPath="_Public\">
+    <Method Name="M_AutoReset" Id="{5024027e-db79-4a81-acd6-6879c6ee7694}" FolderPath="_Public\">
       <Declaration><![CDATA[METHOD PUBLIC M_AutoReset : BOOL
 VAR_INPUT
 END_VAR
@@ -3550,7 +3555,7 @@ END_VAR
         <ST><![CDATA[l_b_AutoResetWithMethod := TRUE;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_AutoStart" Id="{46060f7c-4772-405f-a678-eec0a6d9dbb4}" FolderPath="_Public\">
+    <Method Name="M_AutoStart" Id="{e7023441-ef9b-4193-bff4-54f82d0371c9}" FolderPath="_Public\">
       <Declaration><![CDATA[METHOD PUBLIC M_AutoStart : BOOL
 VAR_INPUT
 END_VAR
@@ -3559,7 +3564,7 @@ END_VAR
         <ST><![CDATA[l_b_AutoStartWithMethod := true;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_AutoStop" Id="{c2d0399d-cb22-404e-a13f-162de69a9fff}" FolderPath="_Public\">
+    <Method Name="M_AutoStop" Id="{b91b791e-cfba-4092-9f74-b4bcfa844484}" FolderPath="_Public\">
       <Declaration><![CDATA[METHOD PUBLIC M_AutoStop : BOOL
 VAR_INPUT
 END_VAR
@@ -3568,14 +3573,14 @@ END_VAR
         <ST><![CDATA[l_b_AutoStopWithMethod := TRUE;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_Execute" Id="{65cb79a2-59dc-401b-a6b7-6ca7fe9557c7}" FolderPath="_Protected\">
+    <Method Name="M_Execute" Id="{9a834981-c9b1-4c4b-9c77-f5cfcce16ebf}" FolderPath="_Protected\">
       <Declaration><![CDATA[METHOD PROTECTED M_Execute : BOOL
 VAR
 	           l_i_I:INT;
 	           l_stc_CtlPar:stc_FxControlPar;
 END_VAR
 VAR
-	           l_ptr_fb_Comp:POINTER TO FxComponent_V2_mod;			
+	           l_ptr_fb_Comp:POINTER TO FxComponent_V3;			
 END_VAR
 
 ]]></Declaration>
@@ -3713,7 +3718,7 @@ ELSIF l_b_WrnNoOpMode THEN
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_ExtSetResetReq" Id="{7ded7a4d-9d9a-4a7b-987f-9a7fb533a374}" FolderPath="_Public\">
+    <Method Name="M_ExtSetResetReq" Id="{9ae6a93b-68fb-46bb-9ac2-a8aeb6bc5aa8}" FolderPath="_Public\">
       <Declaration><![CDATA[// Setzt einen ResetRequest über eine Methode
 METHOD PUBLIC M_ExtSetResetReq : BOOL
 ]]></Declaration>
@@ -3724,7 +3729,7 @@ l_b_ExtResetReq	:= TRUE;
 M_ExtSetResetReq := TRUE;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_GetCompMessage" Id="{b664fa14-e369-471b-b35d-a7182e1b7d88}" FolderPath="_Protected\">
+    <Method Name="M_GetCompMessage" Id="{00c6c96c-c37a-4400-bcc0-58da453bcaeb}" FolderPath="_Protected\">
       <Declaration><![CDATA[METHOD PROTECTED M_GetCompMessage : BOOL
 
 VAR
@@ -3913,7 +3918,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_GetUIConfig" Id="{80db5e49-26b2-4f12-8818-13ad54ec5bac}">
+    <Method Name="M_GetUIConfig" Id="{d7a97837-d62f-4814-9902-598408443f87}">
       <Declaration><![CDATA[METHOD M_GetUIConfig : BOOL
 VAR_INPUT
 	i_stc_Type                :e_FxUiItemType;
@@ -3939,7 +3944,7 @@ IF i_i_CompIndex<l_i_CompCount THEN
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_GetUIItemCount" Id="{a651bf94-93cf-4584-a337-56eb5f1e26fb}">
+    <Method Name="M_GetUIItemCount" Id="{a8aafed2-99a6-4fe9-b9d6-f6cd87f8dc55}">
       <Declaration><![CDATA[METHOD M_GetUIItemCount : INT
 VAR_INPUT
 	   i_i_CompIndex             :INT;
@@ -3953,22 +3958,22 @@ IF i_i_CompIndex<l_i_CompCount THEN
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InitAddComp" Id="{8b63f439-3355-4f96-81ac-3eb169950df5}">
+    <Method Name="M_InitAddComp" Id="{93f7e5c1-79fd-4325-bed9-26edfb5e1be1}">
       <Declaration><![CDATA[//----------------------------------------------------------
 //Hinzufügen einer Baugruppe.
 //Nur gültig im Initialisierungsvorgang.
 //
 METHOD M_InitAddComp : BOOL
 VAR_INPUT
-	    i_ref_fb_Comp	: REFERENCE TO FxComponent_V2_mod;	// Reference auf eine Component
+	    i_ref_fb_Comp	: REFERENCE TO FxComponent_V3;	// Reference auf eine Component
 	    i_i_CompNo		: INT;								// Component Nummer
 		 
 END_VAR
 VAR
-	    l_stc_Comp	: stc_FxComponentDesc_mod;	// Struktur der Component Beschreibung
+	    l_stc_Comp	: stc_FxComponentDesc;	// Struktur der Component Beschreibung
 END_VAR]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (l_i_CompCount < gvFxStdLib.gc_i_MaxCompNo) THEN
+        <ST><![CDATA[IF (l_i_CompCount < gvParam.gc_i_MaxCompNo) THEN
 	
 	i_ref_fb_Comp.P_CompNo := i_i_CompNo;
 	
@@ -3997,7 +4002,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InitEnd" Id="{a5163f01-65ed-4eb0-90c2-690e7d23b20f}">
+    <Method Name="M_InitEnd" Id="{e74a2d4e-9e83-467f-84f3-f6d2212dd204}">
       <Declaration><![CDATA[METHOD M_InitEnd
 ]]></Declaration>
       <Implementation>
@@ -4010,7 +4015,7 @@ l_stc_MessageControl.str_SourceId := gvMsgParams.gc_str_IdentifierGroup;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InitStart" Id="{05885a0c-78ba-4b16-b346-4cc9d885b773}">
+    <Method Name="M_InitStart" Id="{8428e51d-25ec-470c-bada-6b81d29b3ac8}">
       <Declaration><![CDATA[METHOD M_InitStart : BOOL
 
 VAR
@@ -4018,7 +4023,7 @@ VAR
 END_VAR]]></Declaration>
       <Implementation>
         <ST><![CDATA[l_i_CompCount:=0;
-FOR l_i_I :=0 TO gvFxStdLib.gc_i_MaxCompNo-1 DO
+FOR l_i_I :=0 TO gvParam.gc_i_MaxCompNo-1 DO
 	l_a_stc_CompArr[l_i_I].ptr_fb_Comp:=0;
 	l_a_stc_CompArr[l_i_I].str_Path:='';
 END_FOR
@@ -4028,7 +4033,7 @@ l_str_InitErrDetail:='';
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MessageConfirm" Id="{a6524a71-6892-4dc2-8e6d-d96a5a3a6ee5}">
+    <Method Name="M_MessageConfirm" Id="{143ca7a3-13c4-4822-807e-8761cae9c14f}">
       <Declaration><![CDATA[METHOD M_MessageConfirm : BOOL
 VAR_INPUT
 END_VAR
@@ -4037,7 +4042,7 @@ END_VAR
         <ST><![CDATA[l_b_MsgConfirmWithMethod := true;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgWarn" Id="{60d175cc-921b-4ec2-8edc-9a8717d272b2}" FolderPath="_Protected\">
+    <Method Name="M_MsgWarn" Id="{46385841-d0c4-40ff-80ea-7edfa408e6b5}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Methode für Group Warnings
 METHOD PROTECTED M_MsgWarn : BOOL
 ]]></Declaration>
@@ -4101,9 +4106,9 @@ l_fb_MessageResetReq(
 									]]></ST>
       </Implementation>
     </Method>
-    <Property Name="P_CompCount" Id="{ec3cfb56-47e9-4431-826d-15abaf0bf477}">
+    <Property Name="P_CompCount" Id="{06261cdb-9926-470e-900d-caae28af9112}">
       <Declaration><![CDATA[PROPERTY P_CompCount : INT]]></Declaration>
-      <Get Name="Get" Id="{bf1a662c-8f59-48db-9e2a-d8f6e76953aa}">
+      <Get Name="Get" Id="{124c40ee-1c40-4092-bce1-bf850eb3db26}">
         <Declaration><![CDATA[VAR
 END_VAR
 ]]></Declaration>
@@ -4112,9 +4117,9 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
-    <Property Name="P_GroupNo" Id="{75b7645d-c94b-4ff3-9ca2-5fb07c2584c8}">
+    <Property Name="P_GroupNo" Id="{ed76f528-f926-402c-84b7-b739dc772bb3}">
       <Declaration><![CDATA[PROPERTY P_GroupNo : INT]]></Declaration>
-      <Get Name="Get" Id="{4b0ed95b-5c5a-40d0-b59f-0ee43e4bbd5e}">
+      <Get Name="Get" Id="{1cb95629-f244-4033-ba11-a2ecfd4bcc68}">
         <Declaration><![CDATA[VAR
 END_VAR
 ]]></Declaration>
@@ -4122,7 +4127,7 @@ END_VAR
           <ST><![CDATA[P_GroupNo:=l_i_GroupNo;]]></ST>
         </Implementation>
       </Get>
-      <Set Name="Set" Id="{714749a5-e563-486a-b0bc-266e79eb18c5}">
+      <Set Name="Set" Id="{b40a4f0d-c84c-4868-af67-37423314a328}">
         <Declaration><![CDATA[VAR
 END_VAR
 ]]></Declaration>
@@ -4131,9 +4136,9 @@ END_VAR
         </Implementation>
       </Set>
     </Property>
-    <Property Name="P_InitOK" Id="{fa745d2c-3915-48a3-b692-62dcd7a4be62}">
+    <Property Name="P_InitOK" Id="{2e65d37c-f83e-4284-b21c-8d1c7b8f1fdf}">
       <Declaration><![CDATA[PROPERTY P_InitOK : BOOL]]></Declaration>
-      <Get Name="Get" Id="{163b90bf-44f3-41a4-9788-e2e93c43ba8e}">
+      <Get Name="Get" Id="{17f680ef-2e0b-46c2-afc8-8b70ec22d508}">
         <Declaration><![CDATA[VAR
 END_VAR
 ]]></Declaration>
@@ -4142,9 +4147,9 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
-    <Property Name="P_InstancePath" Id="{c1f92f14-210f-4ff3-9550-f7c30096ef63}">
+    <Property Name="P_InstancePath" Id="{bad00015-87e6-4a23-9234-3f21e745028a}">
       <Declaration><![CDATA[PROPERTY P_InstancePath : STRING]]></Declaration>
-      <Get Name="Get" Id="{9107bc41-d8d3-4054-9917-0bc4d3fc9a7a}">
+      <Get Name="Get" Id="{0a50bbdd-cf0a-40cf-a1c5-329553e6a7e5}">
         <Declaration><![CDATA[VAR
 END_VAR
 ]]></Declaration>
@@ -4153,5 +4158,80 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
+    <LineIds Name="FxGroupManagement_V12">
+      <LineId Id="3" Count="7" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.A_GeneralST">
+      <LineId Id="2" Count="80" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.A_SFC_Reset">
+      <LineId Id="2" Count="44" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_AutoReset">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_AutoStart">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_AutoStop">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_Execute">
+      <LineId Id="3" Count="129" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_ExtSetResetReq">
+      <LineId Id="3" Count="2" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_GetCompMessage">
+      <LineId Id="3" Count="158" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_GetUIConfig">
+      <LineId Id="3" Count="12" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_GetUIItemCount">
+      <LineId Id="3" Count="2" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_InitAddComp">
+      <LineId Id="3" Count="25" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_InitEnd">
+      <LineId Id="3" Count="5" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_InitStart">
+      <LineId Id="3" Count="7" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_MessageConfirm">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.M_MsgWarn">
+      <LineId Id="3" Count="55" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.P_CompCount.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.P_GroupNo.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.P_GroupNo.Set">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.P_InitOK.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxGroupManagement_V12.P_InstancePath.Get">
+      <LineId Id="2" Count="0" />
+    </LineIds>
   </POU>
 </TcPlcObject>

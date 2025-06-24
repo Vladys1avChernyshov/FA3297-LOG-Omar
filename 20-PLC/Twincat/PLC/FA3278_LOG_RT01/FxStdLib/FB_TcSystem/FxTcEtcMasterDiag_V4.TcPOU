@@ -1,0 +1,832 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxTcEtcMasterDiag_V4" Id="{fe63bdf6-a064-4c8d-9117-7514c743a65b}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+==========================================================
+Funktionsbaustein für die Ethercat-Busdiagnose
+==========================================================
+Überwacht und diagnostiziert den parametrierten Ethercat-Master.
+
+:V4.0_AW_2025-05-28:
+	- Erweiterung als SysComponent
+	- Anpassung der Meldungen an neues Meldungssystem
+	
+:V3.0_TB_230523:
+	- Namensänderung der globalen Variablenliste gvFxStdLib
+	- FB_EcMaster_V3 eingefügt
+
+:V2.0_HG_210408:
+	- Fehlerbereingung in FB_EcMaster (AccessViolation).
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxTcEtcMasterDiag_V4 EXTENDS FxSysComponent_V1
+VAR_INPUT
+	i_b_PcSimumode				: BOOL;		// Offline-Modus aktiv (z.B. für Debugging auf dem Entwicklungs-PC)
+	i_i_MasterIndex				: INT := 1;	// Index des zu überwachenden Ethercat-Masters
+	{attribute 'OPC.UA.DA' := '1'}
+	i_i_SlaveDiagIndex			: INT := 0;	// Index für die Anzeige von Slave-Diagnosedaten
+	{attribute 'OPC.UA.DA' := '1'}
+	i_b_ClearFrameStatistics	: BOOL;		// Counter der Frame Statistics zurücksetzen
+	{attribute 'OPC.UA.DA' := '1'}
+	i_ui_Frm0WCState			: UINT;		// Working Counter State des Ethercat-Masters (muss mit Signal 'Frm0WcState' des Ethercat-Masters verbunden werden)
+END_VAR
+VAR_OUTPUT
+	{attribute 'OPC.UA.DA' := '1'}
+	o_str_Diag			: STRING[255];	// Interne Diagnoseinfos
+	{attribute 'OPC.UA.DA' := '1'}
+	o_str_MasterName	: STRING;		// Bezeichnung des Ethercat-Masters
+	{attribute 'OPC.UA.DA' := '1'}
+	o_b_EtherCATOK		: BOOL;			// no problem on EtherCAT
+
+	{attribute 'OPC.UA.DA' := '1'}
+	o_i_DiagSequence	: INT;		// aktuelle StepSequence der EtherCat Master Diagnose				
+	{attribute 'OPC.UA.DA' := '1'}
+	o_b_DiagError		: BOOL;		// Fehler bei EtherCat Master Diagnose aktiv	
+	{attribute 'OPC.UA.DA' := '1'}
+	o_udi_DiagErrorID	: UDINT;	// Fehlernummer EtherCat Master Diagnose				
+	{attribute 'OPC.UA.DA' := '1'}
+	o_str_DiagErrorPath	: STRING;	// Pfad des auslösenden Diag-Bausteins			
+
+	{attribute 'OPC.UA.DA' := '1'}
+	o_b_ErrInit		: BOOL;	// Fehler bei Baustein-Initialisierung					
+	{attribute 'OPC.UA.DA' := '1'}
+	o_b_ErrGeneral	: BOOL;	// Allgemeiner Ethercat-Busfehler
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	o_str_MasterState	: STRING;	// Ethercat-Master state
+
+	o_stc_EcMasterDevState	: stc_FxEcMasterDevState;	// Struktur des Master Device State
+	o_stc_SlaveInfo			: stc_FxSlaveStateInfo;		// Struktur der Diagnose Informationen des ausgewählten Slave Devices
+	o_str_SlvCommState		: STRING;					// Command State des ausgewählten Slaves
+	o_stc_FrameStatistics	: stc_FxFrameStatistics;	// Struktur der EtherCat Master Frame Statistics
+
+	{attribute 'OPC.UA.DA' := '1'}
+	o_b_StartUpActive	: BOOL;
+END_VAR
+
+VAR
+	l_GetDeviceId		: IOF_GetDeviceIDs := (TMOUT := T#1S);
+	l_GetDeviceType		: IOF_GetDeviceType := (TMOUT := T#1S);
+	l_GetDeviceName		: IOF_GetDeviceName := (TMOUT := T#1S);
+	l_GetDeviceNetId	: IOF_GetDeviceNetId := (TMOUT := T#1S);
+	l_fb_EcMaster		: FB_EcMaster_V3;	
+
+	l_i_MasterCount			: INT;	// Anzahl der gefundenen Ethercat-Master
+	l_a_i_MasterIndexArr	: ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagMaster] OF INT;	// 1..X = Index of Ec Master
+	l_a_IoDeviceTypeArr		: ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagMaster] OF  IODEVICETYPES;
+	l_a_w_DeviceIdArr		: ARRAY[0..gvFxStdLib.gc_i_MaxEtcdiagMaster] OF WORD;	// 0 = Device counter, 1..X = Device ID's
+	l_a_i_DeviceIdArr2		: ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagMaster] OF INT; 				
+	l_a_DeviceNameArr		: ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagMaster] OF T_MaxString;
+	l_a_DeviceNetIdArr		: ARRAY[1..gvFxStdLib.gc_i_MaxEtcdiagMaster] OF T_AmsNetId;
+
+	l_i_State				: INT;
+	l_w_StepGetDeviceId		: WORD;
+	l_i_IdxStartUp			: INT;
+	l_i_DevIndex			: INT;
+	l_w_DeviceId			: WORD;
+	l_stc_MasterDevState	: stc_FxEcMasterDevState;	// device state split to a structure
+	l_i_CycleCounter		: INT;
+
+	l_b_WrnSlaveCount	: BOOL;
+	l_b_WrnMasterState	: BOOL;
+	l_b_WrnDevState		: BOOL;
+	l_b_WrnSlaveErr		: BOOL;
+
+	l_fb_TpClearFrameStatistics		: TP;
+	l_fb_TonCycle					: TON;
+	l_fb_TonRun						: TON;
+	l_i_Count						: INT;
+	l_i_I							: INT;
+	l_b_WrnFrameWorkingCounter		: BOOL;
+	l_b_HcSlaveDisconnected			: BOOL;
+	
+	// Messages
+	// Infos
+	l_fb_MessageStartUpActiveInfo		: FxMessage_V1;	// StartUp läuft
+	// Warnungen
+	l_fb_MessageSlaveCountWarn				: FxMessage_V1;	// Anzahl der Ethercat-Slaves nicht korrekt
+	l_fb_MessageMasterStateWarn				: FxMessage_V1;	// Ethercat-Master nicht betriebsbereit
+	l_fb_MessageDevStateWarn				: FxMessage_V1;	// Ethercat-Master Gerätefehler
+	l_fb_MessageSlaveErrWarn				: FxMessage_V1;	// Ethercat-Slave(s)-Fehler aktiv
+	l_fb_MessageFrameWorkingCounterWarn		: FxMessage_V1;	// Frame-Working-Counter ungültig
+	l_fb_MessageHotConnectDisconnectedWarn	: FxMessage_V1;	// Hot-Connect Device abgekoppelt
+	// Errors
+	l_fb_MessageGeneralEtherCatErr	: FxMessage_V1;	// Allgemeiner Busfehler
+	l_fb_MessageInitErr				: FxMessage_V1;	// Timeout bei der Initialisierung des Bussystems
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+// Execute der Basisklasse aufrufen
+SUPER^.M_Execute();
+A_Execute(); 
+M_General();	// Allgemeine Flags
+
+// Meldungen aufrufen
+M_Inf();
+M_Wrn();
+M_Err();
+
+A_UpdateSlaveDiagInfo();
+]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{bcad5616-6072-4f18-89e1-8d662a5d5bb4}" />
+    <Action Name="A_Execute" Id="{3a5ba04d-4981-48ec-aa1a-cd5adad83857}">
+      <Implementation>
+        <ST><![CDATA[o_str_Diag:='';
+
+//----------------------------------------------------------
+//Init-Sequenz
+{region 'init'}
+l_fb_TonRun(	IN	:=		NOT	o_b_StartUpActive
+						AND	NOT i_b_PcSimumode,
+				PT	:= T#1S,
+				Q=> ,
+				ET=> );
+					 
+CASE l_i_IdxStartUp OF
+
+	0:
+		o_str_MasterState:='undef';
+		l_w_StepGetDeviceId:=10;	//Set Sequence to start.
+		
+		IF i_b_PcSimumode THEN
+			o_str_Diag:='PCSimuMode|';
+		ELSE
+			o_str_Diag:='Init:Start|';
+			l_i_IdxStartUp:=l_i_IdxStartUp + 10;
+		END_IF;
+	10:
+		o_str_Diag:='Init:GetDeviceId|';
+		l_w_DeviceId:=M_GetDeviceId();
+		IF l_w_DeviceId <> 0 THEN	// Device Infos successfuly read
+			l_i_IdxStartUp:=l_i_IdxStartUp + 10;
+		END_IF	
+	
+	20:	//Get Ec master
+		o_str_Diag:='Init:GetEcMaster|';
+		o_str_MasterName:='';		
+
+		l_i_Count:=0;
+		FOR l_i_I:=1 TO gvFxStdLib.gc_i_MaxEtcdiagMaster DO
+			IF  l_a_IoDeviceTypeArr[l_i_I] = IODEVICETYPE_ETHERCAT THEN
+				l_i_Count:=l_i_Count + 1;
+				l_a_i_MasterIndexArr[l_i_Count]:=l_i_I;
+			ELSE
+				l_a_i_MasterIndexArr[l_i_I]:=-1;
+			END_IF
+		END_FOR
+		l_i_MasterCount:=l_i_Count;	//Number of Ec masters found
+		
+		IF l_i_MasterCount > 0 THEN
+			//prüfen, ob der gewünschte Master auch vorhanden ist
+			IF (i_i_MasterIndex > 0) AND (i_i_MasterIndex <= l_i_MasterCount) THEN
+				//Master vorhanden
+				o_str_MasterName:=l_a_DeviceNameArr[l_a_i_MasterIndexArr[i_i_MasterIndex]];
+				l_i_IdxStartUp:=l_i_IdxStartUp + 10;
+			ELSE
+				o_str_Diag:='InvalidMasterIndex|';
+			END_IF
+		END_IF
+
+	30: //Erstmalige Ausführung der Busdiagnose
+		l_i_State:=1;
+		l_i_IdxStartUp:=l_i_IdxStartUp + 10;
+
+	40: // Ermittlung Buszustand
+		o_str_Diag:='Init:CheckBus|';
+		IF l_i_State=0 THEN
+			IF (NOT o_b_EtherCATOK) AND (NOT o_b_ErrInit) THEN
+				l_i_IdxStartUp:=l_i_IdxStartUp - 10; // Bus noch nicht bereit -> nochmals versuchen
+			ELSE
+				l_i_IdxStartUp:=l_i_IdxStartUp + 10;
+			END_IF
+		END_IF	
+
+	50: // Startup finished
+		;	
+END_CASE
+{endregion}
+
+//----------------------------------------------------------
+// Zyklischer Aufruf Diagnosebaustein (sobald Masteridentifizierung erfolgreich)
+IF l_i_IdxStartUp >=30 THEN
+	l_fb_EcMaster(
+		i_IpcNetID			:= '',
+		i_str_MasterName	:= l_a_DeviceNameArr[l_a_i_MasterIndexArr[i_i_MasterIndex]],
+		i_MasterNetID		:= l_a_DeviceNetIdArr[l_a_i_MasterIndexArr[i_i_MasterIndex]],
+		i_ui_MasterDevID	:= l_a_w_DeviceIdArr[l_a_i_MasterIndexArr[i_i_MasterIndex]],
+		i_t_Timeout			:= );
+		
+	l_stc_MasterDevState 	:= l_fb_EcMaster.o_stc_MasterDevState;
+	o_i_DiagSequence		:= l_fb_EcMaster.o_i_State;
+	o_b_DiagError			:= l_fb_EcMaster.o_b_Error;
+	o_udi_DiagErrorID		:= l_fb_EcMaster.o_udi_ErrorID;
+	o_str_DiagErrorPath		:= l_fb_EcMaster.o_str_ErrorPath;
+	l_b_HcSlaveDisconnected	:= l_fb_EcMaster.o_b_HcSlaveDisconnected;
+	l_b_WrnSlaveErr			:= l_fb_EcMaster.o_b_SlaveErr;	
+	IF l_b_WrnSlaveErr THEN
+		o_str_Diag:=CONCAT(o_str_Diag, 'SlaveErr:');
+		o_str_Diag:=CONCAT(o_str_Diag, l_fb_EcMaster.o_str_SlaveErr);
+		o_str_Diag:=CONCAT(o_str_Diag, '|');
+	END_IF
+	
+	// EtherCat Ok setzen, wenn keine Warnungen anstehen
+	IF 		l_b_WrnSlaveCount
+		OR	l_b_WrnMasterState
+		OR	l_b_WrnDevState
+		OR	l_b_WrnSlaveErr
+		OR	l_b_WrnFrameWorkingCounter
+	THEN
+		o_b_EtherCATOK	:= FALSE;
+	ELSE
+		o_b_EtherCATOK	:= TRUE;
+	END_IF
+END_IF
+
+//----------------------------------------------------------
+// Asynchrone Busdiagnose
+l_fb_TonCycle(IN:=(l_i_State=0) AND (l_i_IdxStartUp=50) , PT:=T#1S, Q=> , ET=> );
+CASE l_i_State OF
+
+	0: // Idle
+		IF l_fb_TonCycle.Q THEN
+			l_i_State:=l_i_State + 1;
+			l_i_CycleCounter:=l_i_CycleCounter +1;
+		END_IF
+		
+	1: // Warten auf Fertigstellung der Diagnose-Routinen
+		IF (NOT l_fb_EcMaster.o_b_Busy) THEN
+			l_i_State:=l_i_State + 1;
+		END_IF
+
+	2: //Get Master gvAPP.g_stc_State
+		A_UpdateMasterDiagInfo();
+		l_i_State:=l_i_State + 1;
+	
+	3:	// CycleEnd
+		l_i_State:=0;
+	
+	9999: //Error
+		;	
+END_CASE
+
+IF l_b_WrnSlaveCount THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'InvSlaveCount:C:');
+	o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(l_fb_EcMaster.o_i_SlaveCountCfg));
+	o_str_Diag:=CONCAT(o_str_Diag, 'S:');
+	o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(l_fb_EcMaster.o_i_SlaveCountScanned));
+	o_str_Diag:=CONCAT(o_str_Diag, '|');
+END_IF
+l_b_WrnMasterState := l_fb_EcMaster.o_w_MasterState <> 8;
+IF l_b_WrnMasterState
+THEN
+	o_str_Diag := CONCAT(o_str_Diag, 'InvMasterState:');
+	o_str_Diag := CONCAT(o_str_Diag, INT_TO_STRING(WORD_TO_INT(l_fb_EcMaster.o_w_MasterState)));
+	o_str_Diag := CONCAT(o_str_Diag, '|');
+END_IF
+l_b_WrnDevState := l_stc_MasterDevState.w_EcState <> 0;
+IF l_b_WrnDevState
+THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'InvDevState:');
+	o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(WORD_TO_INT(l_stc_MasterDevState.w_EcState)));
+	o_str_Diag:=CONCAT(o_str_Diag, '|');
+END_IF
+
+//Überwachung Frame-Working-Counter
+l_b_WrnFrameWorkingCounter := i_ui_Frm0WCState <> 0;
+IF l_b_WrnFrameWorkingCounter
+THEN
+	o_str_Diag:=CONCAT(o_str_Diag, 'InvFrmWcState:');
+	o_str_Diag:=CONCAT(o_str_Diag, INT_TO_STRING(WORD_TO_INT(i_ui_Frm0WCState)));
+	o_str_Diag:=CONCAT(o_str_Diag, '|');
+END_IF
+
+//Zurücksetzen der Frame-Statistikdaten
+l_fb_TpClearFrameStatistics(IN:=i_b_ClearFrameStatistics, PT:=T#1S, Q=>i_b_ClearFrameStatistics, ET=> );
+IF i_b_ClearFrameStatistics AND l_fb_TpClearFrameStatistics.ET = T#0S THEN
+	l_fb_EcMaster.M_ClearFrameStatistics();
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_UpdateMasterDiagInfo" Id="{2c7eda1a-eb30-4f43-bfb8-ffe3acc89079}">
+      <Implementation>
+        <ST><![CDATA[//Aktualisierung der Master-Diagnoseinfos
+
+o_stc_EcMasterDevState	:= l_stc_MasterDevState; //Sammelstatus der Etc-Devices im Rohformat
+
+CASE l_fb_EcMaster.o_w_MasterState  OF
+	1:
+		o_str_MasterState:='INIT';
+	2:
+		o_str_MasterState:='PREOP';
+	4:
+		o_str_MasterState:='SAFEOP';
+	8:
+		o_str_MasterState:='OP';
+ELSE
+		o_str_MasterState:='Undef gvAPP.g_stc_State:';
+		o_str_MasterState:=CONCAT(o_str_MasterState, INT_TO_STRING(WORD_TO_INT(l_stc_MasterDevState.w_EcState)));
+END_CASE
+
+//Auswertung Ethercat-Zustand
+l_b_WrnSlaveCount := FALSE;
+IF 		(l_fb_EcMaster.o_i_SlaveCountCfg <> -1)
+	AND (l_fb_EcMaster.o_i_SlaveCountScanned <> -1)
+THEN
+	l_b_WrnSlaveCount := l_fb_EcMaster.o_i_SlaveCountCfg <> l_fb_EcMaster.o_i_SlaveCountScanned;
+END_IF
+
+//Frame-Statistik
+o_stc_FrameStatistics.udi_LostFrames			:= l_fb_EcMaster.o_udi_LostFrames;
+o_stc_FrameStatistics.lr_FramesPerSecond		:= l_fb_EcMaster.o_lr_FramesPerSecond;
+o_stc_FrameStatistics.udi_LostQueuedFrames		:= l_fb_EcMaster.o_udi_LostQueuedFrames;
+o_stc_FrameStatistics.lr_QueuedFramesPerSecond	:= l_fb_EcMaster.o_lr_QueuedFramesPerSecond;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_UpdateSlaveDiagInfo" Id="{e692e4ca-5612-476f-aa23-27efd606ea31}">
+      <Implementation>
+        <ST><![CDATA[// Bei Bedarf detaillierte Slave-Informationen für die Analyse/Anzeige in FlexOP bereitstellen
+IF		l_i_IdxStartUp >= 30
+	AND	l_fb_EcMaster.o_i_SlaveCountCfg >= 0
+THEN
+	
+	i_i_SlaveDiagIndex := LIMIT(0, i_i_SlaveDiagIndex, l_fb_EcMaster.o_i_SlaveCountCfg);
+
+	IF i_i_SlaveDiagIndex > 0 THEN
+		
+		o_stc_SlaveInfo	:= l_fb_EcMaster.l_a_stc_SlaveInfo[i_i_SlaveDiagIndex];
+		
+		CASE l_fb_EcMaster.l_a_stc_SlaveInfo[i_i_SlaveDiagIndex].stc_State.e_EcState OF
+			e_FxEcCommState.e_Undefined:
+				o_str_SlvCommState:='UNDEFINED';
+			e_FxEcCommState.e_Init:
+				o_str_SlvCommState:='INIT';
+			e_FxEcCommState.e_Preop:
+				o_str_SlvCommState:='PREOP';
+			e_FxEcCommState.e_Boot:
+				o_str_SlvCommState:='BOOT';
+			e_FxEcCommState.e_SafeOp:
+				o_str_SlvCommState:='SAFEOP';
+			e_FxEcCommState.e_Op:
+				o_str_SlvCommState:='OP';
+		ELSE
+				o_str_SlvCommState:='??';
+		END_CASE	
+
+	ELSE
+
+		// Diagnose Struktur ablöschen
+		MEMSET(ADR(o_stc_SlaveInfo), 0 , SIZEOF(o_stc_SlaveInfo));
+		o_str_SlvCommState := '';	
+	END_IF
+	
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_Err" Id="{132b7506-e784-42a6-a18b-e08104b3b69d}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_Err : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Errormeldungen
+// Allgemeiner EtherCat Fehler
+IF NOT l_fb_MessageGeneralEtherCatErr.P_IsSetUp
+THEN
+	l_fb_MessageGeneralEtherCatErr.M_SetupErr(
+		i_di_MsgNo				:= 103,
+		i_str_Text				:= 'Allgemeiner EtherCat-Fehler',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#0S,
+		i_b_RequestReset		:= TRUE,
+		i_b_AckInHandMode		:= TRUE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageGeneralEtherCatErr(
+	i_b_Activate	:= 			i_stc_ControlPar.stc_SysInfo.b_ModeAuto
+						AND		l_fb_TonRun.Q
+						AND	NOT	o_b_EtherCATOK,
+	o_b_Active		=> o_b_ErrGeneral);
+
+// Timeout bei der Initialisierung des Bussystems
+IF NOT l_fb_MessageInitErr.P_IsSetUp
+THEN
+	l_fb_MessageInitErr.M_SetupErr(
+		i_di_MsgNo				:= 104,
+		i_str_Text				:= 'Timeout bei der Initialisierung des Bussystems',
+		i_t_DelayOn				:= T#10S,
+		i_t_DelayOff			:= T#0S,
+		i_b_RequestReset		:= TRUE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageInitErr(
+	i_b_Activate	:= o_b_StartUpActive,
+	o_b_Active		=> o_b_ErrInit);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_General" Id="{33804a67-f66d-49bb-9a59-6de975d954be}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_General
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Sammelfehlermeldung Baugruppe
+o_stc_StatusPar.b_Error	:= 		o_b_ErrGeneral
+							OR	o_b_ErrInit;
+							
+// Startup-Vorgang läuft
+o_b_StartUpActive	:=			(l_i_IdxStartUp <> 50)
+						AND NOT	i_b_PcSimumode;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_GetDeviceId" Id="{34c4af31-c465-48e7-b071-26a496c13157}">
+      <Declaration><![CDATA[METHOD PRIVATE M_GetDeviceId : WORD
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[CASE l_w_StepGetDeviceId OF
+	10: // Init
+		l_GetDeviceId(
+				NETID:=, 
+				LEN:=SIZEOF(l_a_w_DeviceIdArr), 
+				DESTADDR:=ADR(l_a_w_DeviceIdArr), 
+				START:=FALSE); 
+		
+		M_GetDeviceId:=0;
+		l_i_DevIndex:=0;
+		l_w_StepGetDeviceId:=l_w_StepGetDeviceId + 10;
+
+	20:	//Start from PropGetDeviceIds
+		l_GetDeviceId(
+				NETID:=, 
+				LEN:=SIZEOF(l_a_w_DeviceIdArr), 
+				DESTADDR:=ADR(l_a_w_DeviceIdArr), 
+				START:=TRUE, 
+				TMOUT:=, 
+				BUSY=> , 
+				ERR=> , 
+				ERRID=> );
+	
+		IF l_GetDeviceId.ERR THEN
+			l_w_StepGetDeviceId:=9999;
+			M_GetDeviceId:=9999;
+		ELSIF NOT l_GetDeviceId.BUSY THEN
+			memcpy(ADR(l_a_i_DeviceIdArr2), ADR(l_a_w_DeviceIdArr[1] ), SIZEOF(l_a_i_DeviceIdArr2));
+			l_w_StepGetDeviceId:=l_w_StepGetDeviceId + 10;
+		END_IF
+	
+	30:	//Done, no error
+		IF l_a_w_DeviceIdArr[0] <> 0 THEN
+			l_w_StepGetDeviceId:=l_w_StepGetDeviceId + 10;
+			l_i_DevIndex:=0;
+		ELSE
+			l_w_StepGetDeviceId:=9999;
+			M_GetDeviceId:=9999;		
+		END_IF
+	
+	40:
+		l_i_DevIndex:=l_i_DevIndex + 1;
+		l_GetDeviceType(Start:=FALSE);
+		l_w_StepGetDeviceId:=l_w_StepGetDeviceId + 10;
+
+	50:
+		l_GetDeviceType(
+				NETID:=, 
+				DEVICEID:=WORD_TO_UDINT(l_a_w_DeviceIdArr[l_i_DevIndex]), 
+				START:=TRUE, 
+				TMOUT:=, 
+				BUSY=> , 
+				ERR=> , 
+				ERRID=> , 
+				IODeviceType=> l_a_IoDeviceTypeArr[l_i_DevIndex]);
+		
+		M_NextStepSelect(i_b_Busy:=l_GetDeviceType.BUSY);
+
+	60:
+		l_i_DevIndex:=l_i_DevIndex + 1;
+		l_GetDeviceName(Start:=FALSE);
+		l_w_StepGetDeviceId:=l_w_StepGetDeviceId + 10;
+
+	70:
+		l_GetDeviceName(
+				NETID:=, 
+				DEVICEID:=WORD_TO_UDINT(l_a_w_DeviceIdArr[l_i_DevIndex]), 
+				START:=TRUE, 
+				TMOUT:=, 
+				BUSY=> , 
+				ERR=> , 
+				ERRID=> , 
+				DEVICENAME=> l_a_DeviceNameArr[l_i_DevIndex]);
+	
+		M_NextStepSelect(i_b_Busy:=l_GetDeviceName.BUSY);
+	
+	80:
+		l_i_DevIndex:=l_i_DevIndex + 1;
+		l_GetDeviceNetId(Start:=FALSE);
+		l_w_StepGetDeviceId:=l_w_StepGetDeviceId + 10;
+
+	90:
+		l_GetDeviceNetId(
+				NETID:=, 
+				DEVICEID:=WORD_TO_UDINT(l_a_w_DeviceIdArr[l_i_DevIndex]), 
+				START:=TRUE, 
+				TMOUT:=, 
+				BUSY=> , 
+				ERR=> , 
+				ERRID=> , 
+				DEVICENETID=> l_a_DeviceNetIdArr[l_i_DevIndex]);
+	
+		M_NextStepSelect(i_b_Busy:=l_GetDeviceNetId.BUSY);
+	
+	100:	//Done	
+		M_GetDeviceId:=l_a_w_DeviceIdArr[0]; //Return Device counter
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Inf" Id="{06de2287-8a22-426b-8033-18a41bfa6e17}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_Inf : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Infomeldungen
+// StartUp läuft
+IF NOT l_fb_MessageStartUpActiveInfo.P_IsSetUp
+THEN
+	l_fb_MessageStartUpActiveInfo.M_SetupInfo(
+		i_di_MsgNo				:= 110,
+		i_str_Text				:= 'StartUp läuft',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#0S,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageStartUpActiveInfo(
+	i_b_Activate		:= 		o_b_StartUpActive);]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_NextStepSelect" Id="{030d9cb9-a41d-43e9-9827-c37ad7df018e}">
+      <Declaration><![CDATA[METHOD PRIVATE M_NextStepSelect 
+VAR_INPUT
+	  i_b_Busy                        :BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT i_b_Busy THEN	
+	IF l_i_DevIndex >= TO_INT(l_a_w_DeviceIdArr[0]) THEN
+		l_w_StepGetDeviceId:=l_w_StepGetDeviceId + 10;	
+		l_i_DevIndex:=0;	
+	ELSE
+		l_w_StepGetDeviceId:=l_w_StepGetDeviceId - 10;	
+	END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Wrn" Id="{b42760d5-671c-4ae7-be78-8e7e22196d26}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_Wrn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Warnmeldungen
+// Anzahl der Ethercat-Slaves nicht korrekt
+IF NOT l_fb_MessageSlaveCountWarn.P_IsSetUp
+THEN
+	l_fb_MessageSlaveCountWarn.M_SetupWarn(
+		i_di_MsgNo				:= 105,
+		i_str_Text				:= 'Anzahl der Ethercat-Slaves nicht korrekt',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#500MS,
+		i_str_WildCard			:= '',
+		i_e_SignalMode			:= e_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageSlaveCountWarn(
+	i_b_Activate		:= 		l_b_WrnSlaveCount
+							AND	l_fb_TonRun.Q,
+	i_str_DynWildcard_1	:= TO_STRING(l_fb_EcMaster.o_i_SlaveCountCfg),
+	i_str_DynWildcard_2	:= TO_STRING(l_fb_EcMaster.o_i_SlaveCountScanned));
+
+// Ethercat-Master nicht betriebsbereit
+IF NOT l_fb_MessageMasterStateWarn.P_IsSetUp
+THEN
+	l_fb_MessageMasterStateWarn.M_SetupWarn(
+		i_di_MsgNo				:= 106,
+		i_str_Text				:= 'Ethercat-Master nicht betriebsbereit',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#500MS,
+		i_str_WildCard			:= '',
+		i_e_SignalMode			:= e_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageMasterStateWarn(
+	i_b_Activate		:= 		l_b_WrnMasterState
+							AND	l_fb_TonRun.Q,
+	i_str_DynWildcard_1	:= o_str_MasterState);
+	
+// Ethercat-Master meldet Gerätefehler
+IF NOT l_fb_MessageDevStateWarn.P_IsSetUp
+THEN
+	l_fb_MessageDevStateWarn.M_SetupWarn(
+		i_di_MsgNo				:= 107,
+		i_str_Text				:= 'Ethercat-Master meldet Gerätefehler',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#500MS,
+		i_str_WildCard			:= '',
+		i_e_SignalMode			:= e_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageDevStateWarn(
+	i_b_Activate		:= 		l_b_WrnDevState
+							AND	l_fb_TonRun.Q,
+	i_str_DynWildcard_1	:= TO_STRING(l_stc_MasterDevState.w_EcState));
+	
+// Ethercat-Slave(S)-Fehler aktiv
+IF NOT l_fb_MessageSlaveErrWarn.P_IsSetUp
+THEN
+	l_fb_MessageSlaveErrWarn.M_SetupWarn(
+		i_di_MsgNo				:= 108,
+		i_str_Text				:= 'Ethercat-Slave(s)-Fehler aktiv',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#500MS,
+		i_str_WildCard			:= '',
+		i_e_SignalMode			:= e_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageSlaveErrWarn(
+	i_b_Activate		:= 		l_b_WrnSlaveErr
+							AND	l_fb_TonRun.Q,
+	i_str_DynWildcard_1	:= o_str_Diag);
+	
+// Frame-Working-Counter ungültig
+IF NOT l_fb_MessageFrameWorkingCounterWarn.P_IsSetUp
+THEN
+	l_fb_MessageFrameWorkingCounterWarn.M_SetupWarn(
+		i_di_MsgNo				:= 109,
+		i_str_Text				:= 'Frame-Working-Counter ungültig',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#500MS,
+		i_str_WildCard			:= '',
+		i_e_SignalMode			:= e_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageFrameWorkingCounterWarn(
+	i_b_Activate		:= 		l_b_WrnFrameWorkingCounter
+							AND	l_fb_TonRun.Q,
+	i_str_DynWildcard_1	:= TO_STRING(i_ui_Frm0WCState));
+	
+// HotConnect Teilnehmer abgekoppelt
+IF NOT l_fb_MessageHotConnectDisconnectedWarn.P_IsSetUp
+THEN
+	l_fb_MessageHotConnectDisconnectedWarn.M_SetupWarn(
+		i_di_MsgNo				:= 111,
+		i_str_Text				:= 'HotConnect Teilnehmer abgekoppelt',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#500MS,
+		i_str_WildCard			:= '',
+		i_e_SignalMode			:= e_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageHotConnectDisconnectedWarn(
+	i_b_Activate		:= 		l_b_HcSlaveDisconnected
+							AND	l_fb_TonRun.Q,
+	i_str_DynWildcard_1	:= TO_STRING(i_ui_Frm0WCState));
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxTcEtcMasterDiag_V4">
+      <LineId Id="3" Count="1" />
+      <LineId Id="207" Count="0" />
+      <LineId Id="206" Count="0" />
+      <LineId Id="5" Count="1" />
+      <LineId Id="216" Count="0" />
+      <LineId Id="215" Count="0" />
+      <LineId Id="227" Count="0" />
+      <LineId Id="219" Count="0" />
+      <LineId Id="217" Count="1" />
+      <LineId Id="8" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.A_Execute">
+      <LineId Id="2" Count="5" />
+      <LineId Id="174" Count="4" />
+      <LineId Id="8" Count="72" />
+      <LineId Id="182" Count="0" />
+      <LineId Id="81" Count="5" />
+      <LineId Id="88" Count="7" />
+      <LineId Id="164" Count="1" />
+      <LineId Id="167" Count="6" />
+      <LineId Id="166" Count="0" />
+      <LineId Id="101" Count="37" />
+      <LineId Id="179" Count="0" />
+      <LineId Id="139" Count="5" />
+      <LineId Id="180" Count="0" />
+      <LineId Id="145" Count="7" />
+      <LineId Id="181" Count="0" />
+      <LineId Id="153" Count="9" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.A_UpdateMasterDiagInfo">
+      <LineId Id="2" Count="0" />
+      <LineId Id="45" Count="0" />
+      <LineId Id="6" Count="0" />
+      <LineId Id="16" Count="17" />
+      <LineId Id="43" Count="1" />
+      <LineId Id="34" Count="8" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.A_UpdateSlaveDiagInfo">
+      <LineId Id="2" Count="1" />
+      <LineId Id="71" Count="1" />
+      <LineId Id="4" Count="3" />
+      <LineId Id="73" Count="1" />
+      <LineId Id="18" Count="16" />
+      <LineId Id="45" Count="1" />
+      <LineId Id="76" Count="0" />
+      <LineId Id="75" Count="0" />
+      <LineId Id="47" Count="0" />
+      <LineId Id="77" Count="0" />
+      <LineId Id="69" Count="1" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.M_Err">
+      <LineId Id="5" Count="3" />
+      <LineId Id="10" Count="0" />
+      <LineId Id="12" Count="7" />
+      <LineId Id="9" Count="0" />
+      <LineId Id="21" Count="0" />
+      <LineId Id="20" Count="0" />
+      <LineId Id="22" Count="3" />
+      <LineId Id="28" Count="0" />
+      <LineId Id="26" Count="0" />
+      <LineId Id="31" Count="13" />
+      <LineId Id="47" Count="0" />
+      <LineId Id="30" Count="0" />
+      <LineId Id="29" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.M_General">
+      <LineId Id="5" Count="6" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.M_GetDeviceId">
+      <LineId Id="3" Count="96" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.M_Inf">
+      <LineId Id="5" Count="3" />
+      <LineId Id="10" Count="0" />
+      <LineId Id="12" Count="3" />
+      <LineId Id="49" Count="0" />
+      <LineId Id="19" Count="0" />
+      <LineId Id="9" Count="0" />
+      <LineId Id="21" Count="0" />
+      <LineId Id="20" Count="0" />
+      <LineId Id="51" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.M_NextStepSelect">
+      <LineId Id="3" Count="7" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcEtcMasterDiag_V4.M_Wrn">
+      <LineId Id="5" Count="3" />
+      <LineId Id="10" Count="0" />
+      <LineId Id="12" Count="3" />
+      <LineId Id="49" Count="0" />
+      <LineId Id="16" Count="0" />
+      <LineId Id="19" Count="0" />
+      <LineId Id="9" Count="0" />
+      <LineId Id="21" Count="0" />
+      <LineId Id="20" Count="0" />
+      <LineId Id="22" Count="1" />
+      <LineId Id="50" Count="1" />
+      <LineId Id="28" Count="0" />
+      <LineId Id="52" Count="17" />
+      <LineId Id="71" Count="15" />
+      <LineId Id="70" Count="0" />
+      <LineId Id="87" Count="0" />
+      <LineId Id="89" Count="15" />
+      <LineId Id="88" Count="0" />
+      <LineId Id="105" Count="0" />
+      <LineId Id="107" Count="15" />
+      <LineId Id="106" Count="0" />
+      <LineId Id="123" Count="0" />
+      <LineId Id="125" Count="15" />
+      <LineId Id="124" Count="0" />
+      <LineId Id="29" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

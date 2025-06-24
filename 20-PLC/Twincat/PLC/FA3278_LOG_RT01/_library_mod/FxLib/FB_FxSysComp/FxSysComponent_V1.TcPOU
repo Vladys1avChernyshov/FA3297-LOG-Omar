@@ -8,43 +8,46 @@ Basisklasse "FxSysComponent"
 ==========================================================
 Abstrakte Basisklasse für System Baugruppen.
 
+:V1_AW_2025-06-24:
+	- Erstellung
+
 *(c) 2017 FPT Systems GmbH*
 *)
 FUNCTION_BLOCK FxSysComponent_V1
 
 VAR_INPUT
-	 i_stc_ControlPar    :stc_FxControlPar;	// Struktur über Kontroll- und Kommandoflags
+	i_stc_ControlPar	: stc_FxControlPar;	// Struktur über Kontroll- und Kommandoflags
 END_VAR
 
 VAR_OUTPUT
 	{attribute 'OPC.UA.DA' := '1'}
-	 o_stc_StatusPar     :stc_FxStatusPar;	// Status Struktur
+	o_stc_StatusPar	: stc_FxStatusPar;	// Status Struktur
 
-	 o_stc_MessageControl:stc_MsgControl;	// Struktur als Schnittstelle Message FB und Verwaltung der Messages
-	 o_str_MessageDiag   :STRING(255);		// Message-Diagnose String der Component
+	o_stc_MessageControl	: stc_MsgControl;	// Struktur als Schnittstelle Message FB und Verwaltung der Messages
+	o_str_MessageDiag   	: STRING(255);		// Message-Diagnose String der Component
 END_VAR
 VAR 
-    {attribute 'instance-path'} 
+	{attribute 'instance-path'} 
     {attribute 'noinit'} 
-     l_str_Path          :STRING[gvLib.gc_i_InstancepathMaxLen];	// Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+	l_str_Path          : STRING[gvLib.gc_i_InstancepathMaxLen];	// Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
 
-	 l_b_InitDone        :BOOL;		// Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
-	 l_b_InitErr         :BOOL;		// Fehler bei der Initialisierung aufgetreten
-	 l_str_InitErrDetail :STRING;	// Hinweistext auf Fehlerdetails
+	l_b_InitDone        : BOOL;		// Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
+	l_b_InitErr         : BOOL;		// Fehler bei der Initialisierung aufgetreten
+	l_str_InitErrDetail	: STRING;	// Hinweistext auf Fehlerdetails
 
-	 l_b_MsgConfirm      :BOOL;	// Flag für Quittierung von Messages
-	 l_b_ModeAutoActive  :BOOL;	// Flag Automtikmodus aktiv
-	 l_b_ModeAuto        :BOOL;	// Flag Automatik
-	 l_b_OpModeValid     :BOOL;	// Flag Betriebsart gültig
-	 l_fb_TpAutoStart    :TP;	// Puls Automatik Start
-	 l_b_ReqAutoStart    :BOOL;	// Flag AutoStart angefordert
-	 l_b_ModeHandActive  :BOOL;	// Flag Handmodus aktiv
-	 l_b_ModeHand        :BOOL;	// Flag Handmodus
-	 l_fb_ControlParToVar:FxControlParToVar_V5_mod;	// Funktionsbaustein um ControlPar Struktur in einzelne Flags aufzulösen
-	 l_b_PeriEnable      :BOOL;	// Flag Steuerspannung eingeschaltet
-	 l_i_CompNo          :INT;	// Component Nummer
+	l_b_MsgConfirm      : BOOL;	// Flag für Quittierung von Messages
+	l_b_ModeAutoActive  : BOOL;	// Flag Automtikmodus aktiv
+	l_b_ModeAuto        : BOOL;	// Flag Automatik
+	l_b_OpModeValid     : BOOL;	// Flag Betriebsart gültig
+	l_fb_TpAutoStart    : TP;	// Puls Automatik Start
+	l_b_ReqAutoStart    : BOOL;	// Flag AutoStart angefordert
+	l_b_ModeHandActive  : BOOL;	// Flag Handmodus aktiv
+	l_b_ModeHand        : BOOL;	// Flag Handmodus
+	l_fb_ControlParToVar: FxControlParToVar_V6;	// Funktionsbaustein um ControlPar Struktur in einzelne Flags aufzulösen
+	l_b_PeriEnable      : BOOL;	// Flag Steuerspannung eingeschaltet
+	l_i_CompNo          : INT;	// Component Nummer
 	
-	 l_GetTime           :NT_GetTime();	// Funktionsbaustein um die Systemzeit abzugreifen
+	l_GetTime	: NT_GetTime();	// Funktionsbaustein um die Systemzeit abzugreifen
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -53,12 +56,7 @@ END_VAR
     <Folder Name="_Protected" Id="{fd34f263-5e60-46c2-b2f8-acf5dabe3293}" />
     <Folder Name="_Public" Id="{9e8915eb-6afe-4a5c-b0e4-4910516fb2ab}" />
     <Method Name="M_Execute" Id="{6346aad6-523a-4d89-a179-70093ef190ec}" FolderPath="_Protected\">
-      <Declaration><![CDATA[METHOD PROTECTED M_Execute
-
-VAR
-	 l_i_I:INT;
-	 l_ptr_fb_PfbItem:POINTER TO FxCompItem_V2;	
-END_VAR]]></Declaration>
+      <Declaration><![CDATA[METHOD PROTECTED M_Execute]]></Declaration>
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
 // Reset StatusPar und Diag Signale
@@ -164,10 +162,6 @@ THEN
 	l_b_MsgConfirm		:= l_fb_ControlParToVar.o_b_MsgConfirm;
 	l_b_OpModeValid		:= l_fb_ControlParToVar.o_b_OpModeValid;
 	l_b_PeriEnable		:= l_fb_ControlParToVar.o_b_PeriEnable;
-//ELSE
-//	IF NOT boInitErr THEN
-//		strDiag:='!!NoInit!!'; //Komponente (noch) nicht initialisiert
-//	END_IF
 END_IF
 ]]></ST>
       </Implementation>
@@ -183,6 +177,8 @@ l_str_InitErrDetail	:= '';
 
 // ComponentNo an MsgControl übergeben
 o_stc_MessageControl.i_Identifier := P_SysCompNo;
+// Identifizierer an MsgControl übergeben
+o_stc_MessageControl.str_SourceId := gvMsgParams.gc_str_IdentifierSysComp;
 
 // InitDone setzen
 l_b_InitDone := NOT l_b_InitErr;
@@ -314,13 +310,15 @@ END_VAR
       <LineId Id="728" Count="0" />
       <LineId Id="86" Count="0" />
       <LineId Id="459" Count="9" />
-      <LineId Id="445" Count="0" />
-      <LineId Id="562" Count="2" />
       <LineId Id="50" Count="0" />
       <LineId Id="5" Count="0" />
     </LineIds>
     <LineIds Name="FxSysComponent_V1.M_Init">
-      <LineId Id="184" Count="9" />
+      <LineId Id="184" Count="6" />
+      <LineId Id="195" Count="0" />
+      <LineId Id="191" Count="0" />
+      <LineId Id="196" Count="0" />
+      <LineId Id="192" Count="1" />
       <LineId Id="26" Count="0" />
     </LineIds>
     <LineIds Name="FxSysComponent_V1.P_ControlPar.Set">

@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="FxCompItem_V2" Id="{6c0139ca-db07-46c3-a527-5f49048d2d85}" SpecialFunc="None">
+  <POU Name="FxCompItem_V3" Id="{6c0139ca-db07-46c3-a527-5f49048d2d85}" SpecialFunc="None">
     <Declaration><![CDATA[{attribute 'reflection'} 
 (*
 FxStdLib
@@ -8,6 +8,11 @@ FxStdLib
 Basisklasse "FlexToolsComponentItem"
 ==========================================================
 Dient als abstrakte Basisklasse für alle Aktoren einer FlexTools-Komponente (Baugruppe).
+
+:V3_AW_2025-06-23:
+	- Grundlegende Anpassungen an das neue Meldungssystem
+	- Inf/Warn/Err Count entfernt
+	- OPC Prefix String entfernt
 
 :V2.3_HG_190504:
 	- Fehlerbehebung "Fehler beim Init, wenn Instanzname zu lang". ACHTUNG: die maximale Instanzpfadlänge ist auf 255 Zeichen 
@@ -24,44 +29,56 @@ Dient als abstrakte Basisklasse für alle Aktoren einer FlexTools-Komponente (Ba
 
 *(c) 2017 FPT Systems GmbH*
 *)
-FUNCTION_BLOCK FxCompItem_V2
+FUNCTION_BLOCK FxCompItem_V3
 VAR_INPUT
+	i_str_ReplacementBMK	: STRING;	// Wenn statt der BMK des Sensors eine andere BMK angezeigt werden soll, kann diese hier übergeben werden.
 END_VAR
 VAR_IN_OUT
-	io_ref_stc_MessageControl		:stc_MsgControl;	// Reference zu Messagecontrol der Component
+	io_ref_stc_MessageControl	:stc_MsgControl;	// Reference zu Messagecontrol der Component
 END_VAR
 VAR_OUTPUT
 	{attribute 'OPC.UA.DA' := '1'}
-	o_stc_ItemInfo                :stc_FxCompItemInfo; 
-	o_str_Diag                    :STRING; 
+	o_stc_ItemInfo	: stc_FxCompItemInfo; 
+	o_str_Diag		: STRING; 
 END_VAR
 VAR 
    {attribute 'instance-path'} 
    {attribute 'noinit'} 
-	l_str_Path                    :STRING[gvLib.gc_i_InstancepathMaxLen]; 		//Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+	l_str_Path	: STRING[gvLib.gc_i_InstancepathMaxLen];	// Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
 	
-	l_stc_ControlPar              :stc_FxControlPar;
+	l_stc_ControlPar		: stc_FxControlPar;
 	l_fb_RTrigE				: R_TRIG;
-//	l_fb_RTrigE2                  :R_TRIG;
-//	l_fb_RTrigE3                  :R_TRIG;
-//	l_fb_RTrigE4                  :R_TRIG;
-	l_str_OpcPrefix               :STRING;
-	l_i_ErrCount                  :INT;
-	l_i_WrnCount                  :INT;
-	l_i_InfCount                  :INT;
-	l_b_InitDone                  :BOOL;	//Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
-	l_b_RegisterInstanceOK        :BOOL;	//Hilfsvariable zur Analyse, ob Instanz korrekt registriert wurde
+	l_b_InitDone			: BOOL;	// Hilfsvariable zur Ermittlung, ob die Initialisierung durchgeführt wurde
+	l_b_RegisterInstanceOK	: BOOL;	// Hilfsvariable zur Analyse, ob Instanz korrekt registriert wurde
 END_VAR
 VAR PERSISTENT
-	lp_di_CntErr1                 :DINT;
-	lp_di_CntErr2                 :DINT;
-	lp_di_CntErr3                 :DINT;
-	lp_di_CntErr4                 :DINT;
+	lp_di_CntErr1	: DINT;
+	lp_di_CntErr2	: DINT;
+	lp_di_CntErr3	: DINT;
+	lp_di_CntErr4	: DINT;
 END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[]]></ST>
     </Implementation>
+    <Method Name="M_ExecExtCommand" Id="{3655bf26-5278-4608-b69a-507f20d6b6d2}">
+      <Declaration><![CDATA[METHOD M_ExecExtCommand : BOOL
+VAR_INPUT
+	i_stc_Cmd	: stc_FxExtCmdParam;
+END_VAR
+VAR_OUTPUT
+	o_b_Ready	: BOOL;	// Signalisierung, dass ItemCmd erfolgreich abgeschlossen (d.h. Weiterschaltbedingung erfüllt)
+	o_i_ErrCode :INT;
+END_VAR
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[o_i_ErrCode 		:= gvFxExtCmd.gc_i_CmdretErrNotimplemented;
+o_b_Ready			:= FALSE;
+M_ExecExtCommand	:= FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="M_Execute" Id="{6c8678c4-2dd4-415e-9b20-4f6ed1470a19}">
       <Declaration><![CDATA[METHOD PROTECTED M_Execute
 ]]></Declaration>
@@ -99,10 +116,10 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[l_i_ErrCount:=4;
-l_i_WrnCount:=4;
-l_i_InfCount:=4;
-l_b_InitDone:=TRUE;]]></ST>
+        <ST><![CDATA[//l_i_ErrCount	:=4;
+//l_i_WrnCount	:=4;
+//l_i_InfCount	:=4;
+l_b_InitDone	:=TRUE;]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_InitInstance" Id="{7377f7c0-a976-478e-a363-b2274ddebf27}">
@@ -112,7 +129,7 @@ METHOD PRIVATE M_InitInstance : BOOL
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[//Hinzufügen einer Funktionsbausteinreferenz in das globale Instanzarray, damit diese nachträglich automatisch der FxComponent zugeordnet werden kann.
-l_b_RegisterInstanceOK:=FxGetInstanceManager().M_RegisterCompItem(THIS, l_str_Path);
+l_b_RegisterInstanceOK	:= FxGetInstanceManager().M_RegisterCompItem(THIS, l_str_Path);
 ]]></ST>
       </Implementation>
     </Method>
@@ -128,16 +145,6 @@ END_VAR
         </Implementation>
       </Set>
     </Property>
-    <Property Name="P_ErrCount" Id="{45e5645a-837d-4066-8526-205f5ee3d060}">
-      <Declaration><![CDATA[PROPERTY P_ErrCount : INT]]></Declaration>
-      <Get Name="Get" Id="{54fb234a-edd6-4deb-a6cf-4eae75118286}">
-        <Declaration><![CDATA[]]></Declaration>
-        <Implementation>
-          <ST><![CDATA[P_ErrCount:=l_i_ErrCount;
-]]></ST>
-        </Implementation>
-      </Get>
-    </Property>
     <Property Name="P_Error" Id="{4ec097eb-a729-431d-a199-ffa5699d7ac2}">
       <Declaration><![CDATA[PROPERTY PUBLIC P_Error : BOOL]]></Declaration>
       <Get Name="Get" Id="{d0dee415-17b8-4b50-a8a2-5fb48ec5e143}">
@@ -149,33 +156,15 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
-    <Property Name="P_InfCount" Id="{7ecfe94b-d525-4fc8-b928-826a3adeaf43}">
-      <Declaration><![CDATA[PROPERTY P_InfCount : INT]]></Declaration>
-      <Get Name="Get" Id="{d5a60d58-507f-462a-83fb-c61763872022}">
-        <Declaration><![CDATA[]]></Declaration>
-        <Implementation>
-          <ST><![CDATA[P_InfCount:=l_i_InfCount;
-]]></ST>
-        </Implementation>
-      </Get>
-    </Property>
-    <Property Name="P_WrnCount" Id="{d436758d-2ca6-4565-a299-eff564b5b5a8}">
-      <Declaration><![CDATA[PROPERTY P_WrnCount : INT]]></Declaration>
-      <Get Name="Get" Id="{d2cc41c3-696d-4d38-b704-ebb7020ecfb2}">
-        <Declaration><![CDATA[VAR
-END_VAR
-]]></Declaration>
-        <Implementation>
-          <ST><![CDATA[P_WrnCount:=l_i_WrnCount;
-
-]]></ST>
-        </Implementation>
-      </Get>
-    </Property>
-    <LineIds Name="FxCompItem_V2">
+    <LineIds Name="FxCompItem_V3">
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxCompItem_V2.M_Execute">
+    <LineIds Name="FxCompItem_V3.M_ExecExtCommand">
+      <LineId Id="15" Count="1" />
+      <LineId Id="5" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxCompItem_V3.M_Execute">
       <LineId Id="3" Count="1" />
       <LineId Id="8" Count="3" />
       <LineId Id="20" Count="9" />
@@ -184,31 +173,19 @@ END_VAR
       <LineId Id="63" Count="1" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxCompItem_V2.M_Init">
+    <LineIds Name="FxCompItem_V3.M_Init">
       <LineId Id="3" Count="2" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxCompItem_V2.M_InitInstance">
+    <LineIds Name="FxCompItem_V3.M_InitInstance">
       <LineId Id="3" Count="1" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxCompItem_V2.P_ControlPar.Set">
+    <LineIds Name="FxCompItem_V3.P_ControlPar.Set">
       <LineId Id="3" Count="0" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxCompItem_V2.P_ErrCount.Get">
-      <LineId Id="3" Count="0" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItem_V2.P_Error.Get">
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItem_V2.P_InfCount.Get">
-      <LineId Id="3" Count="0" />
-      <LineId Id="2" Count="0" />
-    </LineIds>
-    <LineIds Name="FxCompItem_V2.P_WrnCount.Get">
-      <LineId Id="3" Count="1" />
+    <LineIds Name="FxCompItem_V3.P_Error.Get">
       <LineId Id="2" Count="0" />
     </LineIds>
   </POU>

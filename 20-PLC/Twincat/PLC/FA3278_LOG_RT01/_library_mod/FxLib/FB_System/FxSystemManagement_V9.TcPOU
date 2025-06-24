@@ -1,10 +1,16 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="FxSystemManagement_V8_mod" Id="{81a9fa7e-7afe-4401-932f-3fcaaff945c0}" SpecialFunc="None">
+  <POU Name="FxSystemManagement_V9" Id="{39791ca1-8094-4ef9-a2a7-9e6093382d61}" SpecialFunc="None">
     <Declaration><![CDATA[(*
 ==========================================================
 Zentrale Systemverwaltungs-Funktionen.
 ==========================================================
+
+:V9_AW_2025-06-23:
+	- Funktion zur Registrierung von SysComponents integriert
+	- Umgestellt auf neues MessageSystem
+	- Holt Meldungsdaten aus allen SysComponents ab (M_GetCompMessage)
+	- Wertet Checker Functions aus und setzt entsprechende Fehlermeldungen
 
 :V8_TB_230515:
 	- Benutzergruppenverwaltung entfernt und in FB FxUserManagement ausgelagert
@@ -38,7 +44,7 @@ Zentrale Systemverwaltungs-Funktionen.
 
 *(c) 2017 FPT Systems GmbH*
 *)
-FUNCTION_BLOCK FxSystemManagement_V8_mod
+FUNCTION_BLOCK FxSystemManagement_V9
 VAR_IN_OUT
 	  io_b_UiMsgConfirm           :BOOL;
 	  io_b_UiAutoReset            :BOOL;
@@ -70,7 +76,8 @@ VAR_INPUT PERSISTENT
 END_VAR
 VAR_OUTPUT
 	{attribute 'OPC.UA.DA' := '1'}
-	o_str_Diag    					: STRING; 
+	o_str_Diag    			: STRING; 
+	o_str_MessageDiag		: STRING(255);	// Message-Diagnose String der aus Group und untergeordneten Bausteinen
 	o_stc_CmdGroup					: stc_FxCmdGroup;
 	o_stc_CmdHand 					: stc_FxCmdHand;
 	o_stc_TimeInfo					: stc_FxPlcTimeInfo;
@@ -90,8 +97,8 @@ VAR_OUTPUT
 	o_str_StateCreateConfig     :STRING; 
 END_VAR
 VAR
-	 l_a_stc_GroupArr            :ARRAY[0..lc_i_MaxGroupNo] OF stc_FxGroupDesc_mod;
-	 l_a_stc_SysComp             :ARRAY[0..lc_i_MaxGroupNo] OF stc_FxSysCompDesc_mod;
+	 l_a_stc_GroupArr            :ARRAY[0..lc_i_MaxGroupNo] OF stc_FxGroupDesc;
+	 l_a_stc_SysComp             :ARRAY[0..lc_i_MaxGroupNo] OF stc_FxSysCompDesc;
 	 l_i_GroupCount              :INT;
 	 l_i_SysCompCount            :INT;	// Zähler für System Components
 
@@ -122,7 +129,7 @@ VAR
 	  l_i_CfgIdxItem              :INT;
 	  l_b_LoopCont                :BOOL;
 	  l_b_LoopFin                 :BOOL;
-	  l_ref_fb_UIGroup            :REFERENCE TO FxGroupManagement_V11_mod;
+	  l_ref_fb_UIGroup            :REFERENCE TO FxGroupManagement_V12;
 	  l_b_Ok                      :BOOL;
 	  l_i_ItemCount               :INT;
 	  l_b_WriteFileOff            :BOOL;
@@ -193,9 +200,9 @@ M_GetCompMessage();
 
 ]]></ST>
     </Implementation>
-    <Folder Name="_Protected" Id="{fb2df5fc-46e6-461d-beb4-d600555f18a0}" />
-    <Folder Name="_Public" Id="{0f8e52aa-e1c9-42db-8770-e2dcbe1bc7f1}" />
-    <Action Name="A_CreateConfigFile" Id="{54a0456e-00b5-4a58-b959-50c3b6593c20}">
+    <Folder Name="_Protected" Id="{66c51349-b697-43dd-a280-963b0076d7cc}" />
+    <Folder Name="_Public" Id="{bdd7f04c-addd-4747-85cd-e928eaa5a2d3}" />
+    <Action Name="A_CreateConfigFile" Id="{a79bcd2b-71c3-4ecb-837c-a1ab08e700f7}">
       <Implementation>
         <SFC>
           <XmlArchive>
@@ -5588,7 +5595,7 @@ M_GetCompMessage();
         </XmlArchive>
       </ObjectProperties>
     </Action>
-    <Action Name="A_General" Id="{0c331073-6c94-42e3-82c0-318ad700457d}">
+    <Action Name="A_General" Id="{a967465f-6d90-4f19-a258-2a9727928d98}">
       <Implementation>
         <NWL>
           <XmlArchive>
@@ -6977,7 +6984,7 @@ M_GetCompMessage();
         </NWL>
       </Implementation>
     </Action>
-    <Action Name="A_GeneralST" Id="{f212984f-7a58-4a71-b1d2-44468ff829f4}">
+    <Action Name="A_GeneralST" Id="{f3a16e12-db99-45c2-85d0-62a03b1ac5ce}">
       <Implementation>
         <ST><![CDATA[o_b_WrnInitNOK:=NOT P_InitOK;
 
@@ -7020,7 +7027,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Action>
-    <Method Name="M_Execute" Id="{0e070b57-59d6-484f-a4aa-ea4869a9548a}" FolderPath="_Protected\">
+    <Method Name="M_Execute" Id="{a71161b3-8c19-4005-a45a-ccfcfe682e9a}" FolderPath="_Protected\">
       <Declaration><![CDATA[METHOD PROTECTED M_Execute : BOOL
 VAR_INPUT
 END_VAR
@@ -7050,27 +7057,30 @@ l_stc_MessageControl.b_ModeHand	:= o_stc_CmdGroup.b_ModeHand;
 MEMSET(ADR(l_stc_MessageControl.stc_MessageData.stc_MessageStatus), 0, SIZEOF(l_stc_MessageControl.stc_MessageData.stc_MessageStatus));]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_GetCompMessage" Id="{9243e7dc-9aea-43e0-9194-a03e6e4f67a5}" FolderPath="_Protected\">
+    <Method Name="M_GetCompMessage" Id="{acb76a1f-8417-47a4-8603-07a79f701060}" FolderPath="_Protected\">
       <Declaration><![CDATA[METHOD M_GetCompMessage : BOOL
 
 VAR
-	        l_i_I:INT;	// Schleifenzähler
-	        l_b_MaxErrors:BOOL;	// Es sind mehr Errors aktiv als Array Plätze verfügbar
-	        l_ui_FreeErrorPos:UINT;	// Freie Arrayfelder für Error Messages
-	        l_ui_FreeWarnPos:UINT;	// Freie Arrayfelder für Error Messages
-	        l_ui_FreeInfoPos:UINT;	// Freie Arrayfelder für Error Messages
+	l_i_I				: INT;	// Schleifenzähler
+	l_b_MaxErrors		: BOOL;	// Es sind mehr Errors aktiv als Array Plätze verfügbar
+	l_ui_FreeErrorPos	: UINT;	// Freie Arrayfelder für Error Messages
+	l_ui_FreeWarnPos	: UINT;	// Freie Arrayfelder für Error Messages
+	l_ui_FreeInfoPos	: UINT;	// Freie Arrayfelder für Error Messages
 END_VAR
 
 VAR_INST
-	        l_i_CompCounter:INT;	// Component Counter
-	        l_ui_ErrorCount:UINT;	// Zähler gesammelte Error Meldungen
-	        l_ui_WarningCount:UINT;	// Zähler gesammelte Warn Meldungen
-	        l_ui_InfoCount:UINT;	// Zähler gesammelte Info Meldungen
-	        l_stc_MsgData:stc_MessageDataComp;	// Message Daten einer Component
-	 l_a_stc_Info:ARRAY[0..(gvMsgParams.gc_by_MaxSizeGroupArr - 1)] OF stc_Message;	// Sammelarray für Infomeldungen
-	 l_a_stc_Warn:ARRAY[0..(gvMsgParams.gc_by_MaxSizeGroupArr - 1)] OF stc_Message;	// Sammelarray für Warnmeldungen
-	 l_a_stc_Err:ARRAY[0..(gvMsgParams.gc_by_MaxSizeGroupArr - 1)] OF stc_Message;	// Sammelarray für Errormeldungen
-	        l_b_GroupMsgDone:BOOL;	// Group Messages wurden abgeholt
+	l_i_CompCounter		: INT;					// Component Counter
+	l_ui_ErrorCount		: UINT;					// Zähler gesammelte Error Meldungen
+	l_ui_WarningCount	: UINT;					// Zähler gesammelte Warn Meldungen
+	l_ui_InfoCount		: UINT;					// Zähler gesammelte Info Meldungen
+	l_stc_MsgData		: stc_MessageDataComp;	// Message Daten einer Component
+	
+	l_a_stc_Info	: ARRAY[0..(gvMsgParams.gc_by_MaxSizeGroupArr - 1)] OF stc_Message;	// Sammelarray für Infomeldungen
+	l_a_stc_Warn	: ARRAY[0..(gvMsgParams.gc_by_MaxSizeGroupArr - 1)] OF stc_Message;	// Sammelarray für Warnmeldungen
+	l_a_stc_Err		: ARRAY[0..(gvMsgParams.gc_by_MaxSizeGroupArr - 1)] OF stc_Message;	// Sammelarray für Errormeldungen
+	
+	l_b_GroupMsgDone	: BOOL;			// Group Messages wurden abgeholt
+	l_str_Diag			: STRING(255);	// Diagstring zur Ausgabe
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -7080,6 +7090,8 @@ IF	 	l_i_CompCounter = 0
 THEN
 	// Array zurücksetzen
 	MEMSET(ADR(l_stc_MessageInfoBuffer), 0, SIZEOF(l_stc_MessageInfoBuffer));
+	// Message Diag zurücksetzen
+	l_str_Diag := '';
 END_IF
 
 // Messages erst nach erfolgreichem Init abholen
@@ -7164,6 +7176,14 @@ THEN
 		l_stc_MessageInfoBuffer.b_GroupOverflow	:= TRUE;
 	END_IF
 	
+	// DiagInfo abholen
+	IF l_stc_MsgData.stc_MessageDiag.str_Diag <> ''
+	THEN
+		l_str_Diag := CONCAT(l_str_Diag, l_stc_MsgData.stc_MessageDiag.str_Diag);
+		l_str_Diag := CONCAT(l_str_Diag, '|');
+	END_IF
+	
+	
 	// Component Zähler erhöhen
 	// erst nachdem die Group Messages abgeholt wurden
 	IF l_b_GroupMsgDone
@@ -7213,6 +7233,9 @@ THEN
 		// Group Messages abholen zurücksetzen
 		l_b_GroupMsgDone	:= FALSE;
 		
+		// DiagString ausgeben
+		o_str_MessageDiag := l_str_Diag;
+		
 		// Buffer Array in Array für HMI kopieren
 		MEMCPY(ADR(l_stc_MessageInfo),ADR(l_stc_MessageInfoBuffer), SIZEOF(stc_GroupMsgInfo));
 	END_IF
@@ -7224,40 +7247,31 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InitAddGroup" Id="{5e3d8cdc-6848-46b8-8cbc-00eb32427fd8}">
+    <Method Name="M_InitAddGroup" Id="{a3585866-6c31-4a84-a787-721675d814a3}">
       <Declaration><![CDATA[//----------------------------------------------------------
 //Hinzufügen einer Funktionsgruppe.
 //Nur gültig im Initialisierungsvorgang.
 //
 METHOD M_InitAddGroup : BOOL
 VAR_INPUT
-	 i_ref_fb_Group	: REFERENCE TO FxGroupManagement_V11_mod;
+	 i_ref_fb_Group	: REFERENCE TO FxGroupManagement_V12;
 	 i_i_GroupNo	: INT;
 END_VAR
 VAR
-	 l_stc_Group:stc_FxGroupDesc_mod;
+	 l_stc_Group:stc_FxGroupDesc;
 END_VAR]]></Declaration>
       <Implementation>
         <ST><![CDATA[IF (l_i_GroupCount < lc_i_MaxGroupNo) THEN
-	IF 		i_i_GroupNo >= gvSysManagmentParams.gc_i_GroupNoMin
-		AND i_i_GroupNo <= gvSysManagmentParams.gc_i_GroupNoMax
-	THEN
-		l_stc_Group.str_Path		:= FxTrimInstancePath(i_ref_fb_Group.P_InstancePath);
-		l_stc_Group.ptr_fb_Group	:= ADR(i_ref_fb_Group);
-    	
-		//COMMENT_HG 190223: Anpassung für korrekte Reaktion bei Online-Change (ReInit)
-		i_ref_fb_Group.M_InitStart();
-    	
-		i_ref_fb_Group.P_GroupNo			:= i_i_GroupNo;
-		l_a_stc_GroupArr[l_i_GroupCount]	:= l_stc_Group;
-		l_i_GroupCount						:= l_i_GroupCount + 1;
-		M_InitAddGroup						:= TRUE;
-	ELSE
-		M_InitAddGroup		:= FALSE;
-		l_b_InitErr			:= TRUE;
-		l_str_InitErrDetail	:= CONCAT(l_str_InitErrDetail, 'GrpNoNotValid|');
-	END_IF
+	l_stc_Group.str_Path		:= FxTrimInstancePath(i_ref_fb_Group.P_InstancePath);
+	l_stc_Group.ptr_fb_Group	:= ADR(i_ref_fb_Group);
 	
+	//COMMENT_HG 190223: Anpassung für korrekte Reaktion bei Online-Change (ReInit)
+	i_ref_fb_Group.M_InitStart();
+	
+	i_ref_fb_Group.P_GroupNo			:= i_i_GroupNo;
+	l_a_stc_GroupArr[l_i_GroupCount]	:= l_stc_Group;
+	l_i_GroupCount						:= l_i_GroupCount + 1;
+	M_InitAddGroup						:= TRUE;
 ELSE
 	M_InitAddGroup		:= FALSE;
 	l_b_InitErr			:= TRUE;
@@ -7265,7 +7279,7 @@ ELSE
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InitAddSysComp" Id="{6b50e44c-1737-49a0-807f-3411436532c3}" FolderPath="_Public\">
+    <Method Name="M_InitAddSysComp" Id="{2e4a415a-46d6-42dd-9cfc-b69203f306a6}" FolderPath="_Public\">
       <Declaration><![CDATA[//----------------------------------------------------------
 //Hinzufügen einer System Component (zB EtherCat Diag).
 //Nur gültig im Initialisierungsvorgang.
@@ -7309,11 +7323,11 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InitEnd" Id="{f824a24a-aae5-4e71-acd1-e68c650e682d}">
+    <Method Name="M_InitEnd" Id="{1cd7dc3e-d0f8-4b32-898c-32c4b9a641b2}">
       <Declaration><![CDATA[METHOD M_InitEnd
 VAR
 	 l_i_I:INT;
-	 l_ptr_fb_Group:POINTER TO FxGroupManagement_V11_mod;		//Funktionsgruppe
+	 l_ptr_fb_Group:POINTER TO FxGroupManagement_V12;		//Funktionsgruppe
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -7339,10 +7353,12 @@ END_FOR
 l_b_InitDone:=NOT l_b_InitErr;
 
 // GroupNr als ComponentNo an MsgControl übergeben
-l_stc_MessageControl.i_Identifier := gvSYS.g_i_UiSysGroupNo;]]></ST>
+l_stc_MessageControl.i_Identifier := gvSYS.g_i_UiSysGroupNo;
+// Identifizierer an MsgControl übergeben
+l_stc_MessageControl.str_SourceId := gvMsgParams.gc_str_IdentifierSysComp;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_InitStart" Id="{a62d1a17-224a-45fa-aa0a-6918cae31389}">
+    <Method Name="M_InitStart" Id="{bead8718-6cbc-4b59-9c5d-6fd27a75c4b5}">
       <Declaration><![CDATA[METHOD M_InitStart : BOOL
 VAR_INPUT
 END_VAR
@@ -7366,7 +7382,7 @@ l_str_InitErrDetail:='';
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgErr" Id="{de7ebb0d-222a-4db6-93be-2eed305eb387}" FolderPath="_Protected\">
+    <Method Name="M_MsgErr" Id="{9bb210f6-1ec6-47d1-b459-cdfbf4a1967a}" FolderPath="_Protected\">
       <Declaration><![CDATA[METHOD PROTECTED M_MsgErr : BOOL
 
 ]]></Declaration>
@@ -7546,7 +7562,7 @@ ELSE
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_UIItemGetCfgString" Id="{ee6f8e40-6d97-4a86-a7ef-0841dd4e54dc}">
+    <Method Name="M_UIItemGetCfgString" Id="{a897da3e-8014-426a-9855-5097b0417669}">
       <Declaration><![CDATA[//Erzeugen des Strings zum Schreiben in die Konfigurationsdatei
 METHOD M_UIItemGetCfgString : STRING
 VAR_INPUT
@@ -7578,7 +7594,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_UIItemInit" Id="{f7e4b2a7-da3c-4dda-9063-34b7191de799}">
+    <Method Name="M_UIItemInit" Id="{f9685f3b-7d2d-49a5-9765-56fbf82487a8}">
       <Declaration><![CDATA[METHOD M_UIItemInit : BOOL
 VAR_INPUT
 END_VAR
@@ -7594,11 +7610,11 @@ l_stc_UiItem.str_SubType	:= '';
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_UpdateSystemState" Id="{247a2df0-1da6-45db-840a-d24bc37a4a2d}">
+    <Method Name="M_UpdateSystemState" Id="{b636cedd-3a10-4b08-a97d-6382c0617574}">
       <Declaration><![CDATA[METHOD M_UpdateSystemState
 VAR
 	 l_i_I:INT;
-	 l_ptr_fb_Group:POINTER TO FxGroupManagement_V11_mod;		//Funktionsgruppe
+	 l_ptr_fb_Group:POINTER TO FxGroupManagement_V12;		//Funktionsgruppe
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -7675,9 +7691,9 @@ o_stc_SysGroupStatusParState.b_Info		:=	l_b_SysInfo;
 ]]></ST>
       </Implementation>
     </Method>
-    <Property Name="P_InitOK" Id="{60418d8d-61e8-458c-8aac-4984f316ba63}">
+    <Property Name="P_InitOK" Id="{b32ad694-41d1-4809-9cca-72c89f2e64ba}">
       <Declaration><![CDATA[PROPERTY P_InitOK : BOOL]]></Declaration>
-      <Get Name="Get" Id="{7d37b7e3-e817-4a7a-b4b7-b4d1a0e74f5d}">
+      <Get Name="Get" Id="{eaec77ea-5500-4654-9fec-65af085f37aa}">
         <Declaration><![CDATA[VAR
 END_VAR
 ]]></Declaration>
@@ -7687,7 +7703,7 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
-    <Action Name="S_CheckCompEnd_entry" Id="{340b8140-5945-46d9-a847-27cf1a51fe51}">
+    <Action Name="S_CheckCompEnd_entry" Id="{8e038aaa-59fe-4cac-8556-01ebf093739a}">
       <Implementation>
         <ST><![CDATA[//Überprüfung des Baugruppen-Index
 
@@ -7709,19 +7725,19 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_Close_entry" Id="{54ed2afd-c8e2-432a-9fb2-1cc1c76c09a7}">
+    <Action Name="S_Close_entry" Id="{62118c17-00f4-4fc7-a8f1-f06a2c0c5524}">
       <Implementation>
         <ST><![CDATA[o_str_trStateCreateConfig:='FileClose';
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_End_entry" Id="{f78ef436-1828-4f8f-862b-7127617e8a25}">
+    <Action Name="S_End_entry" Id="{c7168d66-7157-4bf9-9e1a-e076c59d40d2}">
       <Implementation>
         <ST><![CDATA[o_str_trStateCreateConfig:='WriteFinished';
 io_b_CreateConfigFile:=FALSE;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_GroupEnd_entry" Id="{cc9d9460-a22a-4451-b8cc-cdd651ecadbd}">
+    <Action Name="S_GroupEnd_entry" Id="{2fccc533-ba3f-42b8-bb36-5fb1eaf43b08}">
       <Implementation>
         <ST><![CDATA[//Überprüfung des Funkionsgruppen-Index
 
@@ -7735,7 +7751,7 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_Open_entry" Id="{610fc9a9-45ce-40c2-968d-0e331caac1e8}">
+    <Action Name="S_Open_entry" Id="{cdd034b8-5a04-48b1-86b3-54167dba5119}">
       <Implementation>
         <ST><![CDATA[o_str_trStateCreateConfig:='CreateConfigStart';
 
@@ -7752,7 +7768,7 @@ l_i_CfgIdxItem:=0;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_WriteComp_entry" Id="{fe67b604-3c2a-46ad-8f2b-8a1c5fce059f}">
+    <Action Name="S_WriteComp_entry" Id="{a45baf00-c9f9-4976-a4e2-35f0b878fc47}">
       <Implementation>
         <ST><![CDATA[o_str_trStateCreateConfig:='WriteComp';
 //Baugruppen-Konfiguration
@@ -7779,7 +7795,7 @@ l_udi_nLineLen:=INT_TO_UDINT(LEN(l_str_strLine));
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_WriteGroup_entry" Id="{f2f7b38b-decb-4499-adeb-221edc7d5142}">
+    <Action Name="S_WriteGroup_entry" Id="{848b7288-4038-41c5-8557-9608b2d3bd77}">
       <Implementation>
         <ST><![CDATA[o_str_trStateCreateConfig:='WriteGroup';
 
@@ -7800,7 +7816,7 @@ l_udi_nLineLen:=INT_TO_UDINT(LEN(l_str_strLine));
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_WriteHand_entry" Id="{3fbf9a92-d0bd-4b76-ba19-dcfa9c98e780}">
+    <Action Name="S_WriteHand_entry" Id="{57e72866-5f76-4160-ba6b-db652be490a4}">
       <Implementation>
         <ST><![CDATA[o_str_trStateCreateConfig:='WriteHand';
 
@@ -7842,7 +7858,7 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_WriteMsg_entry" Id="{26dd4c5d-7b63-41e3-a2e3-580315ce5d60}">
+    <Action Name="S_WriteMsg_entry" Id="{7adaa931-4773-4c30-8a77-a49ec7d81fe3}">
       <Implementation>
         <ST><![CDATA[o_str_trStateCreateConfig:='WriteMsg';
 
@@ -7889,7 +7905,7 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="S_WriteParam_entry" Id="{a07c8ca0-231a-416e-8157-142df307671b}">
+    <Action Name="S_WriteParam_entry" Id="{9905ba17-c3a2-45f7-a73b-954eb95c579b}">
       <Implementation>
         <ST><![CDATA[o_str_trStateCreateConfig:='WriteParam';
 
@@ -7931,7 +7947,7 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
 ]]></ST>
       </Implementation>
     </Action>
-    <Transition Name="T_Close" Id="{a4288ede-4e4b-4455-bf59-7262765b2a8f}">
+    <Transition Name="T_Close" Id="{64635bca-afee-4f38-9d05-b5d436a85e7d}">
       <Implementation>
         <NWL>
           <XmlArchive>
@@ -8201,7 +8217,7 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
         </NWL>
       </Implementation>
     </Transition>
-    <Transition Name="T_Open" Id="{4a86ad4a-c7b1-43b7-b1fe-c090f20d9d30}">
+    <Transition Name="T_Open" Id="{f6a5e92b-0263-483c-bf74-47d24b04bb5c}">
       <Implementation>
         <NWL>
           <XmlArchive>
@@ -8565,7 +8581,7 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
         </NWL>
       </Implementation>
     </Transition>
-    <Transition Name="T_WriteLine" Id="{5aa6262e-b58f-4266-9cea-dd1f9f788654}">
+    <Transition Name="T_WriteLine" Id="{6d9e67f6-8107-47a6-903c-17b923e44758}">
       <Implementation>
         <NWL>
           <XmlArchive>
@@ -8953,7 +8969,7 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
         </NWL>
       </Implementation>
     </Transition>
-    <LineIds Name="FxSystemManagement_V8_mod">
+    <LineIds Name="FxSystemManagement_V9">
       <LineId Id="3" Count="24" />
       <LineId Id="175" Count="0" />
       <LineId Id="28" Count="2" />
@@ -8962,12 +8978,12 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
       <LineId Id="31" Count="0" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.A_GeneralST">
+    <LineIds Name="FxSystemManagement_V9.A_GeneralST">
       <LineId Id="3" Count="25" />
       <LineId Id="30" Count="11" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_Execute">
+    <LineIds Name="FxSystemManagement_V9.M_Execute">
       <LineId Id="27" Count="7" />
       <LineId Id="14" Count="6" />
       <LineId Id="39" Count="1" />
@@ -8975,15 +8991,27 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
       <LineId Id="21" Count="2" />
       <LineId Id="5" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_GetCompMessage">
-      <LineId Id="3436" Count="146" />
+    <LineIds Name="FxSystemManagement_V9.M_GetCompMessage">
+      <LineId Id="3436" Count="5" />
+      <LineId Id="3607" Count="1" />
+      <LineId Id="3442" Count="82" />
+      <LineId Id="3609" Count="0" />
+      <LineId Id="3611" Count="4" />
+      <LineId Id="3610" Count="0" />
+      <LineId Id="3525" Count="0" />
+      <LineId Id="3616" Count="0" />
+      <LineId Id="3526" Count="47" />
+      <LineId Id="3617" Count="2" />
+      <LineId Id="3574" Count="8" />
       <LineId Id="49" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_InitAddGroup">
-      <LineId Id="30" Count="23" />
+    <LineIds Name="FxSystemManagement_V9.M_InitAddGroup">
+      <LineId Id="30" Count="0" />
+      <LineId Id="34" Count="9" />
+      <LineId Id="50" Count="3" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_InitAddSysComp">
+    <LineIds Name="FxSystemManagement_V9.M_InitAddSysComp">
       <LineId Id="148" Count="0" />
       <LineId Id="150" Count="1" />
       <LineId Id="155" Count="1" />
@@ -9013,18 +9041,20 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
       <LineId Id="13" Count="0" />
       <LineId Id="5" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_InitEnd">
+    <LineIds Name="FxSystemManagement_V9.M_InitEnd">
       <LineId Id="3" Count="20" />
       <LineId Id="29" Count="0" />
       <LineId Id="2" Count="0" />
+      <LineId Id="36" Count="0" />
+      <LineId Id="35" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_InitStart">
+    <LineIds Name="FxSystemManagement_V9.M_InitStart">
       <LineId Id="3" Count="1" />
       <LineId Id="20" Count="0" />
       <LineId Id="5" Count="8" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_MsgErr">
+    <LineIds Name="FxSystemManagement_V9.M_MsgErr">
       <LineId Id="6" Count="1" />
       <LineId Id="22" Count="0" />
       <LineId Id="39" Count="0" />
@@ -9062,15 +9092,15 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
       <LineId Id="200" Count="32" />
       <LineId Id="21" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_UIItemGetCfgString">
+    <LineIds Name="FxSystemManagement_V9.M_UIItemGetCfgString">
       <LineId Id="3" Count="21" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_UIItemInit">
+    <LineIds Name="FxSystemManagement_V9.M_UIItemInit">
       <LineId Id="3" Count="6" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.M_UpdateSystemState">
+    <LineIds Name="FxSystemManagement_V9.M_UpdateSystemState">
       <LineId Id="3" Count="13" />
       <LineId Id="68" Count="0" />
       <LineId Id="67" Count="0" />
@@ -9097,47 +9127,47 @@ l_b_bLoopFin:=NOT l_b_bLoopCont;
       <LineId Id="77" Count="1" />
       <LineId Id="2" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.P_InitOK.Get">
+    <LineIds Name="FxSystemManagement_V9.P_InitOK.Get">
       <LineId Id="2" Count="0" />
       <LineId Id="5" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_CheckCompEnd_entry">
+    <LineIds Name="FxSystemManagement_V9.S_CheckCompEnd_entry">
       <LineId Id="2" Count="16" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_Close_entry">
+    <LineIds Name="FxSystemManagement_V9.S_Close_entry">
       <LineId Id="2" Count="0" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_End_entry">
+    <LineIds Name="FxSystemManagement_V9.S_End_entry">
       <LineId Id="2" Count="0" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_GroupEnd_entry">
+    <LineIds Name="FxSystemManagement_V9.S_GroupEnd_entry">
       <LineId Id="2" Count="8" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_Open_entry">
+    <LineIds Name="FxSystemManagement_V9.S_Open_entry">
       <LineId Id="2" Count="11" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_WriteComp_entry">
+    <LineIds Name="FxSystemManagement_V9.S_WriteComp_entry">
       <LineId Id="2" Count="21" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_WriteGroup_entry">
+    <LineIds Name="FxSystemManagement_V9.S_WriteGroup_entry">
       <LineId Id="2" Count="15" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_WriteHand_entry">
+    <LineIds Name="FxSystemManagement_V9.S_WriteHand_entry">
       <LineId Id="2" Count="36" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_WriteMsg_entry">
+    <LineIds Name="FxSystemManagement_V9.S_WriteMsg_entry">
       <LineId Id="2" Count="41" />
       <LineId Id="1" Count="0" />
     </LineIds>
-    <LineIds Name="FxSystemManagement_V8_mod.S_WriteParam_entry">
+    <LineIds Name="FxSystemManagement_V9.S_WriteParam_entry">
       <LineId Id="2" Count="36" />
       <LineId Id="1" Count="0" />
     </LineIds>

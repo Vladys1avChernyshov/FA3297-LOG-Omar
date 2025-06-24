@@ -1,0 +1,266 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxTcSystemManagement_V4" Id="{4b89612e-a087-4baf-aba5-a5a7be2b5aed}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxStdLib
+===========================================================================
+Funktionsbaustein für allgemeine Twincat-spezifische Systemfunktionen.
+===========================================================================
+Die UPS-ÜBerwachung ist ausgelagert, da diese PLC-Typ-spezifisch ist.
+
+TODO_HG
+:V4.0_AW_2025-06-03
+	- Neues Meldungssystem eingebaut und Baustein in eine SysComponent umgebaut
+
+:V3.0_HG_230510:
+	- Bugfix: "Wenn ein Fehler beim Schreiben der persistenten Daten auftritt, dann lässt sich dieser nicht quittieren"
+	- Möglichkeit zum Deaktivieren des automatischen Speicherns der persistenten Daten (nSaveCyclePersData=0)
+
+:V2.0_HG_190210:
+	- Fehlerbereinigung Berechnung nPLCTicksPerSec
+	- Eliminierung Eingangsparameter "UPSState", da nicht verwendet
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxTcSystemManagement_V4 EXTENDS FxSysComponent_V1
+VAR_INPUT
+	i_AppInfo				: PlcAppSystemInfo;		// Twincat-Appikationsinfo (Parameter muss zwingend angegeben werden!)
+	i_TaskInfo				: PlcTaskSystemInfo;	// Twincat-Taskinfo (Parameter muss zwingend angegeben werden!)
+	i_b_UPSPowerFailDetect	: BOOL;					// Signalisierung Unterspannung von der USV
+	i_b_PCSimumode			: BOOL := FALSE;		// Offline-Modus aktiv (z.B. für Debugging auf dem Entwicklungs-PC 
+END_VAR
+VAR_INPUT PERSISTENT
+	ip_t_SaveCyclePersData	: TIME := T#1H; // Zeitdauer, nach der eine automatische Speicherung der persistenten Daten erfolgt (0=inaktiv)
+END_VAR
+VAR_OUTPUT
+	o_di_PlcTickCount	: DINT;	// PLC Cylce Tick Zähler
+	o_i_PlcTicksPerSec	: INT;	// Zyklen pro Sekunde
+	{attribute 'OPC.UA.DA' := '1'}
+	o_str_TrProjectName		: STRING;	// Projektname der Applikation
+	o_str_TrAppName			: STRING;	// Name der Applikation
+	o_str_TrTaskName		: STRING;	// Name der Task
+	o_udi_TaskCnt			: UDINT;	// Anzahl der in der Laufzeit befindlichen Tasks
+	o_udi_OnlineChangeCnt	: UDINT;	// Anzahl der seit dem letzten Komplettdownload gemachten Online-Änderungen
+	{attribute 'OPC.UA.DA' := '1'}
+	o_b_BootDataLoaded	: BOOL;	// Persistente Daten fehlerfrei geladen
+	{attribute 'OPC.UA.DA' := '1'}
+	o_r_CycleTime		: REAL;	// Zykluszeit
+	{attribute 'OPC.UA.DA' := '1'}
+	o_r_LastExecTime	: REAL;	// Tatsächliche Zykluszeit im letzten Zyklus
+	{attribute 'OPC.UA.DA' := '1'}
+	o_str_Date			: STRING;	// Datum als String
+	{attribute 'OPC.UA.DA' := '1'}
+	o_str_Time			: STRING;	// Zeit als String
+END_VAR
+VAR	   
+	l_fb_WritePersistentData	: FB_WritePersistentData;	// Funktionsbaustein um persistente Daten zu schreiben
+	l_PlcStop					: PLC_Stop;					// Funktionsbaustein um die SPS zu stoppen
+	l_fb_Time					: FB_LocalSystemTime;		// Funktionsbaustein zum Auslesen der lokalen Systemzeit
+
+	l_b_CycleTimeExceeded		: BOOL;			// Zykluszeit überschritten
+	l_b_WritePersistExec		: BOOL;			// Schreiben der persistenten Daten ausführen
+	l_udi_LastWritePersistErr	: UDINT;		// Fehler ID des letzten Versuchs die persistenten Daten zu schreiben
+	l_udi_CycleCount            : UDINT;		// Zykluszähler
+	l_str_SystemTime            : STRING(24);	// Systemzeit als String
+
+	l_fb_TonSave		: TON;		// Zeitgeber zum regelmäßigem Schreiben der persistenten Daten
+	l_fb_RTrigPowerFail	: R_TRIG;	// Trigger, um Speicherung der persistenten Daten bei Spannungsfehler USV zu Schreiben
+	l_fb_FTrigWriteBusy	: F_TRIG;	// Trigger, Schreiben der persistenten Daten fertig
+	   
+	// Messages
+	// Errors
+	l_fb_MessageCycleTimeErr	: FxMessage_V1;	// Zykluszeit überschritten
+	l_fb_MessageUPSErr			: FxMessage_V1;	// Fehler USV
+	l_fb_MessageWriteDataErr	: FxMessage_V1;	// Fehler beim Schreiben der persistenten Daten
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+
+SUPER^.M_Execute();
+M_General();
+// Meldungen
+M_Err();
+
+]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{cb466450-2f69-411b-a1a6-fe7cc2fd9efb}" />
+    <Method Name="M_Err" Id="{418c9e9f-5b04-48f1-bb30-e2f7575a5d21}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_Err : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Errormeldungen
+// Zykluszeit überschritten
+IF NOT l_fb_MessageCycleTimeErr.P_IsSetUp
+THEN
+	l_fb_MessageCycleTimeErr.M_SetupErr(
+		i_di_MsgNo				:= 112,
+		i_str_Text				:= 'Zylkuszeit überschritten',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#0S,
+		i_b_RequestReset		:= TRUE,
+		i_b_AckInHandMode		:= TRUE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageCycleTimeErr(
+	i_b_Activate	:= 		l_b_CycleTimeExceeded
+						AND o_r_LastExecTime > o_r_CycleTime);
+
+// USV Fehler
+IF NOT l_fb_MessageUPSErr.P_IsSetUp
+THEN
+	l_fb_MessageUPSErr.M_SetupErr(
+		i_di_MsgNo				:= 113,
+		i_str_Text				:= 'USV Unterspannung detektiert',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#0S,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= TRUE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageUPSErr(
+	i_b_Activate	:= 			i_b_UPSPowerFailDetect
+						AND	NOT	i_b_PCSimumode);
+						
+// USV Fehler
+IF NOT l_fb_MessageWriteDataErr.P_IsSetUp
+THEN
+	l_fb_MessageWriteDataErr.M_SetupErr(
+		i_di_MsgNo				:= 114,
+		i_str_Text				:= 'Fehler beim Schreiben der persistenten Daten',
+		i_t_DelayOn				:= T#0S,
+		i_t_DelayOff			:= T#0S,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= TRUE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageWriteDataErr(
+	i_b_Activate		:= 		l_fb_FTrigWriteBusy.Q
+							AND	l_fb_WritePersistentData.ERR,
+	i_str_DynWildcard_1	:=	UDINT_TO_STRING(l_udi_LastWritePersistErr));
+	
+// Allgemeinen Bausteinfehler setzen
+o_stc_StatusPar.b_Error	:= 		l_fb_MessageCycleTimeErr.P_IsActive
+							OR	l_fb_MessageUPSErr.P_IsActive
+							OR	l_fb_MessageWriteDataErr.P_IsActive;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_General" Id="{800fb42a-dd66-4c73-bceb-137f8b623bf2}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_General : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Allgemeine Systeminfos
+o_str_TrProjectName		:= i_AppInfo.ProjectName;
+o_str_TrAppName			:= i_AppInfo.AppName;
+o_str_TrTaskName		:= i_TaskInfo.TaskName;
+o_udi_TaskCnt			:= i_AppInfo.TaskCnt;
+o_udi_OnlineChangeCnt	:= i_AppInfo.OnlineChangeCnt;
+o_b_BootDataLoaded		:= i_AppInfo.BootDataLoaded;
+l_udi_CycleCount		:= i_TaskInfo.CycleCount;
+o_r_CycleTime			:= UDINT_TO_REAL(i_TaskInfo.CycleTime) / 10000;		// Reduzierung auf ms
+o_r_LastExecTime		:= UDINT_TO_REAL(i_TaskInfo.LastExecTime) / 10000;	// Reduzierung auf ms
+l_b_CycleTimeExceeded	:= i_TaskInfo.CycleTimeExceeded;
+
+//----------------------------------------------------------
+//Erzeugung TickCounter
+o_di_PlcTickCount := UDINT_TO_DINT(l_udi_CycleCount);
+
+//181009_JFR: Überarbeitung, wie o_i_PlcTicksPerSec bechrieben wird.
+
+//in einer Sekunde sind 1000ms. Teilen durch die o_r_CycleTime gibt uns die o_i_PlcTicksPerSec.
+//Diese implementierung geht allerdings davon aus, dass die SPS ihre Zyklen immer schafft.
+o_i_PlcTicksPerSec := REAL_TO_INT(1000.0 / o_r_CycleTime);
+
+
+//----------------------------------------------------------
+//Auslesen der Systemzeit
+l_fb_Time(bEnable := TRUE);
+l_str_SystemTime	:= SYSTEMTIME_TO_STRING(l_fb_Time.systemTime);
+
+o_str_Date	:= MID(STR := l_str_SystemTime, LEN:=10, POS:=1);
+o_str_Time	:= MID(STR := l_str_SystemTime, LEN:=8, POS:=12);
+
+//----------------------------------------------------------
+//Zyklisches Schreiben der Retaindaten auf die Festplatte
+//todo_hg: integration prüfung persistent data beim start
+IF ip_t_SaveCyclePersData <> T#0S
+THEN
+	//COMMENT_HG 220405: Groessere Zyklen zulassen
+	ip_t_SaveCyclePersData:=LIMIT(T#1H,ip_t_SaveCyclePersData,T#500H);
+END_IF
+l_fb_WritePersistentData(
+		NETID	:= , 
+		PORT	:= i_AppInfo.AdsPort, 
+		START	:= l_b_WritePersistExec, 
+		TMOUT	:= , 
+		MODE	:= SPDM_2PASS, 
+		BUSY	=> , 
+		ERR		=> , 
+		ERRID	=> );
+
+l_fb_FTrigWriteBusy(CLK := l_fb_WritePersistentData.Busy);		
+IF l_fb_FTrigWriteBusy.Q
+THEN
+	IF l_fb_WritePersistentData.ERR
+	THEN 		
+		l_udi_LastWritePersistErr := l_fb_WritePersistentData.ERRID; 
+	END_IF
+	l_b_WritePersistExec := FALSE;
+END_IF
+
+//COMMENT_ABz: Bei Einstellung von 0 Sekunden wird die Speicherung deaktiviert
+l_fb_TonSave(
+	IN	:=	(		i_stc_ControlPar.stc_SysInfo.b_ModeAuto
+				OR	i_stc_ControlPar.stc_SysInfo.b_ModeHand
+			)
+			AND	NOT	l_b_WritePersistExec
+			AND 	ip_t_SaveCyclePersData > T#0S,
+	PT	:=	ip_t_SaveCyclePersData);
+IF l_fb_TonSave.Q
+THEN
+	l_b_WritePersistExec := TRUE;
+END_IF;
+// Bei Spannungsverlust sofortige Speicheranforderung
+l_fb_RTrigPowerFail(CLK := i_b_UPSPowerFailDetect, Q=> );
+IF l_fb_RTrigPowerFail.Q
+THEN
+	l_b_WritePersistExec := TRUE;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxTcSystemManagement_V4">
+      <LineId Id="3" Count="1" />
+      <LineId Id="84" Count="0" />
+      <LineId Id="83" Count="0" />
+      <LineId Id="87" Count="0" />
+      <LineId Id="86" Count="0" />
+      <LineId Id="88" Count="0" />
+      <LineId Id="6" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcSystemManagement_V4.M_Err">
+      <LineId Id="6" Count="15" />
+      <LineId Id="24" Count="1" />
+      <LineId Id="27" Count="16" />
+      <LineId Id="26" Count="0" />
+      <LineId Id="44" Count="0" />
+      <LineId Id="46" Count="18" />
+      <LineId Id="66" Count="2" />
+      <LineId Id="65" Count="0" />
+    </LineIds>
+    <LineIds Name="FxTcSystemManagement_V4.M_General">
+      <LineId Id="11" Count="76" />
+      <LineId Id="9" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
