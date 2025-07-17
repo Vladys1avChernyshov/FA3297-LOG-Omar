@@ -60,7 +60,7 @@ VAR_INPUT
 	 i_b_McConveyorDrive1Ready         	:BOOL;					//Antriebsstörung am MultiControl
 	 i_b_McConveyorDrive2Ready         	:BOOL;					//Antriebsstörung am MultiControl
 	 i_b_McConveyorDriveLiftReady     	:BOOL;					//Antriebsstörung am MultiControl
-	 i_stc_McStatusPar                 	:stc_MCStatusPar;		//Statuspar des MultiControl
+	 i_stc_McStatusPar                 	:stc_FxMCStatusPar;		//Statuspar des MultiControl
 	
 	{attribute 'OPC.UA.DA' := '1'}
 	 i_ref_b_ConveyorSensor1Occupied   	:REFERENCE TO BOOL;		//Sensor Förderer Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
@@ -137,15 +137,15 @@ VAR_OUTPUT
 	 o_b_FwDrive1                      :BOOL;				//Bitweise Ansteuerung Vorwärts; für Antrieb ohne direkte EtherCat Anbindung
 	 o_b_BwDrive1                      :BOOL;				//Bitweise Ansteuerung Rückwärts; für Antrieb ohne direkte EtherCat Anbindung
 	 o_si_ConveyorDrive1Speed          :SINT;				//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
-	 o_stc_McControlParDrive1          :stc_MCControlPar;	//ControlPar zur Ansteuerung des MultiControl
+	 o_stc_McControlParDrive1          :stc_FxMCControlPar;	//ControlPar zur Ansteuerung des MultiControl
 	
 	 o_b_FwDrive2                      :BOOL;				//Bitweise Ansteuerung Vorwärts; für Antrieb ohne direkte EtherCat Anbindung
 	 o_b_BwDrive2                      :BOOL;				//Bitweise Ansteuerung Rückwärts; für Antrieb ohne direkte EtherCat Anbindung
 	 o_si_ConveyorDrive2Speed          :SINT;				//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
-	 o_stc_McControlParDrive2          :stc_MCControlPar;	//ControlPar zur Ansteuerung des MultiControl	
+	 o_stc_McControlParDrive2          :stc_FxMCControlPar;	//ControlPar zur Ansteuerung des MultiControl	
 
 	 o_si_LiftDriveSpeed               :SINT;				//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
-	 o_stc_McControlParLift            :stc_MCControlPar;	//ControlPar zur Ansteuerung des MultiControl	
+	 o_stc_McControlParLift            :stc_FxMCControlPar;	//ControlPar zur Ansteuerung des MultiControl	
 	
 END_VAR
 
@@ -155,22 +155,22 @@ VAR PERSISTENT
 	 lp_b_ExtStationFinished           :BOOL;				//Station Aktion beendet
 END_VAR
 VAR
-	 l_fb_FxCmdToAutoCycle             :FxCmdToAutoCycle_V3;
+	 l_fb_FxCmdToAutoCycle             :FxCmdToAutoCycle_V4;
 	//Antriebe
 	{attribute 'OPC.UA.DA' := '1'}
-	 l_fb_Drive1                       :FxCompItemConveyor_V4_mod;
+	 l_fb_Drive1                       :FxCompItemConveyor_V4;
 	{attribute 'OPC.UA.DA' := '1'}
-	 l_fb_Drive2                       :FxCompItemConveyor_V4_mod;
+	 l_fb_Drive2                       :FxCompItemConveyor_V4;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_fb_LiftCyl                      :FxCompItemCylinder_V5_mod;
+	 l_fb_LiftCyl                      :FxCompItemCylinder_V5;
 	{attribute 'OPC.UA.DA'  := '1'}
-	 l_fb_LiftMot                      :FxCompItemConveyor_V4_mod;
+	 l_fb_LiftMot                      :FxCompItemConveyor_V4;
 
-	 l_fb_TonMinTransTime              :FxSTon;			//minimale Transportzeit von Platz zu Platz
+	 l_fb_TonMinTransTime              :FxSTon_V2;			//minimale Transportzeit von Platz zu Platz
 	 l_fb_TonProdAlign                 :TON;			//ausrichten des Produkts
 	 l_fb_TonLiftIn                    :TON;			//Hub einfahren Inpos
 	 l_fb_TonLiftOut                   :TON;			//Hub ausfahren Inpos
-	 l_fb_TonTransTimeWithoutCheck     :FxSTon;			//Transportzeit ohne Daten und ohne Transportzeitüberwachung
+	 l_fb_TonTransTimeWithoutCheck     :FxSTon_V2;			//Transportzeit ohne Daten und ohne Transportzeitüberwachung
 	 l_fb_TofConveyorEmpty             :TOF;			//entprellen Förderer leer
 	 l_fb_TpCorrDataP1                 :TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur Platz 1
 	
@@ -193,10 +193,10 @@ VAR
 	l_fb_MessageTimeOutHubMotIn			:FxMessage_V1;	// Error: Timeout motorischer Hub beide Endlagen belegt
 	l_fb_MessageTimeOutHubMotInOut		:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
 
-	l_fb_Sensor1Occupied				: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_fb_Sensor2Occupied				: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_fb_LiftUp							: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_fb_LiftDn							: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor1Occupied				: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor2Occupied				: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftUp							: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftDn							: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
 
 	//lokale Variablen
 	{attribute 'OPC.UA.DA'  := '1'}
@@ -594,7 +594,6 @@ l_fb_LiftCyl(
 	i_b_DisableIn					:= , 
 	i_b_CheckEndPos					:= l_b_AutoActive OR o_stc_StatusPar.b_ResetActive, 
 	i_e_CheckMode					:= , 
-	ip_b_ShowDetailErr				:= TRUE, 
 	ip_t_DelEndPos					:= ip_t_DelLiftInPos, 
 	ip_t_TimeOutEndPos				:= , 
 	ip_t_TimeOutCyclicMonitoring 	:= ip_t_TimeOutCyclicMonitoring,
@@ -1716,7 +1715,8 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftEckumsetzer.A_ItemHubCyl">
-      <LineId Id="2" Count="63" />
+      <LineId Id="2" Count="49" />
+      <LineId Id="53" Count="12" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftEckumsetzer.A_ItemHubMot">

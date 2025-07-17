@@ -52,7 +52,7 @@ VAR_INPUT
 	i_b_EmergencyStopActiv			 :BOOL;					//Not-Aus aktiv
 	
 	i_b_McConveyorDriveReady		: BOOL;		//Antriebsstörung am MultiControl
-	i_stc_MCStatusPar				: stc_MCStatusPar;	//Statuspar des MultiControl
+	i_stc_MCStatusPar				: stc_FxMCStatusPar;	//Statuspar des MultiControl
 	
 	{attribute 'OPC.UA.DA' := '1'}
 	i_ref_b_ConveyorSensor1Occupied	: REFERENCE TO BOOL;		//Sensor Föreder Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
@@ -159,7 +159,7 @@ VAR_OUTPUT
 	o_b_Bw						: BOOL;
 	o_si_ConveyorDriveSpeed		: SINT;					//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
 	
-	o_stc_McControlPar			: stc_MCControlPar;		//ControlPar zur Ansteuerung des MultiControl
+	o_stc_McControlPar			: stc_FxMCControlPar;		//ControlPar zur Ansteuerung des MultiControl
 	
 	o_b_ReleaseLiftBeltBreak	: BOOL;					//Riemenbremse lösen
 	
@@ -179,15 +179,15 @@ VAR PERSISTENT
 END_VAR
 
 VAR
-	l_fb_FxCmdToAutoCycle		: FxCmdToAutoCycle_V3;
+	l_fb_FxCmdToAutoCycle		: FxCmdToAutoCycle_V4;
 	{attribute 'OPC.UA.DA' := '1'}
-	l_fb_Drive1					: FxCompItemConveyor_V4_mod;
+	l_fb_Drive1					: FxCompItemConveyor_V4;
 	{attribute 'OPC.UA.DA' := '1'}
 	l_fb_Lift1					: FxCompItemAxisNC_V4_mod;
 	{attribute 'OPC.UA.DA' := '1'}
-	l_fb_Lubricator				: FxCompItemGreasWittenstein_V2; //Was für ein komischer Bausteinname :/
+	l_fb_Lubricator				: FxCompItemGreasWittenstein_V3; //Was für ein komischer Bausteinname :/
 	{attribute 'OPC.UA.DA' := '1'}
-	l_fb_Stopper				: FxCompItemCylinder_V5_mod;
+	l_fb_Stopper				: FxCompItemCylinder_V5;
 	
 	// Lokale kopien der Eingangsreferenzen
 	// Für lokale Verwendung
@@ -211,17 +211,17 @@ VAR
 	l_fb_MessageReceiveConfig		:FxMessage_V1;	// Error: Falsche Config Gebinde empfangen Achse
 	l_fb_MessageEnablePosNeg		:FxMessage_V1;	// Error: Falsche Config Enable Pos/Neg 
 
-	l_fb_MessageRollswitchBelt1		:FxIWithBmkAndObservation;	// Error: Rollenschalter Riemen 1 NIO
-	l_fb_MessageRollswitchBelt2		:FxIWithBmkAndObservation;	// Error: Rollenschalter Riemen 2 NIO
-	l_fb_MessageSafetyRelaisBelt	:FxIWithBmkAndObservation;	// Error: Sicherheitsrelais Riemen NIO
-	l_fb_MessageSafetyRelaisLift	:FxIWithBmkAndObservation;	// Error: Sicherheitsrelais Heber NIO
-	l_fb_MessageRollswitchTop		:FxIWithBmkAndObservation;	// Error: Rollenschalter oben hat ausgelöst
-	l_fb_MessageRollswitchBottom	:FxIWithBmkAndObservation;	// Error: Rollenschalter unten hat ausgelöst
+	l_fb_MessageRollswitchBelt1		:FxIWithBmkAndObservation_V1;	// Error: Rollenschalter Riemen 1 NIO
+	l_fb_MessageRollswitchBelt2		:FxIWithBmkAndObservation_V1;	// Error: Rollenschalter Riemen 2 NIO
+	l_fb_MessageSafetyRelaisBelt	:FxIWithBmkAndObservation_V1;	// Error: Sicherheitsrelais Riemen NIO
+	l_fb_MessageSafetyRelaisLift	:FxIWithBmkAndObservation_V1;	// Error: Sicherheitsrelais Heber NIO
+	l_fb_MessageRollswitchTop		:FxIWithBmkAndObservation_V1;	// Error: Rollenschalter oben hat ausgelöst
+	l_fb_MessageRollswitchBottom	:FxIWithBmkAndObservation_V1;	// Error: Rollenschalter unten hat ausgelöst
 
-	l_fb_Sensor1Occupied			: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_fb_Sensor2Occupied			: FxIWithBmk;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor1Occupied			: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor2Occupied			: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
 	
-	l_fb_TonMinTransTime		: FxSTon;				//minimale Transportzeit von Platz zu Platz
+	l_fb_TonMinTransTime		: FxSTon_V2;				//minimale Transportzeit von Platz zu Platz
 	l_fb_TofConveyorEmpty		: TOF;				//entprellen Förderer leer
 	l_fb_TpCorrData				: TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
 	
@@ -1320,7 +1320,7 @@ l_fb_MessageRollswitchBelt1(
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
 	i_b_ShowErrorMessages 	:= TRUE,
 	//Optionale Parameter
-	i_e_MessageType		:= e_MessageType.e_Error,
+	i_e_MessageType		:= e_FxMessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
 	//i_b_AckInHandMode		:= FALSE,
 	//i_di_MessageNr		:= lc_di_MessageNr,
@@ -1335,7 +1335,7 @@ l_fb_MessageRollswitchBelt2(
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
 	i_b_ShowErrorMessages 	:= TRUE,
 	//Optionale Parameter
-	i_e_MessageType		:= e_MessageType.e_Error,
+	i_e_MessageType		:= e_FxMessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
 	//i_b_AckInHandMode		:= FALSE,
 	//i_di_MessageNr		:= lc_di_MessageNr,
@@ -1350,7 +1350,7 @@ l_fb_MessageSafetyRelaisBelt(
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
 	i_b_ShowErrorMessages 	:= l_b_PeriEnable,
 	//Optionale Parameter
-	i_e_MessageType		:= e_MessageType.e_Error,
+	i_e_MessageType		:= e_FxMessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
 	//i_b_AckInHandMode		:= FALSE,
 	//i_di_MessageNr		:= lc_di_MessageNr,
@@ -1365,7 +1365,7 @@ l_fb_MessageSafetyRelaisLift(
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
 	i_b_ShowErrorMessages 	:= TRUE,
 	//Optionale Parameter
-	i_e_MessageType		:= e_MessageType.e_Error,
+	i_e_MessageType		:= e_FxMessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
 	//i_b_AckInHandMode		:= FALSE,
 	//i_di_MessageNr		:= lc_di_MessageNr,
@@ -1380,7 +1380,7 @@ l_fb_MessageRollswitchTop(
 	i_b_SignalNegation		:= TRUE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
 	i_b_ShowErrorMessages 	:= TRUE,
 	//Optionale Parameter
-	i_e_MessageType		:= e_MessageType.e_Error,
+	i_e_MessageType		:= e_FxMessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
 	//i_b_AckInHandMode		:= FALSE,
 	//i_di_MessageNr		:= lc_di_MessageNr,
@@ -1395,7 +1395,7 @@ l_fb_MessageRollswitchBottom(
 	i_b_SignalNegation		:= TRUE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
 	i_b_ShowErrorMessages 	:= TRUE,
 	//Optionale Parameter
-	i_e_MessageType		:= e_MessageType.e_Error,
+	i_e_MessageType		:= e_FxMessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
 	//i_b_AckInHandMode		:= FALSE,
 	//i_di_MessageNr		:= lc_di_MessageNr,

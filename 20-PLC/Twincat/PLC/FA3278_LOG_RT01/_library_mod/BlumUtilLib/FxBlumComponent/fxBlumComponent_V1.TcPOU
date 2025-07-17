@@ -8,9 +8,8 @@ FUNCTION_BLOCK fxBlumComponent_V1 EXTENDS FxComponent_V3
 
 VAR 
 	l_fb_BlumMessage			: FxMessage_V1;		// Instanz von FB_Message zum einhängen einer Nachricht ins Messagearray
-	l_e_MsgTyp					: e_MessageType;	// Art der Message, zur Konvertierung von Blum Typ in FPT Typ
-	
-	l_stc_MessageControlBlum	: stc_MsgControl;	// Backup der Message Control Struktur, nötig um Blummessages korrekt zu quittieren
+	l_e_MsgTyp					: e_FxMessageType;	// Art der Message, zur Konvertierung von Blum Typ in FPT Typ
+	l_stc_MessageControlBlum	: stc_FxMsgControl;	// Backup der Message Control Struktur, nötig um Blummessages korrekt zu quittieren
 END_VAR
 
 VAR CONSTANT
@@ -62,17 +61,17 @@ END_IF
 // Meldung ist ein Fehler
 IF i_e_Mode = tErrorMode.pstError
 THEN
-	l_e_MsgTyp	:= E_MessageType.e_Error;
+	l_e_MsgTyp	:= e_FxMessageType.e_Error;
 
 // Meldung ist eine Warnung
 ELSIF i_e_Mode = tErrorMode.error
 THEN
-	l_e_MsgTyp	:= E_MessageType.e_Warning;
+	l_e_MsgTyp	:= e_FxMessageType.e_Warning;
 	
 // Meldung ist eine Information
 ELSIF i_e_Mode = tErrorMode.report
 THEN
-	l_e_MsgTyp	:= E_MessageType.e_Info;
+	l_e_MsgTyp	:= e_FxMessageType.e_Info;
 // ungültig, return
 ELSE
 	RETURN;
@@ -164,7 +163,7 @@ l_b_DiagWarnSet	:= FALSE;
 l_b_DiagInfSet	:= FALSE;
 
 // Message Control Struktur von Component in BlumComponent sichern
-MEMCPY(ADR(l_stc_MessageControlBlum), ADR(o_stc_MessageControl), SIZEOF(stc_MsgControl));
+MEMCPY(ADR(l_stc_MessageControlBlum), ADR(o_stc_MessageControl), SIZEOF(stc_FxMsgControl));
 
 //Aktionen
 SUPER^.M_Execute(); //Aufruf Basisklasse
@@ -180,7 +179,7 @@ THEN
 			AND l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I].b_Active
 		THEN
 			// Gesicherte Nachricht ins erste freie Arrayfeld kopieren und Anzahl der registrierten Nachrichtung inkrementieren
-			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Errors[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredErr]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I]), SIZEOF(stc_Message));
+			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Errors[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredErr]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I]), SIZEOF(stc_FxMessage));
 			// boActive Flag nur setzen, wenn es die Message manuell quittiert werden muss und keine Quittieranforderung anliegt
 			o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Errors[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredErr].b_Active	:= 			l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Errors[l_i_I].e_AckMode = E_AckMode.e_ManQuitt
 																																								AND NOT o_stc_MessageControl.b_Ack;
@@ -211,7 +210,7 @@ THEN
 			AND l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I].b_Active
 		THEN
 			// Gesicherte Nachricht ins erste freie Arrayfeld kopieren und Anzahl der registrierten Nachrichtung inkrementieren
-			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Warnings[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I]), SIZEOF(stc_Message));
+			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Warnings[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I]), SIZEOF(stc_FxMessage));
 			// boActive Flag nur setzen, wenn es die Message manuell quittiert werden muss und keine Quittieranforderung anliegt
 			o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Warnings[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn].b_Active := 			l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Warnings[l_i_I].e_AckMode = E_AckMode.e_ManQuitt
 																																								AND NOT o_stc_MessageControl.b_Ack;
@@ -242,7 +241,7 @@ THEN
 			AND l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I].b_Active
 		THEN
 			// Gesicherte Nachricht ins erste freie Arrayfeld kopieren und Anzahl der registrierten Nachrichtung inkrementieren
-			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Infos[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I]), SIZEOF(stc_Message));
+			MEMCPY(ADR(o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Infos[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredInfo]), ADR(l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I]), SIZEOF(stc_FxMessage));
 			// boActive Flag nur setzen, wenn es die Message manuell quittiert werden muss und keine Quittieranforderung anliegt
 			o_stc_MessageControl.stc_MessageData.stc_Messages.a_stc_Infos[o_stc_MessageControl.stc_MessageData.stc_MessageStatus.by_RegisteredWarn].b_Active := 		l_stc_MessageControlBlum.stc_MessageData.stc_Messages.a_stc_Infos[l_i_I].e_AckMode = E_AckMode.e_ManQuitt
 																																							AND NOT o_stc_MessageControl.b_Ack;
