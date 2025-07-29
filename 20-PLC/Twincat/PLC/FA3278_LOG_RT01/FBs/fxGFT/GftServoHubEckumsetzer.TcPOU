@@ -1,10 +1,11 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="GftServoHubEckumsetzer" Id="{4436a34e-db5f-46f8-877e-f0c193f3a7da}" SpecialFunc="None">
+  <POU Name="GftServoHubEckumsetzer" Id="{753996f9-f413-4c28-93a1-784481206697}" SpecialFunc="None">
     <Declaration><![CDATA[//----------------------------------------------------------
-//Funktionsbaustein Gebindefördertechnik (GFT) für Baugruppe "HubFoerderer"
+//Funktionsbaustein Gebindefördertechnik (GFT) für Baugruppe "ServoHubFoerderer"
 //- MultiControl Rollenmotor
 //Kann für Gurtförderer oder Rollenförderer verwendet werden
+//Servomotor Hub über Riemen
 //
 (*MultiControl Sensoren und Aktoren müssen von Außen angeschlossen werden, da diese auf globale EA's gemapped werden*)
 
@@ -21,25 +22,25 @@ VAR_IN_OUT
 END_VAR
 
 VAR_INPUT	//Konfigurationseingänge müssen mit TRUE oder FALSE belegt werden
-	i_stc_ConfigAxis				: stc_FxNCSettings;	//Konfiguration Servoachse 
-	i_b_ConfigCheckDrive			: BOOL := TRUE;		//Aktivierung/Deaktivierung der Motorschutz-Überwachung
-	i_b_ConfigCheckTransportTime	: BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
-	i_b_ConfigDrive1RotationInvers	: BOOL := FALSE;	//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;
-	i_b_ConfigDrive2RotationInvers    	:BOOL := FALSE;		//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;		
-	i_b_ConfigExtLogicActive		: BOOL := FALSE;	//Logik wird durch einen zusätzlichen Baustein gesteuert
-	i_b_ConfigLiftInfeed            : BOOL := TRUE;		//Antrieb mit Hub einfördernd
-	i_b_ConfigLiftCyl              	: BOOL := TRUE;		//Pneumatischer Hub := TRUE, Motorischer Hub := FALSE;
-	i_b_ConfigProdAlignInfeed      	: BOOL := FALSE;	//Produkt beim Eintakten ausrichten durch kurzes rückwärtsfahren des Antriebs 2
-	i_b_ConfigProdAlignOutfeed     	: BOOL := FALSE;	//Produkt beim Austakten ausrichten durch kurzes rückwärtsfahren des Antriebs 2
-	i_b_ConfigProdAlignAfterStation	: BOOL := FALSE;	//Produkt schon ausrichten nach dem die Station fertig ist und bevor der nachfolgende Platz bereit ist
-	i_b_ConfigStopProdOnTop        	: BOOL := FALSE;	//Produkt im Eckplatz in Position wenn Hub oben
-	i_b_ConfigReceiveTop			: BOOL := FALSE;	//FörderHub empfängt Gebinde von Position oben
-	i_b_ConfigReceiveBottom			: BOOL := FALSE;	//FörderHub empfängt Gebinde von Position unten
-	i_b_ConfigSensor1NO			 	: BOOL := TRUE;		//Sensor 1 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
-	i_b_ConfigSensor2NO			 	: BOOL := TRUE;		//Sensor 2 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
-	
-	i_b_OptionBackward				: BOOL := FALSE;	//Option Rückwärtstakten
-	i_b_OptionTransportOnly		 	: BOOL := TRUE;		//Option Transport möglich bei geöffnetem Bedienerschutz
+	i_stc_ConfigAxis						: stc_FxNCSettings;	// Konfiguration Servoachse 
+	i_b_ConfigCheckDrive					: BOOL := TRUE;		// Aktivierung/Deaktivierung der Motorschutz-Überwachung
+	i_b_ConfigCheckTransportTime			: BOOL := TRUE;		// Aktivierung/Deaktivierung der Transportzeit-Überwachung 
+	i_b_ConfigDrive1RotationInvers			: BOOL := FALSE;	// Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;
+	i_b_ConfigDrive2RotationInvers    		: BOOL := FALSE;	// Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;		
+	i_b_ConfigExtLogicActive				: BOOL := FALSE;	// Logik wird durch einen zusätzlichen Baustein gesteuert
+	i_b_ConfigLiftInfeed            		: BOOL := TRUE;		// Antrieb mit Hub einfördernd
+	i_b_ConfigLiftCyl              			: BOOL := TRUE;		// Pneumatischer Hub := TRUE, Motorischer Hub := FALSE;
+	i_b_ConfigProdAlignInfeed      			: BOOL := FALSE;	// Produkt beim Eintakten ausrichten durch kurzes rückwärtsfahren des Antriebs 2
+	i_b_ConfigProdAlignOutfeed     			: BOOL := FALSE;	// Produkt beim Austakten ausrichten durch kurzes rückwärtsfahren des Antriebs 2
+	i_b_ConfigProdAlignAfterStation			: BOOL := FALSE;	// Produkt schon ausrichten nach dem die Station fertig ist und bevor der nachfolgende Platz bereit ist
+	i_b_ConfigStopProdOnTop        			: BOOL := FALSE;	// Produkt im Eckplatz in Position wenn Hub oben
+	i_b_ConfigReceiveTop					: BOOL := FALSE;	// FörderHub empfängt Gebinde von Position oben
+	i_b_ConfigReceiveBottom					: BOOL := FALSE;	// FörderHub empfängt Gebinde von Position unten
+	i_b_ConfigSensor1NO			 			: BOOL := TRUE;		// Sensor 1 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
+	i_b_ConfigSensor2NO			 			: BOOL := TRUE;		// Sensor 2 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
+	i_b_ConfigLubricatorSecondPumpAvailable	: BOOL := FALSE;	// Schmierstoffspender zweiter Pumpenkreis vorhanden	
+	i_b_OptionBackward						: BOOL := FALSE;	// Option Rückwärtstakten
+	i_b_OptionTransportOnly		 			: BOOL := TRUE;		// Option Transport möglich bei geöffnetem Bedienerschutz
 END_VAR
 
 VAR_INPUT
@@ -87,11 +88,11 @@ VAR_INPUT
 	i_ref_b_LiftSafetyRelaysBelt	: REFERENCE TO BOOL;    //Sicherheitsrelais Riemen IO
 	
 	{attribute 'OPC.UA.DA' := '1'}
-	i_ref_b_LubricatorLubricationIO	: REFERENCE TO BOOL;    //Schmierung IO
+	i_ref_b_LubricatorStatusSignal	: REFERENCE TO BOOL;	// Statussignal vom Schmierstoffspender
 	
-	
-	i_b_MoveBw						: BOOL;		//Rückwärtsfahren aktiv, wenn in beide Richtungen Produkte gefahren werden müssen
-	i_b_AdditionalBrakeCheck		: BOOL;		//Zusatzbremse Überprüfen
+	i_b_LubricatorSwitchOn		: BOOL;	// Schmierstoffspender einschalten
+	i_b_MoveBw					: BOOL;	// Rückwärtsfahren aktiv, wenn in beide Richtungen Produkte gefahren werden müssen
+	i_b_AdditionalBrakeCheck	: BOOL;	// Zusatzbremse Überprüfen
 	
 	//Parameter Achse
 	i_by_AxisMode					: BYTE;				//0 = Linearachse (SoftEndschalter aktiv); 1 = Rotation (SoftEndschalter Inaktiv); 2 = Rotation mit SoftEndschalter
@@ -103,16 +104,17 @@ VAR_INPUT
 	i_b_EnablePos					: BOOL:=TRUE;		//Achse darf ins Positive fahren
 	i_b_EnableNeg					: BOOL:=TRUE;		//Achse darf ins Negative fahren
 	i_i_AxisOverrideExt				: INT;				//Override des übergeordneten Systems (z.B. eines Roboters)			
-	i_di_AxisOverrideHand			: DINT;				//Wenn Kopplung nicht aktiv ist, ist dies der Override für den Handbetrieb
-	i_di_AxisOverrideAuto			: DINT;				//Wenn Kopplung nicht aktiv ist, ist dies der Override für den Automatikbetrieb
 	i_b_AxisSetOverrideFromExt		: BOOL;				//Kopplung Override von übergeordneten System
 	{attribute 'OPC.UA.DA' := '1'}
 	i_b_AxisSetRef					: BOOL;				//Referenzierung setzen
+	i_b_ReleaseBrake				:BOOL;				//Bremse  SOE Servoachse lösen
 	
 	
 END_VAR
 
 VAR_INPUT PERSISTENT	
+	ip_di_AxisOverrideHand		: DINT := 25;			//Wenn Kopplung nicht aktiv ist, ist dies der Override für den Handbetrieb
+	ip_di_AxisOverrideAuto		: DINT := 50;			//Wenn Kopplung nicht aktiv ist, ist dies der Override für den Automatikbetrieb
 	{attribute 'OPC.UA.DA' := '1'}
 	ip_t_MaxTransportTime		: TIME := T#20S;		//Maximale Transportzeit, darf nicht überschritten werden  
 	{attribute 'OPC.UA.DA' := '1'}
@@ -163,12 +165,6 @@ VAR_INPUT PERSISTENT
 	ip_lr_AxisRefPostition		: LREAL := 0;			//Position nach Referenzierung, 0: Wenn Referenz gesetzt ist dort 0
 	{attribute 'OPC.UA.DA' := '1'}
 	ip_lr_RelDisSlow			: LREAL:=50.0;			//Distanz vor Zielposition an der langsam gefahren werden soll
-	{attribute 'OPC.UA.DA' := '1'}
-	ip_i_LubricatorMode			: INT:=0;				//Modus Schmierstoffgeber TODO: bleibt dieser Modus einmalig gesetzt oder muss nach Gegebenheiten umgeschalten werden? Frage an J.Hauber...
-	{attribute 'OPC.UA.DA' := '1'}
-	ip_di_LubricatorMaxWay		: DINT:=50;				//Nach wie vielen Metern soll Achse gefettet werden
-	{attribute 'OPC.UA.DA' := '1'}
-	ip_di_LubricatorMaxCycle	: DINT:=600;			//Nach wie vielen SPS-Zyklen soll Achse gefettet werden
 END_VAR
 
 VAR_OUTPUT
@@ -191,20 +187,21 @@ VAR_OUTPUT
 	o_si_ConveyorDrive1Speed	: SINT;					//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;	
 	o_stc_McControlParDrive1	: stc_FxMCControlPar;		//ControlPar zur Ansteuerung des MultiControl
 	
-	o_b_FwDrive2                : BOOL;				//Bitweise Ansteuerung Vorwärts; für Antrieb ohne direkte EtherCat Anbindung
-	o_b_BwDrive2                : BOOL;				//Bitweise Ansteuerung Rückwärts; für Antrieb ohne direkte EtherCat Anbindung
-	o_si_ConveyorDrive2Speed    : SINT;				//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
-	o_stc_McControlParDrive2    : stc_FxMCControlPar;	//ControlPar zur Ansteuerung des MultiControl	
+	o_b_FwDrive2                : BOOL;					//Bitweise Ansteuerung Vorwärts; für Antrieb ohne direkte EtherCat Anbindung
+	o_b_BwDrive2                : BOOL;					//Bitweise Ansteuerung Rückwärts; für Antrieb ohne direkte EtherCat Anbindung
+	o_si_ConveyorDrive2Speed    : SINT;					//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
+	o_stc_McControlParDrive2    : stc_FxMCControlPar;		//ControlPar zur Ansteuerung des MultiControl	
 	
-	o_si_LiftDriveSpeed               :SINT;				//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
-	o_stc_McControlParLift            :stc_FxMCControlPar;	//ControlPar zur Ansteuerung des MultiControl	
+	o_si_LiftDriveSpeed         : SINT;					//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
+	o_stc_McControlParLift      : stc_FxMCControlPar;		//ControlPar zur Ansteuerung des MultiControl	
 	
 	o_b_ReleaseLiftBeltBreak	: BOOL;					//Riemenbremse lösen
 	
-	o_b_Lubricator24VOn			: BOOL;					//Freigabe 24V an Schmierstoffgeber
-	o_b_Lubricate				: BOOL;					//Freigabe Schmierung
+	o_b_Lubricator24VOn			: BOOL;					// 24V Versorgung Schmierstoffspender
+	o_b_LubricatorCommandSignal	: BOOL;					// Ansteuerungssignal Schmierstoffspender
 	
-	o_b_AdditionalBrake			: BOOL;					//Zusatzbremse öffnen
+	o_b_AdditionalBrake			: BOOL;					//Zusatzbremse öffnen	
+	o_b_AxisBrakeReleased		: BOOL;					//Bremse an Servoachse gelöst
 END_VAR
 
 //Interne Variablen
@@ -225,8 +222,6 @@ VAR
 	l_fb_Lift1					: FxCompItemAxisNC_V4_mod;
 	{attribute 'OPC.UA.DA'  := '1'}
 	l_fb_LiftMot                : FxCompItemConveyor_V4;
-	{attribute 'OPC.UA.DA' := '1'}
-	l_fb_Lubricator				: FxCompItemGreasWittenstein_V3; //Was für ein komischer Bausteinname :/
 	{attribute 'OPC.UA.DA' := '1'}
 	l_fb_Stopper				: FxCompItemCylinder_V5;
 	
@@ -251,9 +246,9 @@ VAR
 	l_fb_MessageDeleteData			:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
 	l_fb_MessageReceiveConfig		:FxMessage_V1;	// Error: Falsche Config Gebinde empfangen Achse
 	l_fb_MessageEnablePosNeg		:FxMessage_V1;	// Error: Falsche Config Enable Pos/Neg 
-	l_fb_MessageTimeOutHubMotOut		:FxMessage_V1;	// Error: Timeout motorischer Hub einfahren 
-	l_fb_MessageTimeOutHubMotIn			:FxMessage_V1;	// Error: Timeout motorischer Hub beide Endlagen belegt
-	l_fb_MessageTimeOutHubMotInOut		:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
+	l_fb_MessageTimeOutHubMotOut	:FxMessage_V1;	// Error: Timeout motorischer Hub einfahren 
+	l_fb_MessageTimeOutHubMotIn		:FxMessage_V1;	// Error: Timeout motorischer Hub beide Endlagen belegt
+	l_fb_MessageTimeOutHubMotInOut	:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
 
 	l_fb_MessageRollswitchBelt1		:FxIWithBmkAndObservation_V1;	// Error: Rollenschalter Riemen 1 NIO
 	l_fb_MessageRollswitchBelt2		:FxIWithBmkAndObservation_V1;	// Error: Rollenschalter Riemen 2 NIO
@@ -264,12 +259,12 @@ VAR
 
 	l_fb_Sensor1Occupied			:FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
 	l_fb_Sensor2Occupied			:FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_fb_LiftUp						: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
-	l_fb_LiftDn						: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftUp						:FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftDn						:FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
 	
-	l_fb_TonMinTransTime			: FxSTon_V2;		//minimale Transportzeit von Platz zu Platz
-	l_fb_TofConveyorEmpty			: TOF;			//entprellen Förderer leer
-	l_fb_TpCorrData					: TP;			//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
+	l_fb_TonMinTransTime			:FxSTon_V2;		//minimale Transportzeit von Platz zu Platz
+	l_fb_TofConveyorEmpty			:TOF;			//entprellen Förderer leer
+	l_fb_TpCorrData					:TP;			//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur
 	l_fb_TonLiftIn                  :TON;			//Hub einfahren Inpos
 	l_fb_TonLiftOut                 :TON;			//Hub ausfahren Inpos
 	
@@ -380,9 +375,9 @@ END_IF;
 
 ]]></ST>
     </Implementation>
-    <Folder Name="_Protected" Id="{5c955ca6-bc65-4212-a767-288fcb1b84ee}" />
-    <Folder Name="Items" Id="{2ca58547-673d-489f-a877-be1373f827fe}" />
-    <Action Name="A_General" Id="{3d92af53-5db8-4028-af06-e564fb969ea1}">
+    <Folder Name="_Protected" Id="{1b20f8a8-625c-488b-951c-a6034e9bb658}" />
+    <Folder Name="Items" Id="{a76f3187-9e00-4f54-bfd8-316e95fd4bc5}" />
+    <Action Name="A_General" Id="{a01e8368-c23e-415f-830c-1fe80e88e4ca}">
       <Implementation>
         <ST><![CDATA[
 	
@@ -426,18 +421,27 @@ l_stc_DisplayProdDat := io_stc_ProdDat;
 l_fb_TofConveyorEmpty(IN:= l_b_ConveyorSensor1Occupied OR l_b_ConveyorSensor2Occupied, PT:= ip_t_DelConveyorEmpty, Q=> o_b_PlaceOccupied);
 
 //Sollgeschwindigkeit übergeben
-IF l_b_VelSlowDrive1 THEN
-	l_i_VelDrive1 := ip_i_VelSlowDrive1;
+//Antrieb 1
+IF l_fb_Drive1.o_i_ExtCmdVel > 0 THEN
+	l_i_VelDrive1 := l_fb_Drive1.o_i_ExtCmdVel;
 ELSE
-	l_i_VelDrive1 := ip_i_VelDrive1;
-END_IF;
+	IF l_b_VelSlowDrive1 THEN
+		l_i_VelDrive1 := ip_i_VelSlowDrive1;
+	ELSE
+		l_i_VelDrive1 := ip_i_VelDrive1;
+	END_IF;
+END_IF
 
-//Sollgeschwindigkeit übergeben
-IF l_b_VelSlowDrive2 THEN
-	l_i_VelDrive2 := ip_i_VelSlowDrive2;
+//Antrieb 2
+IF l_fb_Drive2.o_i_ExtCmdVel > 0 THEN
+	l_i_VelDrive2 := l_fb_Drive2.o_i_ExtCmdVel;
 ELSE
-	l_i_VelDrive2 := ip_i_VelDrive2;
-END_IF;
+	IF l_b_VelSlowDrive2 THEN
+		l_i_VelDrive2 := ip_i_VelSlowDrive2;
+	ELSE
+		l_i_VelDrive2 := ip_i_VelDrive2;
+	END_IF;
+END_IF
 
 //Allgemeines Hubachse
 o_b_ReleaseLiftBeltBreak:= l_b_OpModeValid AND l_b_PeriEnable; //wird hardwaremäßig abgeschalten über Rollschalter Riemen + Bedienerschutzkreis
@@ -454,7 +458,7 @@ l_b_LiftOut := l_fb_TonLiftOut.Q;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Init" Id="{fb8f089a-4ee9-452e-b9a6-b09c5d0f3cea}">
+    <Action Name="A_Init" Id="{9d2d6005-2230-4390-bd21-e65882d66b14}">
       <Implementation>
         <ST><![CDATA[
 //Reset ? (todo, noch unklar was hier passieren soll)
@@ -503,7 +507,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_InterfaceLogic" Id="{a2c27a4a-917a-43f3-9550-5ad07e1e821d}">
+    <Action Name="A_InterfaceLogic" Id="{9c50f389-23d0-49f3-bc7d-46a672903dc4}">
       <Implementation>
         <ST><![CDATA[//Initialisierung, nSendCmd darf nicht 0 sein
 IF op_i_SendCmd = 0 THEN
@@ -516,7 +520,7 @@ IF i_i_ReceiveCmd = op_i_SendCmd THEN
 END_IF;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Item" Id="{03908af7-fdef-40d8-a29a-584dcc6ce536}" FolderPath="Items\">
+    <Action Name="A_Item" Id="{d1c1aa7c-1a67-47a1-b812-8881bef9b944}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
 IF i_b_ExtCmdActive THEN
@@ -643,8 +647,8 @@ l_fb_Lift1(
 	i_b_EnablePos:= i_b_EnablePos, 
 	i_b_EnableNeg:= i_b_EnableNeg, 
 	i_i_OverrideExt:= i_i_AxisOverrideExt, 
-	i_di_OverrideHand:= i_di_AxisOverrideHand, 
-	i_di_OverrideAuto:= i_di_AxisOverrideAuto, 
+	i_di_OverrideHand:= ip_di_AxisOverrideHand, 
+	i_di_OverrideAuto:= ip_di_AxisOverrideAuto, 
 	i_b_SetOverrideFromExt:= i_b_AxisSetOverrideFromExt, 
 	i_b_HandMovePos:= , 
 	i_lr_PosModePosAbs:= , 
@@ -658,7 +662,8 @@ l_fb_Lift1(
 	i_t_VzPowerOn:= , 
 	i_b_ErrorMsgInactive:= , 
 	i_b_AxisInGroupPowerStatus:= , 
-	i_b_IBNModeActive:= , 
+	i_b_IBNModeActive:= ,  	 
+	i_b_ReleaseBrake:= i_b_ReleaseBrake,
 	ip_lr_EncSoftEndMin:= , 
 	ip_lr_EncSoftEndMax:= , 
 	ip_lr_EncOffset:= , 
@@ -676,41 +681,14 @@ l_fb_Lift1(
 	o_lr_ActPos=> , 
 	o_lr_ActVel=> , 
 	o_lr_FoundPos=> , 
-	o_dw_ErrID=> );
-	
-(*
-l_fb_Lubricator(
-	//Eingänge
-	io_ref_stc_MessageControl:= o_stc_MessageControl, 	
-	io_di_Cycles:= l_di_CyclesLubricated, 
-	io_lr_CurWay10umAx1:= l_fb_Lift1.l_lr_DistanceMM, 
-	io_lr_CurWay10umAx2:= l_fb_Lift1.l_lr_DistanceMM, 
-	i_b_Enable:= l_b_PeriEnable AND l_b_LiftEnable, 
-	i_b_AutoActive:= l_b_AutoActive, 
-	i_b_2Pumpkreise:= , 
-	i_lr_AxPos1:= l_fb_Lift1.o_lr_ActPos, 
-	i_lr_AxPos2:= , 
-	i_b_AxHasRef:= l_fb_Lift1.o_b_HasRef, 
-	i_b_AxActive:= l_fb_Lift1.l_a_fb_MoveAbs[1].Busy, 
-	i_b_SigReqWittenstein:= i_ref_b_LubricatorLubricationIO, 
-	i_b_ResetCycles:= , 
-	ip_di_MaxCycleMin:= ip_di_LubricatorMaxCycle, 
-	i_di_MaxWay:= ip_di_LubricatorMaxWay, 
-	i_i_State:= ip_i_LubricatorMode, 
-	//Ausgänge
-	o_stc_ItemInfo=> l_stc_itemInfLubricator, 
-	o_str_Diag=> , 
-	o_b_OutputWittenstein=> , 
-	o_b_Spannung24V=> , 
-	o_di_CurWayAx1=> , 
-	o_di_CurWayAx2=> , 
-	o_w_ErrCount=> );*)
-	
+	o_dw_ErrID=> ,
+	o_b_BrakeReleased=>o_b_AxisBrakeReleased);
+		
 //Ansteuerung Zusatzbremse
 o_b_AdditionalBrake := (l_fb_Lift1.l_fb_TonDelayPowerOn.Q OR l_fb_Lift1.l_fb_TofEnable.Q)  AND NOT i_b_AdditionalBrakeCheck;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_ItemHubMot" Id="{a29738f4-d773-488b-9d82-fe72250a4f6f}" FolderPath="Items\">
+    <Action Name="A_ItemHubMot" Id="{a82b2f9e-ebcb-47e6-be3a-125636d15c9c}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
 
@@ -763,7 +741,7 @@ o_stc_McControlParLift.b_Fw := l_b_LiftFw OR l_b_LiftBw;
 o_stc_McControlParLift.si_Vel := o_si_LiftDriveSpeed;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_SFC_Auto" Id="{c9ef78b1-0a39-48c1-88f4-e4c829036ae4}">
+    <Action Name="A_SFC_Auto" Id="{bf6cd83c-ca63-4877-b048-4e53663fb41c}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
 
@@ -1109,7 +1087,7 @@ l_b_GotoNextState:=FALSE;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_SFC_Reset" Id="{05f68225-bc44-4e7f-b825-e997cb42d4b0}">
+    <Action Name="A_SFC_Reset" Id="{023f23a9-808e-4fe5-aef4-7cc2e9bb65af}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
 //Grundstellungsfahrt/Automatik-Reset
@@ -1153,7 +1131,7 @@ END_IF
 l_b_GotoNextState:=FALSE;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_TransferMode" Id="{a215e9c3-a8f2-4fbe-9dba-976c8f05cae0}">
+    <Action Name="A_TransferMode" Id="{d34e4efb-5df2-4a54-abb4-04edce035c76}">
       <Implementation>
         <ST><![CDATA[//TransferMode bedient das TransferPar
 IF op_i_TransferMode < 1 THEN
@@ -1272,7 +1250,7 @@ END_CASE;
 ]]></ST>
       </Implementation>
     </Action>
-    <Method Name="M_InDefinition" Id="{465964e1-fc4f-4625-82ee-1c0460517749}" FolderPath="_Protected\">
+    <Method Name="M_InDefinition" Id="{b77a334e-c7ee-428f-a054-8772225ef89a}" FolderPath="_Protected\">
       <Declaration><![CDATA[METHOD M_InDefinition : BOOL]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Phsikalische Inputs auf ValidRef prüfen
@@ -1315,7 +1293,7 @@ IF l_b_PeriEnable THEN
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_Init" Id="{7e50fb19-9e33-435d-9788-6c68d23b5e42}">
+    <Method Name="M_Init" Id="{776e0b2e-80b4-45d8-9aaf-450959ca2ba0}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 ]]></Declaration>
       <Implementation>
@@ -1330,7 +1308,7 @@ M_RegisterForExtCmd(l_fb_LiftMot, 4); //Transferhub
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgErr" Id="{33d88eda-5c87-4b97-a2f8-c8b9daf072a2}" FolderPath="_Protected\">
+    <Method Name="M_MsgErr" Id="{7d1a5828-bd63-46d3-888d-ccf88bda4c8e}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Error Messages beschalten und setzen
 METHOD PROTECTED M_MsgErr : BOOL
 ]]></Declaration>
@@ -1351,13 +1329,18 @@ THEN
 END_IF
 
 l_fb_MessageHasDataNoProduct(
-	i_b_Activate 		:=			l_b_ModeAutoActive
+	i_b_Activate 		:=	NOT ip_b_IgnoreData
+							AND l_b_ModeAutoActive
 							AND	NOT	(		l_fb_Drive1.i_b_AutoBW
 										OR 	l_fb_Drive1.i_b_AutoFW
+									) 
+							AND	NOT	(		l_fb_Drive2.i_b_AutoBW
+										OR 	l_fb_Drive2.i_b_AutoFW
 									) 
 							AND 	(op_i_TransferMode <= lc_i_TransferSendSide2Top)
 							AND 	(		NOT	o_b_PlaceOccupied
 										AND 	io_stc_ProdDat.di_Handle > 0),
+	i_b_Disable			:= ip_b_IgnoreData,
 	i_str_DynWildcard_1	:=	l_fb_Sensor2Occupied.o_str_BMK);
 															
 // keine Daten vorhanden, obwohl Segment belegt?
@@ -1375,13 +1358,18 @@ THEN
 END_IF
 
 l_fb_MessageHasProductNoData(
-	i_b_Activate 		:=			l_b_ModeAutoActive
+	i_b_Activate 		:=	NOT ip_b_IgnoreData
+							AND l_b_ModeAutoActive
 							AND	NOT (		l_fb_Drive1.i_b_AutoBW
 										OR	l_fb_Drive1.i_b_AutoFW
+									)
+							AND	NOT (		l_fb_Drive2.i_b_AutoBW
+										OR	l_fb_Drive2.i_b_AutoFW
 									)
 							AND 	(op_i_TransferMode <= lc_i_TransferSendSide2Top)
 							AND		(		o_b_PlaceOccupied
 										AND io_stc_ProdDat.di_Handle <= 0),
+	i_b_Disable			:= ip_b_IgnoreData,
 	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
 															
 // Minimaletransportzeit unterschritten beim eintakten?
@@ -1541,7 +1529,7 @@ IF NOT l_fb_MessageReceiveConfig.P_IsSetUp
 THEN
 	l_fb_MessageReceiveConfig.M_SetupErr(
 		i_di_MsgNo				:= 5100,
-		i_str_Text				:= 'Falsche Config Gebinde empfangen Achse',
+		i_str_Text				:= 'Baustein-Konfigurationskombination ist nicht zulässig, ReceiveBottom und ReceiveTop gleichzeitig aktiv.',
 		i_t_DelayOn				:= T#500MS,
 		i_t_DelayOff			:= T#0MS,
 		i_b_RequestReset		:= FALSE,
@@ -1558,7 +1546,7 @@ IF NOT l_fb_MessageEnablePosNeg.P_IsSetUp
 THEN
 	l_fb_MessageEnablePosNeg.M_SetupErr(
 		i_di_MsgNo				:= 5101,
-		i_str_Text				:= 'Falsche Config Enable Pos/Neg ',
+		i_str_Text				:= 'Baustein-Konfigurationskombination ist nicht zulässig, weder EnablePos noch EnableNeg aktiv.',
 		i_t_DelayOn				:= T#500MS,
 		i_t_DelayOff			:= T#0MS,
 		i_b_RequestReset		:= FALSE,
@@ -1606,7 +1594,7 @@ l_fb_MessageSafetyRelaisBelt(
 	i_ref_b_Signal			:= i_ref_b_LiftSafetyRelaysBelt,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_b_SignalNegation		:= FALSE, //Meldung soll angezeigt werden, wenn Signal TRUE wird.
-	i_b_ShowErrorMessages 	:= l_b_PeriEnable,
+	i_b_ShowErrorMessages 	:= TRUE,
 	//Optionale Parameter
 	i_e_MessageType		:= e_FxMessageType.e_Error,
 	//i_b_RequestReset		:= FALSE,
@@ -1661,7 +1649,7 @@ l_fb_MessageRollswitchBottom(
 	);	]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgWarn" Id="{8c6e1d18-d4ad-4623-b616-a50a8b01fdb2}" FolderPath="_Protected\">
+    <Method Name="M_MsgWarn" Id="{8ba7922f-8cbb-40c9-baf9-dd7b73089722}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Warning Messages beschalten und setzen
 METHOD PROTECTED M_MsgWarn : BOOL
 ]]></Declaration>
@@ -1697,7 +1685,9 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.A_General">
-      <LineId Id="2" Count="66" />
+      <LineId Id="2" Count="40" />
+      <LineId Id="69" Count="20" />
+      <LineId Id="55" Count="13" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.A_Init">
@@ -1709,7 +1699,12 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.A_Item">
-      <LineId Id="2" Count="188" />
+      <LineId Id="431" Count="140" />
+      <LineId Id="677" Count="0" />
+      <LineId Id="572" Count="17" />
+      <LineId Id="678" Count="0" />
+      <LineId Id="590" Count="0" />
+      <LineId Id="643" Count="0" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.A_ItemHubMot">
@@ -1737,7 +1732,15 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.M_MsgErr">
-      <LineId Id="3" Count="322" />
+      <LineId Id="3" Count="16" />
+      <LineId Id="334" Count="0" />
+      <LineId Id="20" Count="8" />
+      <LineId Id="338" Count="0" />
+      <LineId Id="29" Count="17" />
+      <LineId Id="335" Count="0" />
+      <LineId Id="47" Count="8" />
+      <LineId Id="339" Count="0" />
+      <LineId Id="56" Count="275" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftServoHubEckumsetzer.M_MsgWarn">

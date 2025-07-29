@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
-  <POU Name="GftServoPusher" Id="{ad049ed3-0ae0-4d69-8128-bafabf1037b8}" SpecialFunc="None">
+  <POU Name="GftServoPusher" Id="{c41839d7-89ac-4ca1-8db4-64f8abbe6e83}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK GftServoPusher EXTENDS FxComponent_V3
 VAR_IN_OUT
 	 io_b_StationFinished           :BOOL;			//Station fertig
@@ -14,6 +14,8 @@ VAR_INPUT
 	 i_b_ProdFinished               :BOOL;			//Palettierung abgeschlossen, Freigabe zum Freifahren
 	 i_b_BsRelaisScannerOk          :BOOL;			//Bedienerschutz Scanner unterbrochen, Druckluft abgeschaltet
 	 i_b_AxisShowIbnMode			:BOOL := FALSE; //Zeigt IBN-Modus auf Oberfläche an
+	 i_lr_ActTorquePusher			:LREAL;			//Aktuelles Drehmoment Pusher
+	 i_b_ReleaseBrake				:BOOL;			//Bremse  SOE Servoachse lösen
 	
 END_VAR
 VAR_INPUT PERSISTENT
@@ -21,6 +23,14 @@ VAR_INPUT PERSISTENT
 	 ip_b_IgnoreData                 :BOOL := FALSE;	//Transport mit Datentransfer := FALSE; ohne Datentransfer := TRUE;
 	 ip_di_OverrideHand				: DINT := 25;		//Override im Handbetrieb
 	 ip_di_OverrideAuto				: DINT := 50;		//Override im Automatikbetrieb
+	 
+	{attribute 'pingroup' := 'Achsen Softwareendlagen'}
+	ip_lr_AxisCenteringMax		:LREAL;					//Softwarendschalter Max für l_fb_ServoPusher
+	{attribute 'pingroup' := 'Achsen Softwareendlagen'}
+	ip_lr_AxisCenteringMin		:LREAL;					//Softwarendschalter Min für l_fb_ServoPusher	
+END_VAR
+VAR_OUTPUT
+	o_b_AxisBrakeReleased		: BOOL;		//Bremse an Servoachse gelöst
 END_VAR
 VAR	
 	 l_fb_FxCmdToAutoCycle           :FxCmdToAutoCycle_V4;
@@ -66,9 +76,9 @@ M_MsgInfo();
 M_MsgWarn();
 M_MsgErr();]]></ST>
     </Implementation>
-    <Folder Name="_Protected" Id="{51a6d746-8517-4a4e-9489-e56e7d1c8105}" />
-    <Folder Name="Items" Id="{90475afe-029c-4d8c-95f5-62e8792df06c}" />
-    <Action Name="A_General" Id="{478d0598-f9bc-44b3-a245-dcebd5bdff6c}">
+    <Folder Name="_Protected" Id="{58b254be-d2a2-4ed6-8714-478cecdcbd67}" />
+    <Folder Name="Items" Id="{268f85e0-969c-4f9b-802d-2a95ed3f1ed9}" />
+    <Action Name="A_General" Id="{e8a60453-b11b-4667-8c90-08a1817cfa11}">
       <Implementation>
         <ST><![CDATA[
 l_fb_FxCmdToAutoCycle(
@@ -102,7 +112,7 @@ l_b_DisServoPusher := NOT i_b_BsRelaisScannerOk;
 //END_IF;]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_Init" Id="{58f49b94-cccf-405b-a5aa-ec45fd5cf12a}">
+    <Action Name="A_Init" Id="{509819d0-4f53-4223-9302-e4d3ff7053f9}">
       <Implementation>
         <ST><![CDATA[
 //Reset ? (todo, noch unklar was hier passieren soll)
@@ -118,7 +128,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_ItemZentrier" Id="{06b3679c-e73e-4af6-aa99-d1d418168ed9}" FolderPath="Items\">
+    <Action Name="A_ItemZentrier" Id="{13fa9bc7-1471-43b4-85e3-e44a13d6d7cb}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[//Servopusher
 
@@ -147,7 +157,7 @@ l_fb_ServoPusher(
 	i_lr_RefPosition:= , 
 	i_lr_RefMoveBack:= , 
 	i_b_EnablePower:= l_stc_ControlPar.b_PeriEnable, 
-	i_b_Enable:= l_b_OpModeValid, 
+	i_b_Enable:= , 
 	i_b_EnablePos:= l_b_OpModeValid, 
 	i_b_EnableNeg:= l_b_OpModeValid, 
 	i_i_OverrideExt:= , 
@@ -161,14 +171,17 @@ l_fb_ServoPusher(
 	i_lr_PosModeVel:= , 
 	i_lr_PosModeAcc:= , 
 	i_lr_PosModeDec:= , 
-	i_lr_PosModeJerk:= , 
+	i_lr_PosModeJerk:= ,
+	i_lr_ActTorque:= i_lr_ActTorquePusher, 
 	i_t_VzPowerOff:= , 
 	i_t_VzPowerOn:= , 
 	i_b_ErrorMsgInactive:= , 
 	i_b_AxisInGroupPowerStatus:= , 
 	i_b_IBNModeActive:= , 
-	ip_lr_EncSoftEndMin:= , 
-	ip_lr_EncSoftEndMax:= , 
+	i_b_ReleaseBrake:= i_b_ReleaseBrake,
+	i_b_WriteValuePosAbsolut:= ,
+	ip_lr_EncSoftEndMin:= ip_lr_AxisCenteringMin, 
+	ip_lr_EncSoftEndMax:= ip_lr_AxisCenteringMax, 
 	ip_lr_EncOffset:= , 
 	//Ausgänge
 	o_stc_ItemInfo=> , 
@@ -184,11 +197,12 @@ l_fb_ServoPusher(
 	o_lr_ActPos=> , 
 	o_lr_ActVel=> , 
 	o_lr_FoundPos=> , 
-	o_dw_ErrID=> );
+	o_dw_ErrID=> ,
+	o_b_BrakeReleased=>o_b_AxisBrakeReleased);
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_SFC_Auto" Id="{71397ff2-ff71-4f45-b285-8ff8ded119f6}">
+    <Action Name="A_SFC_Auto" Id="{4f84ad9a-0ccf-4d8c-8adc-f2def505f95d}">
       <Implementation>
         <ST><![CDATA[
 	
@@ -260,7 +274,7 @@ l_b_GotoNextState:=FALSE;
 ]]></ST>
       </Implementation>
     </Action>
-    <Action Name="A_SFC_Reset" Id="{c6b7b5b6-9efb-4056-98ea-a850e4fbd04c}">
+    <Action Name="A_SFC_Reset" Id="{539789ef-652f-44fb-a5df-1f02d99225f9}">
       <Implementation>
         <ST><![CDATA[//----------------------------------------------------------
 
@@ -306,7 +320,7 @@ END_IF
 l_b_GotoNextState:=FALSE;]]></ST>
       </Implementation>
     </Action>
-    <Method Name="M_InDefinition" Id="{5bda8a47-3c19-4989-9282-7319e6abd6fe}" FolderPath="_Protected\">
+    <Method Name="M_InDefinition" Id="{614f1c7e-ccd7-42b3-b411-ec90c18d11ca}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Diese Methode wird zu Beginn des Bausteins ausgeführt und dient zur Prüfung und logischen Verschaltung von Eingangssignalen
 METHOD PROTECTED M_InDefinition : BOOL
 
@@ -316,7 +330,7 @@ METHOD PROTECTED M_InDefinition : BOOL
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_Init" Id="{a85647df-6588-4d57-b773-58f2d5b657e2}">
+    <Method Name="M_Init" Id="{69a735c8-0f37-4163-8a7c-931d2736d366}">
       <Declaration><![CDATA[METHOD M_Init : BOOL
 ]]></Declaration>
       <Implementation>
@@ -328,7 +342,7 @@ M_RegisterForExtCmd(l_fb_ServoPusher, 1);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgErr" Id="{11556a98-eef8-4447-8dd3-e58b8c87cf08}" FolderPath="_Protected\">
+    <Method Name="M_MsgErr" Id="{a3c7fd5f-01aa-46ab-b42b-253adf9ac37f}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Error Messages beschalten und setzen
 METHOD PROTECTED M_MsgErr : BOOL
 ]]></Declaration>
@@ -337,7 +351,7 @@ METHOD PROTECTED M_MsgErr : BOOL
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgInfo" Id="{98f25195-b5f7-40b4-ac12-72089d6aa445}" FolderPath="_Protected\">
+    <Method Name="M_MsgInfo" Id="{ceb45c42-714c-4838-9458-b2db28f89356}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Info Messages beschalten und setzen
 METHOD PROTECTED M_MsgInfo : BOOL
 ]]></Declaration>
@@ -366,7 +380,7 @@ METHOD PROTECTED M_MsgInfo : BOOL
 //l_fb_MessageConfigErr(i_b_Activate := l_b_ReadBMKErr);]]></ST>
       </Implementation>
     </Method>
-    <Method Name="M_MsgWarn" Id="{46d07c9e-f01b-4630-9524-1edfc5fbc309}" FolderPath="_Protected\">
+    <Method Name="M_MsgWarn" Id="{6ac9deb3-e4ca-466d-b2ae-26827fc2b625}" FolderPath="_Protected\">
       <Declaration><![CDATA[// Warning Messages beschalten und setzen
 METHOD PROTECTED M_MsgWarn : BOOL
 ]]></Declaration>
@@ -402,7 +416,12 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftServoPusher.A_ItemZentrier">
-      <LineId Id="2" Count="64" />
+      <LineId Id="2" Count="41" />
+      <LineId Id="67" Count="0" />
+      <LineId Id="44" Count="4" />
+      <LineId Id="68" Count="1" />
+      <LineId Id="49" Count="17" />
+      <LineId Id="70" Count="0" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftServoPusher.A_SFC_Auto">
