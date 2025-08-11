@@ -1,0 +1,74 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_FlexOpVirtualAPult" Id="{cc8c0923-3a22-4a7e-837b-81c9448c462f}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_FlexOpVirtualAPult
+(*
+short description	:	Bildet die Bedienlogik für das virtuelle A-Pult am FlexOp ab
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2025-01-14
+programmer			:	Alge Thomas
+
+(c) Blum, 2025
+
+changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> BY <name>: - ....
+*)
+
+VAR_INPUT
+	i_b_AutoModeButton				:BOOL;	//Softbutton am FlexOP: A-Pult Wahlschalter auf Automatik vorwählen
+	i_b_ResetModeButton				:BOOL;	//Softbutton am FlexOP: A-Pult Wahlschalter auf Mittelstellung (GRST) vorwählen
+	i_b_SteppingModeButton			:BOOL;	//Softbutton am FlexOP: A-Pult Wahlschalter auf Tippen vorwählen
+	i_b_StartButton					:BOOL;	//Softbutton am FlexOP: Vorgewählter Modus soll gestartet werden (Tippen, GRST, Auto)
+	i_b_HandModeButton				:BOOL;	//Softbutton am FlexOP: Handfunktionen sollen aktiviert werden
+	
+	i_i_SelectedGroupNoFlexOP		:INT;	//Die aktuell vorgewählte Gruppe am FlexOP
+	i_i_MyGroupNo					:INT;	//Die Gruppennummer dieser Gruppe
+END_VAR
+VAR_OUTPUT
+	o_b_StartButton  				:BOOL:=FALSE;     
+	o_b_ManualSelection  			:BOOL:=FALSE;   
+	o_b_AutomaticSelection  		:BOOL:=TRUE;
+	o_b_HandMode					:BOOL:=FALSE;
+END_VAR
+VAR
+	l_fb_ton_LongPressedButton		:TON:=(PT:=T#1S);
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[l_fb_ton_LongPressedButton(IN:=i_b_AutoModeButton OR i_b_ResetModeButton OR i_b_SteppingModeButton OR i_b_StartButton OR i_b_HandModeButton); 
+
+IF i_i_SelectedGroupNoFlexOP = i_i_MyGroupNo OR  l_fb_ton_LongPressedButton.Q THEN
+	IF i_b_AutoModeButton THEN
+		o_b_AutomaticSelection 	:= TRUE;
+		o_b_ManualSelection		:= FALSE;
+		o_b_HandMode			:= FALSE;
+	END_IF
+	
+	IF i_b_ResetModeButton THEN
+		o_b_AutomaticSelection 	:= FALSE;
+		o_b_ManualSelection		:= FALSE;
+		o_b_HandMode			:= FALSE;
+	END_IF
+	
+	IF i_b_SteppingModeButton THEN
+		o_b_AutomaticSelection 	:= FALSE;
+		o_b_ManualSelection		:= TRUE;
+		o_b_HandMode			:= FALSE;
+	END_IF
+	
+	IF i_b_HandModeButton THEN
+		o_b_AutomaticSelection 	:= FALSE;
+		o_b_ManualSelection		:= FALSE;
+		o_b_HandMode			:= TRUE;
+	END_IF
+	
+	o_b_StartButton := i_b_StartButton;
+ELSE
+	o_b_StartButton := FALSE;
+END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,16 +1,18 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
   <POU Name="fb_OperationModeSelection" Id="{04e166fa-1a99-49f4-b61c-2abb7eef8419}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK fb_OperationModeSelection
+    <Declaration><![CDATA[{attribute 'reflection'} 
+FUNCTION_BLOCK fb_OperationModeSelection
 (*
 short description	:	Bildet die Bedienlogik eines Moduls über mehrere Bedienstellen (A-Pulte) ab.
-versionNo.			:	1.01
+versionNo.			:	1.11
 adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
 date					:	2025-01-14
 programmer			:	Alge Thomas
 
 (c) Blum, 2025
 
+changes to version 		: 1.01 	on <2025-07-03> by <alt>: - FlexOP A-Pult Anschaltung integriert
 changes to version 		: 1.00 	on <2025-04-17> by <alt>: - Codebereinigung
 changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
 ------------------------------------------------------------------------
@@ -18,115 +20,138 @@ changes to adaptation	:	?.?? 		on <yyyy-mm-dd> BY <name>: - ....
 *)
 VAR_INPUT
 	
-	 i_ref_fb_GroupManagment                                    :REFERENCE TO FxGroupManagement_V12; //Referenz auf das GroupManagement für dieses Modul
-	                                                            
+	i_ref_fb_GroupManagment 								:REFERENCE TO FxGroupManagement_V12; //Referenz auf das GroupManagement für dieses Modul
+	                                                           
 	(* Verknüpfung zu anderen Bedienbereichen *)                
-	 i_b_CentralAutomaticStartRequest                           :BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um diesen Bereich mit zu starten.
-															                          //Steigende Flanke -> Automatikbetrieb wird bei diesem Modul auch gestartet, wenn intern alle Bedingungen erfüllt sind
-	 i_b_CentralAutomaticStopRequest                            :BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um diesen Bereich mit zu stoppen.
-															                          //Steigende Flanke -> Automatikbetrieb wird bei diesem Modul gestoppt.
-	 i_b_CentralResetRequest		                           	:BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um diesen Bereich auch zu resetten.
-															                          //Steigende Flanke -> Meldungen werden quittiert.
-	 i_b_CentralMessageConfirmRequest                           :BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um in diesem Bereich Meldungen zu quittieren.
-															                          //Steigende Flanke -> Meldungen werden quittiert.
-																												
+	i_b_CentralAutomaticStartRequest						:BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um diesen Bereich mit zu starten.
+														                          //Steigende Flanke -> Automatikbetrieb wird bei diesem Modul auch gestartet, wenn intern alle Bedingungen erfüllt sind
+	i_b_CentralAutomaticStopRequest							:BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um diesen Bereich mit zu stoppen.
+														                          //Steigende Flanke -> Automatikbetrieb wird bei diesem Modul gestoppt.
+	i_b_CentralResetRequest		                           	:BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um diesen Bereich auch zu resetten.
+														                          //Steigende Flanke -> Meldungen werden quittiert.
+	i_b_CentralMessageConfirmRequest						:BOOL;	//Kann von anderen Bedienbereichen gesetzt werden, um in diesem Bereich Meldungen zu quittieren.
+														                          //Steigende Flanke -> Meldungen werden quittiert.
+	
+																											
 	(* Modulstarttaster *)										
-	 i_b_StartButton_1                                          :BOOL;
-	 i_b_StartButton_2                                          :BOOL;
-	 i_b_StartButton_3                                          :BOOL;
-	 i_b_StartButton_4                                          :BOOL;
-	 i_b_StartButton_5                                          :BOOL;
-	 i_b_StartButton_6                                          :BOOL;
-	                                                            
-	(* Wahlschalter auf Handbetrieb *)		                    
-	 i_b_ManualSelection_1                                      :BOOL;
-	 i_b_ManualSelection_2                                      :BOOL;
-	 i_b_ManualSelection_3                                      :BOOL;
-	 i_b_ManualSelection_4                                      :BOOL;
-	 i_b_ManualSelection_5                                      :BOOL;
-	 i_b_ManualSelection_6                                      :BOOL;
-	                                                            
-	(* Wahlschalter auf Automatikbetrieb *)		                
-	 i_b_AutomaticSelection_1                                   :BOOL := TRUE;
-	 i_b_AutomaticSelection_2                                   :BOOL := TRUE;
-	 i_b_AutomaticSelection_3                                   :BOOL := TRUE;
-	 i_b_AutomaticSelection_4                                   :BOOL := TRUE;
-	 i_b_AutomaticSelection_5                                   :BOOL := TRUE;
-	 i_b_AutomaticSelection_6                                   :BOOL := TRUE;
-	                                                            
-	 i_b_LampTest                                               :BOOL; (* zentraler Lampentest *)
-	 i_b_Pulse2Hz                                               :BOOL; (* Blinktakt 0,5s *)
-	                                                            
-	(* VB A-Pult *)                                             
-	 i_b_StartButton_VB                                         :BOOL;
-	 i_b_AutomaticSelection_VB                                  :BOOL:=TRUE;
-	 i_b_ManualSelection_VB                                     :BOOL;
+	i_b_StartButton_1                        				:BOOL;
+	i_b_StartButton_2                        				:BOOL;
+	i_b_StartButton_3                        				:BOOL;
+	i_b_StartButton_4                        				:BOOL;
+	i_b_StartButton_5                        				:BOOL;
+	i_b_StartButton_6                        				:BOOL;
+	                                         				
+	(* Wahlschalter auf Handbetrieb *)		 				 
+	i_b_ManualSelection_1                    				:BOOL;
+	i_b_ManualSelection_2                    				:BOOL;
+	i_b_ManualSelection_3                    				:BOOL;
+	i_b_ManualSelection_4                    				:BOOL;
+	i_b_ManualSelection_5                    				:BOOL;
+	i_b_ManualSelection_6                    				:BOOL;
+	                                         				
+	(* Wahlschalter auf Automatikbetrieb *)						 
+	i_b_AutomaticSelection_1                 				:BOOL := TRUE;
+	i_b_AutomaticSelection_2                 				:BOOL := TRUE;
+	i_b_AutomaticSelection_3                 				:BOOL := TRUE;
+	i_b_AutomaticSelection_4                 				:BOOL := TRUE;
+	i_b_AutomaticSelection_5                 				:BOOL := TRUE;
+	i_b_AutomaticSelection_6                 				:BOOL := TRUE;
+	                                         				
+	i_b_LampTest                             				:BOOL; (* zentraler Lampentest *)
+	i_b_Pulse2Hz                             				:BOOL; (* Blinktakt 0,5s *)
+	
+	i_b_NoEmergencyStop										:BOOL;(* kein Not-Halt aktiv - Signal wird 1:1 auf die "_ModulInternal" gemappt*)
+	i_b_NoEmergencyBreak									:BOOL;(* kein Schutzbereich geöffnet - Signal wird 1:1 auf die "_ModulInternal" gemappt*)   
+	                                                           
+	(* STIWA A-Pult *)                                             
+	i_b_StartButton_VB        								:BOOL;
+	i_b_AutomaticSelection_VB 								:BOOL:=TRUE;
+	i_b_ManualSelection_VB    								:BOOL;
 
-	 i_b_NoEmergencyStop										:BOOL;
-	 i_b_NoEmergencyBreak										:BOOL;                                                           
+	(* FlexOP A-Pult *)
+	i_i_SelectedGroupNoFlexOP                				:INT;	//Nummer der aktuell ausgewählten Gruppe am FlexOP. 0 -> alle sind angewählt                                             
+	i_b_AutoModeButtonFlexOP								:BOOL;	//Softbutton am FlexOP
+	i_b_ResetModeButtonFlexOP								:BOOL;	//Softbutton am FlexOP
+	i_b_SteppingModeButtonFlexOP							:BOOL;	//Softbutton am FlexOP
+	i_b_HandModeButtonFlexOP								:BOOL;	//Softbutton am FlexOP
+	i_b_StartButtonFlexOP									:BOOL;	//Softbutton am FlexOP
+	i_b_MsgConfirmFlexOP									:BOOL;	//Quittierbutton vom FlexOp
+	
+	                                                           
 END_VAR                                                         
 VAR_OUTPUT                                                      
-	 o_b_ModuleLamp_1                                           :BOOL;	(* Modullampe *)
-	 o_b_ModuleLamp_2                                           :BOOL;	(* Modullampe *)
-	 o_b_ModuleLamp_3                                           :BOOL;	(* Modullampe *)
-	 o_b_ModuleLamp_4                                           :BOOL;	(* Modullampe *)
-	 o_b_ModuleLamp_5                                           :BOOL;	(* Modullampe *)
-	 o_b_ModuleLamp_6                                           :BOOL;	(* Modullampe *)
-	 o_b_ModuleLamp_VB                                          :BOOL;	(* Modullampe *)
-	                                                            
-	 o_b_CentralAutomaticStartRequest                           :BOOL;	//Anforderung von diesem Modul an andere Bereiche in den Automatikbetrieb zu wechseln (Impuls 200ms)													
-	 o_b_CentralAutomaticStopRequest                            :BOOL;	//Anforderung von diesem Modul an andere Bereiche den Automatikbetrieb zu stoppen (Impuls 200ms)														
-	 o_b_CentralResetRequest                 		           	:BOOL;	//Anforderung von diesem Modul an andere Bereiche für einen Reset (Impuls 200ms)												
-	 o_b_CentralMessageConfirmRequest                           :BOOL;	//Anforderung von diesem Modul an andere Bereiche den Fehler zu quttieren (Impuls 200ms)		
+	o_b_ModuleLamp_1  										:BOOL;	(* Modullampe *)
+	o_b_ModuleLamp_2  										:BOOL;	(* Modullampe *)
+	o_b_ModuleLamp_3  										:BOOL;	(* Modullampe *)
+	o_b_ModuleLamp_4  										:BOOL;	(* Modullampe *)
+	o_b_ModuleLamp_5  										:BOOL;	(* Modullampe *)
+	o_b_ModuleLamp_6  										:BOOL;	(* Modullampe *)
+	o_b_ModuleLamp_VB 										:BOOL;	(* Modullampe *)
+	o_b_ModuleLampFlexOP									:BOOL;	(* Modullampe für FlexOP A-Pult *) 
+	o_u_GroupStateFlexOpApult       						:u_GroupStateFlexOpApult;  //Erweiterter GroupState vom GroupManagment. Bildet zusätzliche Informationen für die Abbildung des A-Pults am FlexOp ab.                                                 
+	o_b_CentralAutomaticStartRequest						:BOOL;	//Anforderung von diesem Modul an andere Bereiche in den Automatikbetrieb zu wechseln (Impuls 200ms)													
+	o_b_CentralAutomaticStopRequest 						:BOOL;	//Anforderung von diesem Modul an andere Bereiche den Automatikbetrieb zu stoppen (Impuls 200ms)														
+	o_b_CentralResetRequest         						:BOOL;	//Anforderung von diesem Modul an andere Bereiche für einen Reset (Impuls 200ms)												
+	o_b_CentralMessageConfirmRequest						:BOOL;	//Anforderung von diesem Modul an andere Bereiche den Fehler zu quttieren (Impuls 200ms)		
 	                                                            
 END_VAR                                                         
 VAR	                               
-	 l_i_StepCounter                                            :INT;
-	 l_b_ManualSelection                                        :BOOL:=FALSE;		(* ODER-Verknüpfung über alle Wahlschalter "Hand" *)
-	 l_i_IdxManualSelection                                     :INT:=-1;			(* Index vom A-Pult welches als erstes den Tippbetrieb aktiviert hat *)
-	 l_i_IdxModeAutoResetStepping                               :INT:=-1;			(* Index vom A-Pult welches als erstes den Automatikbetrieb in der Grundstellungsfahrt gestoppt hat *)
-	 l_i_IdxStoppedAutomatic                                    :INT:=-1;			(* Index vom A-Pult bei welchem der Automatikbetrieb über den Eingang "i_b_stopAutomatic" beendet wurde *)
-	 l_b_AutomaticSelection                                     :BOOL:=TRUE;		(* UND-Verknüpfung über alle Wahlschalter "Auto" *)
-	 l_b_Automatic                                              :BOOL;				(* Automatiksignal für die modulInternal Schnittstelle *)
-			                                                    
+	l_i_StepCounter               							:INT;
+	l_b_ManualSelection           							:BOOL:=FALSE;		(* ODER-Verknüpfung über alle Wahlschalter "Hand" *)
+	l_i_IdxManualSelection        							:INT:=-1;			(* Index vom A-Pult welches als erstes den Tippbetrieb aktiviert hat *)
+	l_i_IdxModeAutoResetStepping  							:INT:=-1;			(* Index vom A-Pult welches als erstes den Automatikbetrieb in der Grundstellungsfahrt gestoppt hat *)
+	l_i_IdxStoppedAutomatic       							:INT:=-1;			(* Index vom A-Pult bei welchem der Automatikbetrieb über den Eingang "i_b_stopAutomatic" beendet wurde *)
+	l_b_AutomaticSelection        							:BOOL:=TRUE;		(* UND-Verknüpfung über alle Wahlschalter "Auto" *)
+	l_b_Automatic                 							:BOOL;				(* Automatiksignal für die modulInternal Schnittstelle *)
+		                                                    
 	(* Sammelinformation zum Ansteuern der FPT Baugruppe *)     
-	 l_b_StartReset                                             :BOOL;				(* Reset auslösen (GRST starten) *)
-	 l_b_resetRequestPending									:BOOL;				(* Reset wird gerade ausgelöst, ist aber noch nicht aktiv *)
-	 l_b_StartAuto                                              :BOOL;				(* Startanforderung für die Baupruppe *)
-	 l_b_RequestStartAuto                                       :BOOL;				(* Bleibt solange gesetzt, bis die Baugruppe in den AutomatikModus gewechelt hat *)
-	 l_b_requestStartAutoAfterSuccessfullReset					:BOOL;				(* Wird gesetzt um nach dem Reset direkt in den AutomatikModus zu wechseln *)
-	 l_b_CentralAutoStartReq									:BOOL;				(* Zentrale Anforderung Automatikbetrieb *)
-	 l_b_StopAuto                                               :BOOL;				(* Stopanforderung für die Baugruppe *)
-	 l_b_MessageConfirm                                         :BOOL;				(* Meldungen quittieren *)
-	                                                            
-	 l_b_StartDirect                                            :BOOL;				(* ODER-Verknüpfung Starttaster Modul gedrückt *)
-	 l_b_StepForward                                            :BOOL;				(* StepForward Signal von dem A-Pult das momentan das tippende ist *)
-	 l_a_fb_APult_moduleLogic                                   :ARRAY[0..6] OF fb_APultModuleLogic; (* FB Instanzen für bis zu 7 verschiedene A-Pulte die dieses Modul bedienen können *)
-	 l_stc_GroupState                                           :uGroupState;		(* GroupState für dieses Modul *)
-	 l_i_X                                                      :INT;
-	                                                            
-	 l_fb_RTrigModeAutoResetActive                              :R_TRIG;			(* Positive Flanke, bei Aktivierung von ModeAutoReset *)
-	 l_fb_RTrigCentralAutomaticStartReq                         :R_TRIG;			(* Positive Flanke von "i_b_CentralAutomaticStartRequest" *)
-	 l_fb_RTrigCentralAutomaticStopReq                          :R_TRIG;			(* Positive Flanke von "i_b_CentralAutomaticStopRequest" *)
-	 l_fb_RTrigCentralResetReq                          		:R_TRIG;			(* Positive Flanke von "i_b_CentralResetRequest" *)
-	 l_fb_RTrigCentralMessageConfirmReq                         :R_TRIG;			(* Positive Flanke von "i_b_CentralMessageConfirmRequest" *)
-	 l_fb_RTrigGroupResetReq                          			:R_TRIG;			(* Positive Flanke vom Group Management, wenn eine Resetanforderung ansteht *)
-	 l_fb_RTrig_requestStartAutoAfterSuccessfullReset			:R_TRIG;			(* Positive Flange für das Setzen der Anforderung zum Starten vom Automatikbetrieb nach Reset *)
-	 l_fb_TpCentralStartReq                                     :TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralAutomaticStartRequest" *)
-	 l_fb_TpCentralStopReq                                      :TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralAutomaticStopRequest" *)
-	 l_fb_TpCentralResetReq                                     :TP:=(pt:=T#200MS); (* Impuls für "i_b_CentralResetRequest" *)
-	 l_fb_TpCentralMessageConfirmReq                            :TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralMessageConfirmRequest" *)
-	 l_fb_TonResetCentralStartReq								:TON:=(pt:=T#3S);	(* Externe Anforderung Automatikbetrieb aktivieren. für 3s speichern um evtl. Schutz quittieren zu können *)
-	 l_fb_TonTimeoutResetRequestPending							:TON:=(pt:=T#3S);	(* Resetanforderung ist aktiv. Nach Ablauf der Zeit wird der Status gelöscht. Reset wurd nicht angenommen *)
+	l_b_StartReset                                          :BOOL;				(* Reset auslösen (GRST starten) *)
+	l_b_resetRequestPending									:BOOL;				(* Reset wird gerade ausgelöst, ist aber noch nicht aktiv *)
+	l_b_StartAuto                                           :BOOL;				(* Startanforderung für die Baupruppe *)
+	l_b_RequestStartAuto                                    :BOOL;				(* Bleibt solange gesetzt, bis die Baugruppe in den AutomatikModus gewechelt hat *)
+	l_b_requestStartAutoAfterSuccessfullReset				:BOOL;				(* Wird gesetzt um nach dem Reset direkt in den AutomatikModus zu wechseln *)
+	l_b_CentralAutoStartReq									:BOOL;				(* Zentrale Anforderung Automatikbetrieb *)
+	l_b_StopAuto                                            :BOOL;				(* Stopanforderung für die Baugruppe *)
+	l_b_MessageConfirm                                      :BOOL;				(* Meldungen quittieren *)
+	                                                           
+	{attribute 'instance-path'} 
+    {attribute 'noinit'} 
+	l_str_Path			: STRING[gvLib.gc_i_InstancepathMaxLen];	// Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+
+	l_b_StartDirect                                         :BOOL;				(* ODER-Verknüpfung Starttaster Modul gedrückt *)
+	l_b_StepForward                                         :BOOL;				(* StepForward Signal von dem A-Pult das momentan das tippende ist *)
+	l_a_fb_APult_moduleLogic                                :ARRAY[0..7] OF fb_APultModuleLogic; (* FB Instanzen für bis zu 7 verschiedene A-Pulte die dieses Modul bedienen können *)
+	l_i_X                                                   :INT;
+	
+	l_fb_FlexOpVirtualAPult									:fb_FlexOpVirtualAPult;	(* FB zum Erzeugen von endeutigen Zuständen (Tippen, GRST, Auto) *)
+	l_u_GroupState       									:u_GroupState;  	//GroupState vom GroupManagment.                                                
+                                                           
+	l_fb_RTrigModeAutoResetActive      						:R_TRIG;			(* Positive Flanke, bei Aktivierung von ModeAutoReset *)
+	l_fb_RTrigCentralAutomaticStartReq 						:R_TRIG;			(* Positive Flanke von "i_b_CentralAutomaticStartRequest" *)
+	l_fb_RTrigCentralAutomaticStopReq  						:R_TRIG;			(* Positive Flanke von "i_b_CentralAutomaticStopRequest" *)
+	l_fb_RTrigCentralResetReq                          		:R_TRIG;			(* Positive Flanke von "i_b_CentralResetRequest" *)
+	l_fb_RTrigCentralMessageConfirmReq						:R_TRIG;			(* Positive Flanke von "i_b_CentralMessageConfirmRequest" *)
+	l_fb_RTrigMsgConfirmFlexOP								:R_TRIG;			(* Positive Flanke von "i_b_MsgConfirmFlexOP" *)	
+	l_fb_RTrigModeHandFlexOP								:R_TRIG;			(* Positive Flanke von "i_b_HandModeButtonFlexOP" *)	
+	l_fb_FTrigModeHandFlexOP								:F_TRIG;			(* Positive Flanke von "i_b_HandModeButtonFlexOP" *)	
+	l_fb_RTrigGroupResetReq           						:R_TRIG;			(* Positive Flanke vom Group Management, wenn eine Resetanforderung ansteht *)
+	l_fb_RTrig_requestStartAutoAfterSuccessfullReset		:R_TRIG;			(* Positive Flange für das Setzen der Anforderung zum Starten vom Automatikbetrieb nach Reset *)
+	l_fb_TpCentralStartReq 									:TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralAutomaticStartRequest" *)
+	l_fb_TpCentralStopReq             						:TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralAutomaticStopRequest" *)
+	l_fb_TpCentralResetReq            						:TP:=(pt:=T#200MS); (* Impuls für "i_b_CentralResetRequest" *)
+	l_fb_TpCentralMessageConfirmReq   						:TP:=(pt:=T#200MS); (* Impuls für "o_b_CentralMessageConfirmRequest" *)
+	l_fb_TonResetCentralStartReq							:TON:=(pt:=T#3S);	(* Externe Anforderung Automatikbetrieb aktivieren. für 3s speichern um evtl. Schutz quittieren zu können *)
+	l_fb_TonTimeoutResetRequestPending						:TON:=(pt:=T#3S);	(* Resetanforderung ist aktiv. Nach Ablauf der Zeit wird der Status gelöscht. Reset wurd nicht angenommen *)
 
 END_VAR                                                         
 VAR CONSTANT                                                    
-	 lc_i_ConfigErrorMsgNr                                      :INT:=31099;
+	lc_i_ConfigErrorMsgNr									:INT:=31099;
+	lc_i_IdxFlexOpAPult										:INT:=7;
 END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[(* GroupState in lesbares Format *)
-l_stc_GroupState.StatusByte := i_ref_fb_GroupManagment.o_by_GroupState;
+l_u_GroupState.by_State := i_ref_fb_GroupManagment.o_by_GroupState;
 
 (* 
 ======================
@@ -145,6 +170,23 @@ a_modulInternal();
 //Starten und Stoppen des Automatikbetriebs
 a_groupMangament();
 
+//GroupState vom GroupManagment erweitern damit der Zustand des APults am FlexOp dargestellt werden kann.
+a_GroupStateFlexOpAPult();
+
+
+IF i_ref_fb_GroupManagment.i_stc_CmdGroup.i_GroupNo <> 0 AND FALSE THEN
+	//Der Eingang "i_stc_CmdGroup" darf nicht angehängt sein. Alle Signale in dieser Struktur werden via Methoden vom GroupManagment über diesen FB bedient (a_groupManagement).	
+	_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1 	:= lc_i_ConfigErrorMsgNr; //Programm/Parametrierungsfehler
+	_fb_displayErrRepA.i_str_e_text1		:= 'fb_OperationModeSelection -> Input "i_stc_CmdGroup" of "GroupManagment" is not allowed to be connected!';
+	_fb_displayErrRepA.i_i_e_mode			:= pstError;
+	_fb_displayErrRepA.i_b_start			:= TRUE;
+	_fb_displayErrRepA();
+	IF _fb_displayErrRepA.o_b_tryToQuit THEN
+		//Eingang auf 0 stellen um überprüfen zu können, ob er immer noch von außen beschrieben wird.
+		i_ref_fb_GroupManagment.i_stc_CmdGroup.i_GroupNo := 0;
+	END_IF
+END_IF
 ]]></ST>
     </Implementation>
     <Action Name="a_APult_moduleLogic" Id="{18e97949-de57-4ee5-b83b-e30a48a5d7ed}">
@@ -162,12 +204,12 @@ l_b_automatic 			:= FALSE;
 l_b_messageConfirm		:= FALSE;
 l_i_IdxStoppedAutomatic := -1;
 
-FOR l_i_x := 0 TO 6 DO
+FOR l_i_x := 0 TO 7 DO
 	
 		(* Signale die für alle Instanzen identisch sind übergeben *)
 		l_a_fb_APult_moduleLogic[l_i_x].i_b_lampTest 			:= i_b_lampTest;
 		l_a_fb_APult_moduleLogic[l_i_x].i_b_Pulse2Hz 			:= i_b_Pulse2Hz;
-		l_a_fb_APult_moduleLogic[l_i_x].i_stc_GroupState		:= l_stc_GroupState;
+		l_a_fb_APult_moduleLogic[l_i_x].i_stc_GroupState		:= l_u_GroupState;
 		
 
 		IF (l_i_IdxModeAutoResetStepping > -1 AND l_i_IdxModeAutoResetStepping <> l_i_x) OR l_i_IdxManualSelection > -1 THEN			
@@ -221,10 +263,30 @@ FOR l_i_x := 0 TO 6 DO
 				i_b_startButton 			:= i_b_startButton_VB,
 				i_b_manualSelection 		:= i_b_manualSelection_VB,
 				i_b_automaticSelection 		:= i_b_automaticSelection_VB,
-				o_b_moduleLamp				=> o_b_moduleLamp_VB);
+				o_b_moduleLamp				=> o_b_moduleLamp_VB);			
+		7:(* FlexOp A-Pult *)			
+			
+			(* FB zum Generieren von endeutigen Zuständen des Wahlschalters *)
+			l_fb_FlexOpVirtualAPult(
+					i_i_MyGroupNo				:= i_ref_fb_GroupManagment.P_GroupNo,
+					i_i_SelectedGroupNoFlexOP	:= i_i_SelectedGroupNoFlexOP,
+					
+					i_b_AutoModeButton			:= i_b_AutoModeButtonFlexOP, 
+					i_b_ResetModeButton			:= i_b_ResetModeButtonFlexOP, 
+					i_b_SteppingModeButton		:= i_b_SteppingModeButtonFlexOP, 
+					i_b_HandModeButton			:= i_b_HandModeButtonFlexOP,
+					i_b_StartButton				:= i_b_StartButtonFlexOP);
+					
+			l_a_fb_APult_moduleLogic[l_i_x](
+				i_t_OnDelayStartReset		:= T#0S, (* Am FlexOp A-Pult soll der Reset sofort übernommen werden. *)
+				i_b_startButton 			:= l_fb_FlexOpVirtualAPult.o_b_StartButton,
+				i_b_manualSelection 		:= l_fb_FlexOpVirtualAPult.o_b_ManualSelection,
+				i_b_automaticSelection 		:= l_fb_FlexOpVirtualAPult.o_b_AutomaticSelection,
+				o_b_moduleLamp				=> o_b_ModuleLampFlexOP);
+			
 	END_CASE
 	
-	(* Tippbetrieb - Hier wird sichergestellt, das immer nur vom ersten A-Pult welches den Tippbetrieb aktiviert hat, getippt werden kann *)
+	(* Tippbetrieb - Hier wird sichergestellt, dass immer nur vom ersten A-Pult welches den Tippbetrieb aktiviert hat, getippt werden kann *)
 	IF l_i_IdxManualSelection = -1 AND l_a_fb_APult_moduleLogic[l_i_x].i_b_manualSelection THEN
 		(* merken welches A-Pult zuerst auf Handbetrieb geschaltet wurde *)
 		l_i_IdxManualSelection := l_i_x;
@@ -238,7 +300,7 @@ FOR l_i_x := 0 TO 6 DO
 		(* merken welches A-Pult den Reset auslösen möchte *)
 		l_i_IdxModeAutoResetStepping := l_i_x;
 	END_IF
-	IF l_a_fb_APult_moduleLogic[l_i_x].o_b_automatic AND l_stc_GroupState.State.bit_ModeAutoResetActive THEN
+	IF l_a_fb_APult_moduleLogic[l_i_x].o_b_automatic AND l_u_GroupState.State.bit_ModeAutoResetActive THEN
 		(* Grundstellungsfahrt ist aktiv (tippen), ein A-Pult möchte in Automatik wechseln *)
 		l_i_IdxModeAutoResetStepping := l_i_x;	
 	END_IF
@@ -270,13 +332,13 @@ END_IF
 IF NOT l_b_automaticSelection THEN
 	(* Ein Wahlschalter steht nicht auf "Automatik" *)
 	l_b_requestStartAutoAfterSuccessfullReset := FALSE;
-ELSIF l_stc_GroupState.State.bit_ModeAutoActive THEN
+ELSIF l_u_GroupState.State.bit_ModeAutoActive THEN
 	(* Automatikbetrieb ist aktiv *)
 	l_b_requestStartAutoAfterSuccessfullReset := FALSE;
 ELSIF NOT l_b_automatic THEN
 	(* Automatikbetrieb ist aktiv *)
 	l_b_requestStartAutoAfterSuccessfullReset := FALSE;
-ELSIF l_stc_GroupState.State.bit_ModeAutoResetActive THEN
+ELSIF l_u_GroupState.State.bit_ModeAutoResetActive THEN
 	(* Anforderung zum Starten des Automatikbetriebs nach erfolgreichem Reset setzen *)
 	l_b_requestStartAutoAfterSuccessfullReset := TRUE;
 END_IF
@@ -311,6 +373,9 @@ l_fb_TonResetCentralStartReq(IN:=l_b_CentralAutoStartReq);
 l_fb_RTrigCentralAutomaticStopReq(clk:=i_b_CentralAutomaticStopRequest);
 l_fb_RTrigCentralResetReq(clk:=i_b_CentralResetRequest);
 l_fb_RTrigCentralMessageConfirmReq(clk:=i_b_CentralMessageConfirmRequest);
+l_fb_RTrigMsgConfirmFlexOP(clk:=i_b_MsgConfirmFlexOP);
+l_fb_RTrigModeHandFlexOP(clk:=l_fb_FlexOpVirtualAPult.o_b_HandMode);
+l_fb_FTrigModeHandFlexOP(clk:=l_fb_FlexOpVirtualAPult.o_b_HandMode);
 l_fb_TonTimeoutResetRequestPending(IN:= l_b_resetRequestPending);
 //----------------------------------------------------------------------
 IF l_fb_RTrigCentralAutomaticStartReq.Q THEN
@@ -323,25 +388,25 @@ END_IF
 
 
 (* Automatikbetrieb starten -> FPT Baugruppe - ModeAutoActive starten *)
-IF l_stc_GroupState.StatusByte = 0 THEN
+IF l_u_GroupState.by_State = 0 THEN
 	(* bei undefiniertem Zustand der Gruppe, auf Automatik wechseln (Urlöschen) *)
 	i_ref_fb_GroupManagment.M_AutoStart();
 END_IF
 
 (* Tippbetrieb aktivieren -> FPT Baugruppe - ModeAutoActive anfordern *)
-IF l_b_StepForward AND NOT l_stc_GroupState.State.bit_ModeAutoActive THEN
+IF l_b_StepForward AND NOT l_u_GroupState.State.bit_ModeAutoActive THEN
 	i_ref_fb_GroupManagment.M_AutoStart();
 END_IF
 
 (* Automatikbetrieb für Baugruppe inkl anderer Baugruppen (l_fb_TpcentralStartReq) aktivieren *)
-IF i_ref_fb_GroupManagment.o_stc_GroupControlPar.b_PeriEnable AND NOT l_stc_GroupState.State.bit_GroupError  THEN
+IF i_ref_fb_GroupManagment.o_stc_GroupControlPar.b_PeriEnable AND NOT l_u_GroupState.State.bit_GroupError  THEN
 	(* i_ref_fb_GroupManagment.o_stc_GroupControlPar.b_PeriEnable -> Wurde der Schutz geöffnet, ist dieses Signal FALSE. 
 		Mit drücken des START Tasters wird dann über den fb_APultCommonLogic die Schutzttürverriegelung aktiviert.
 		Über den Rückkanal der Schutztürschleife wird danach das Signal "PeriEnable" TRUE. Erst jetzt kann der Automatikbetrieb aktiviert werden. *)
 	IF l_b_StartAuto THEN
 		l_fb_TpCentralStartReq.IN:=TRUE;
 		i_ref_fb_GroupManagment.M_AutoStart();
-	ELSIF l_b_CentralAutoStartReq THEN
+	ELSIF l_b_CentralAutoStartReq AND l_b_automaticSelection THEN
 		(* externe Anforderung von anderen Baugruppen an diese Baugruppe *)	
 		l_b_CentralAutoStartReq := FALSE;
 		i_ref_fb_GroupManagment.M_AutoStart();
@@ -349,8 +414,13 @@ IF i_ref_fb_GroupManagment.o_stc_GroupControlPar.b_PeriEnable AND NOT l_stc_Grou
 END_IF
 
 (* Eigene Baugruppe ist im Automatikbetrieb, es sollen aber auch die anderen Baugruppen in den Automatikbetrieb wechseln *)
-IF (l_stc_GroupState.State.bit_ModeAutoActive AND l_b_automaticSelection AND l_b_StartDirect)  THEN
+IF (l_u_GroupState.State.bit_ModeAutoActive AND l_b_automaticSelection AND l_b_StartDirect)  THEN
 	l_fb_TpCentralStartReq.IN:=TRUE;
+END_IF
+
+//HandMode beenden wenn am FlexOP A-Pult der Handmodus durch anwählen einer anderen Wahlschalter Stellung beendet werden soll *)
+IF l_fb_FTrigModeHandFlexOP.Q AND (l_u_GroupState.State.bit_ModeHand OR l_u_GroupState.State.bit_ModeHandActive) THEN
+	i_ref_fb_GroupManagment.M_AutoStart();	
 END_IF
 
 //----------------------------------------------------------------------
@@ -370,7 +440,7 @@ IF l_b_StartReset THEN
 	l_b_resetRequestPending := TRUE;
 	l_fb_TpCentralResetReq.IN:= TRUE;
 END_IF
-IF l_stc_GroupState.State.bit_ModeAutoResetActive THEN
+IF l_u_GroupState.State.bit_ModeAutoResetActive THEN
 	l_b_resetRequestPending := FALSE;
 ELSIF l_fb_TonTimeoutResetRequestPending.Q THEN
 	l_b_resetRequestPending := FALSE;
@@ -389,7 +459,16 @@ END_IF
 IF l_fb_RTrigCentralMessageConfirmReq.Q THEN
 	i_ref_fb_GroupManagment.M_MessageConfirm();
 END_IF
-
+(* Message Confirm Signal vom FlexOP *)
+IF l_fb_RTrigMsgConfirmFlexOP.q THEN
+	i_ref_fb_GroupManagment.M_MessageConfirm();
+END_IF
+//---------------------------------------------------------------------
+//Handbetrieb aktivieren
+IF l_fb_RTrigModeHandFlexOP.Q THEN
+	i_ref_fb_GroupManagment.M_HandStart();
+END_IF
+//---------------------------------------------------------------------
 (* Flankenbildung für verknüpfte Baugruppen *)
 l_fb_TpCentralStartReq(Q=>o_b_CentralAutomaticStartRequest);
 l_fb_TpCentralStartReq.IN:= FALSE;
@@ -402,22 +481,87 @@ l_fb_TpCentralResetReq.IN := FALSE;
 
 l_fb_TpCentralMessageConfirmReq(Q=>o_b_CentralMessageConfirmRequest);
 l_fb_TpCentralMessageConfirmReq.IN:= FALSE;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_GroupStateFlexOpAPult" Id="{942a8353-6204-49ba-a184-6162a9364d32}">
+      <Implementation>
+        <ST><![CDATA[(* Zustandsbildung für das virtuelle A-Pult auf der FlexOp Oberfläche.
+Diese Informationen sind nur für die richtige Abbildung des A-Pults am FlexOp notwendig.  *)
+
+(* Als Basis wird der GroupState von der Group übernommen *)
+o_u_GroupStateFlexOpApult.State.bit_GroupError 			:= l_u_GroupState.State.bit_GroupError;
+o_u_GroupStateFlexOpApult.State.bit_ModeAuto 			:= l_u_GroupState.State.bit_ModeAuto;
+o_u_GroupStateFlexOpApult.State.bit_ModeAutoActive 		:= l_u_GroupState.State.bit_ModeAutoActive;
+o_u_GroupStateFlexOpApult.State.bit_ModeAutoResetActive := l_u_GroupState.State.bit_ModeAutoResetActive;
+o_u_GroupStateFlexOpApult.State.bit_ModeHand 			:= l_u_GroupState.State.bit_ModeHand;
+o_u_GroupStateFlexOpApult.State.bit_ModeHandActive 		:= l_u_GroupState.State.bit_ModeHandActive;
+o_u_GroupStateFlexOpApult.State.bit_ModeTestActive 		:= l_u_GroupState.State.bit_ModeTestActive;
+
+	
+//ModeReset, ModeAutoResetActive
+IF NOT l_fb_FlexOpVirtualAPult.o_b_ManualSelection AND NOT l_fb_FlexOpVirtualAPult.o_b_AutomaticSelection AND NOT l_fb_FlexOpVirtualAPult.o_b_HandMode THEN	
+	IF l_b_Automatic AND NOT l_fb_TpCentralStopReq.Q AND NOT  i_b_CentralAutomaticStopRequest THEN
+		o_u_GroupStateFlexOpApult.State.bit_ModeAutoResetActive	:= TRUE;
+		o_u_GroupStateFlexOpApult.State.bit_ModeReset			:= FALSE;
+	ELSE		
+		o_u_GroupStateFlexOpApult.State.bit_ModeReset			:= TRUE; 
+		o_u_GroupStateFlexOpApult.State.bit_ModeAutoResetActive	:= FALSE;
+	END_IF	
+ELSE
+	o_u_GroupStateFlexOpApult.State.bit_ModeAutoResetActive		:= FALSE;
+	o_u_GroupStateFlexOpApult.State.bit_ModeReset				:= FALSE;
+END_IF
+
+//ModeStepping, ModeSteppingActive
+IF l_fb_FlexOpVirtualAPult.o_b_ManualSelection (*OR l_fb_FlexOpVirtualAPult.o_b_HandMode (*Bei Handfunktionen, den Wahlschalter auf Tippen stellen *)*) THEN
+	IF NOT 	o_u_GroupStateFlexOpApult.State.bit_ModeStepping AND NOT o_u_GroupStateFlexOpApult.State.bit_ModeSteppingActive THEN
+		//Noch kein Status aktiviert, aber Wahlschalter steht auf Tippen
+		o_u_GroupStateFlexOpApult.State.bit_ModeStepping 		:= TRUE;
+		o_u_GroupStateFlexOpApult.State.bit_ModeSteppingActive	:= FALSE;	
+	END_IF
+	IF l_b_StepForward THEN
+		//Nach dem ersten Tippimpuls auf ModeSteppingActive wechseln
+		o_u_GroupStateFlexOpApult.State.bit_ModeSteppingActive	:= TRUE;
+		o_u_GroupStateFlexOpApult.State.bit_ModeStepping		:= FALSE;		
+	END_IF
+ELSE
+	o_u_GroupStateFlexOpApult.State.bit_ModeSteppingActive		:= FALSE;
+	o_u_GroupStateFlexOpApult.State.bit_ModeStepping			:= FALSE;
+END_IF
+
+
+
+//ModeAuto, ModeAutoActive
+IF l_fb_FlexOpVirtualAPult.o_b_AutomaticSelection AND NOT o_u_GroupStateFlexOpApult.State.bit_ModeHand AND NOT o_u_GroupStateFlexOpApult.State.bit_ModeHandActive THEN
+	IF l_b_Automatic AND NOT l_fb_TpCentralStopReq.Q AND NOT  i_b_CentralAutomaticStopRequest THEN
+		o_u_GroupStateFlexOpApult.State.bit_ModeAutoActive		:= TRUE;
+		o_u_GroupStateFlexOpApult.State.bit_ModeAuto			:= FALSE;	
+	ELSE		
+		o_u_GroupStateFlexOpApult.State.bit_ModeAuto			:= TRUE; 
+	o_u_GroupStateFlexOpApult.State.bit_ModeAutoActive			:= FALSE;
+	END_IF	
+ELSE
+	o_u_GroupStateFlexOpApult.State.bit_ModeAutoActive			:= FALSE;
+	o_u_GroupStateFlexOpApult.State.bit_ModeAuto				:= FALSE;	
+END_IF
+
+
 ]]></ST>
       </Implementation>
     </Action>
     <Action Name="a_init" Id="{03d1822a-4889-4632-8714-bd0bfd69bcb0}">
       <Implementation>
-        <ST><![CDATA[//o_stc_StatusPar.b_InitialPosition := TRUE;
-//IF NOT __ISVALIDREF (i_ref_fb_GroupManagment) THEN
-//	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
-//	_fb_displayErrRepA.i_i_e_errRepType1	:= lc_i_ConfigErrorMsgNr;
-//	_fb_displayErrRepA.M_buildDisplayErrorReportInsertText(SUPER^.l_str_Path,': ','i_ref_groupManagment not set!','','','','','');
-//	_fb_displayErrRepA.i_i_e_mode				:= pstError;
-//	_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
-//	_fb_displayErrRepA.i_b_start				:= TRUE;
-//	_fb_displayErrRepA();
-//	o_stc_StatusPar.b_InitialPosition := FALSE;
-//END_IF
+        <ST><![CDATA[IF NOT __ISVALIDREF (i_ref_fb_GroupManagment) THEN
+	_fb_displayErrRepA.i_i_numberOfLines	:= 1;
+	_fb_displayErrRepA.i_i_e_errRepType1	:= lc_i_ConfigErrorMsgNr;
+	_fb_displayErrRepA.M_buildDisplayErrorReportInsertText(l_str_Path,' ','i_ref_groupManagment not set!','','','','','');
+	_fb_displayErrRepA.i_i_e_mode				:= pstError;
+	_fb_displayErrRepA.i_i_quitMode			:= withoutQuit;
+	_fb_displayErrRepA.i_b_start				:= TRUE;
+	_fb_displayErrRepA();
+END_IF
 ]]></ST>
       </Implementation>
     </Action>
@@ -427,14 +571,15 @@ l_fb_TpCentralMessageConfirmReq.IN:= FALSE;
 	RETURN; 
 END_IF
 
-_modulInternal[_i_currModuleNumbTaskA].StepForward		:= l_b_StepForward;
-_modulInternal[_i_currModuleNumbTaskA].EnableHandling 	:= TRUE;
-_modulInternal[_i_currModuleNumbTaskA].Automatic		:= l_b_Automatic;//l_b_automatic; //l_b_FPT_automatic;
-_modulInternal[_i_currModuleNumbTaskA].ProgramStop 		:= l_stc_GroupState.State.bit_GroupError;
-_modulInternal[_i_currModuleNumbTaskA].NoEmergencyStop 	:= i_b_NoEmergencyStop;
-_modulInternal[_i_currModuleNumbTaskA].b_manualDialled 	:= l_b_ManualSelection;
-_modulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak := i_b_NoEmergencyBreak;
-_modulInternal[_i_currModuleNumbTaskA].Start_direct 	:= l_b_StartDirect;]]></ST>
+_ModulInternal[_i_currModuleNumbTaskA].StepForward			:= l_b_StepForward;
+_modulInternal[_i_currModuleNumbTaskA].EnableHandling 		:= TRUE;
+_modulInternal[_i_currModuleNumbTaskA].Automatic			:= l_b_Automatic;
+_ModulInternal[_i_currModuleNumbTaskA].ProgramStop 			:= l_u_GroupState.State.bit_GroupError;
+_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyStop 		:= i_b_NoEmergencyStop;
+_ModulInternal[_i_currModuleNumbTaskA].b_manualDialled 		:= l_b_ManualSelection;
+_ModulInternal[_i_currModuleNumbTaskA].NoEmergencyBreak 	:= i_b_NoEmergencyBreak;
+_modulInternal[_i_currModuleNumbTaskA].Start_direct 		:= l_b_StartDirect;
+]]></ST>
       </Implementation>
     </Action>
     <Action Name="a_ResetSSW" Id="{62344de3-1e47-4f9f-abe1-39676fd202fa}">
@@ -443,9 +588,9 @@ _modulInternal[_i_currModuleNumbTaskA].Start_direct 	:= l_b_StartDirect;]]></ST>
 	RETURN; 
 END_IF
 
-l_fb_RTrigModeAutoResetActive(clk:=l_stc_GroupState.State.bit_ModeAutoResetActive);
+l_fb_RTrigModeAutoResetActive(clk:=l_u_GroupState.State.bit_ModeAutoResetActive);
 l_fb_RTrigGroupResetReq (clk:= i_ref_fb_GroupManagment.o_b_GroupResetReq);
-IF l_fb_RTrigModeAutoResetActive.Q OR l_b_StartReset OR l_fb_RTrigGroupResetReq.q THEN  //ResetFPTActiv
+IF l_fb_RTrigModeAutoResetActive.Q OR l_b_StartReset OR l_fb_RTrigGroupResetReq.q THEN //ResetFPTActiv
 	l_i_StepCounter:=0;
 	(* _ModulInternal[_i_currModuleNumbTaskA].usi_initHandlingStartMode ist noch offen *)
 ELSIF  _ModulInternal[_i_currModuleNumbTaskA].startInitHandling
@@ -473,44 +618,42 @@ CASE l_i_StepCounter OF
 			aa_NextStep();
 		END_IF
 	
-	4:	
-		//_ModulInternal[_i_currModuleNumbTaskA].InitialHandlingReady	:= TRUE;
-		l_i_StepCounter := 10;
-		(*IF _ModulInternal[_i_currModuleNumbTaskA].InitialHandlingReady THEN
-			l_i_stepCounter := 10;
-		END_IF*)
-	10: //Fertig
+	4:	//Fertig
 		
 END_CASE]]></ST>
       </Implementation>
     </Action>
-    <Action Name="aa_NextStep" Id="{e6093edd-e012-4b93-87df-7bcbf1aa224e}">
+    <Action Name="aa_NextStep" Id="{75135d96-8c5d-40ad-9088-45060a645421}">
       <Implementation>
-        <ST><![CDATA[l_i_StepCounter:=l_i_StepCounter+1;]]></ST>
+        <ST><![CDATA[l_i_StepCounter := l_i_StepCounter +1;]]></ST>
       </Implementation>
     </Action>
     <LineIds Name="fb_OperationModeSelection">
-      <LineId Id="3" Count="19" />
+      <LineId Id="3" Count="36" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_APult_moduleLogic">
-      <LineId Id="2" Count="149" />
+      <LineId Id="2" Count="169" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_groupMangament">
-      <LineId Id="2" Count="97" />
+      <LineId Id="2" Count="115" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_OperationModeSelection.a_GroupStateFlexOpAPult">
+      <LineId Id="2" Count="60" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_init">
-      <LineId Id="2" Count="10" />
+      <LineId Id="2" Count="8" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_modulInternal">
-      <LineId Id="2" Count="10" />
+      <LineId Id="2" Count="11" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_ResetSSW">
-      <LineId Id="2" Count="41" />
+      <LineId Id="2" Count="35" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.aa_NextStep">

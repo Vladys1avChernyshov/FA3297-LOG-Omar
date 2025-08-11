@@ -1,0 +1,71 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_OperationModeSelection_APP_1" Id="{777534be-9ba4-4903-9843-09525186d712}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_OperationModeSelection_APP_1
+
+VAR_OUTPUT
+	o_b_CentralAutomaticStartRequest	: BOOL;	// Anforderung von diesem Modul an andere Bereiche in den Automatikbetrieb zu wechseln (Impuls 200ms)													
+	o_b_CentralAutomaticStopRequest 	: BOOL;	// Anforderung von diesem Modul an andere Bereiche den Automatikbetrieb zu stoppen (Impuls 200ms)														
+	o_b_CentralResetRequest				: BOOL;	// Anforderung von diesem Modul an andere Bereiche für einen Reset (Impuls 200ms)												
+	o_b_CentralMessageConfirmRequest	: BOOL;	// Anforderung von diesem Modul an andere Bereiche den Fehler zu quttieren (Impuls 200ms)															
+END_VAR
+VAR
+	l_fb_OperationModeSelection	: fb_OperationModeSelection;	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* 
+=======================================
+Steuersignale A-Pulte + Bedienpult Blum
+=======================================
+*) 
+
+l_fb_OperationModeSelection(
+	(* Referenz auf das GroupManagement für dieses Modul - Wird für das Ändern der Betriebsart benötigt *)
+	i_ref_fb_GroupManagment				:= p_GroupManagement_APP.l_fb_GroupManagement,							
+	(* kein Nothalt aktiv *)
+	i_b_NoEmergencyStop						:= p_APP_Zelle.l_fb_CellManagement.o_b_EmergencyStopOK,
+	(* Bedienerschutz geschlossen *)
+	i_b_NoEmergencyBreak						:= TRUE,	
+	(* Externe Anforderungen zum Betriebsartenwechsel durch andere Module *)
+	i_b_CentralAutomaticStartRequest 	:=		p_OperationModeSelection_i1.o_b_centralAutomaticStartRequest
+											OR	p_OperationModeSelection_i2.o_b_CentralAutomaticStartRequest
+											OR	p_OperationModeSelection_i3.o_b_CentralAutomaticStartRequest
+											OR	p_OperationModeSelection_i5.o_b_CentralAutomaticStartRequest
+											OR	gvKomm_M51.g_b_CentralAutomaticStartRequest_M51,
+	i_b_CentralAutomaticStopRequest		:= 		p_OperationModeSelection_i1.o_b_centralAutomaticStopRequest
+											OR	p_OperationModeSelection_i2.o_b_CentralAutomaticStopRequest
+											OR	p_OperationModeSelection_i3.o_b_CentralAutomaticStopRequest
+											OR	p_OperationModeSelection_i5.o_b_CentralAutomaticStopRequest
+											OR	gvKomm_M51.g_b_CentralAutomaticStopRequest_M51,																								
+	i_b_CentralResetRequest				:= 		p_OperationModeSelection_i1.o_b_CentralResetRequest
+											OR	p_OperationModeSelection_i2.o_b_CentralResetRequest
+											OR	p_OperationModeSelection_i3.o_b_CentralResetRequest
+											OR	p_OperationModeSelection_i5.o_b_CentralResetRequest
+											OR	gvKomm_M51.g_b_CentralResetRequest_M51,
+	i_b_CentralMessageConfirmRequest	:= 		p_OperationModeSelection_i1.o_b_centralMessageConfirmRequest
+											OR	p_OperationModeSelection_i2.o_b_CentralMessageConfirmRequest
+											OR	p_OperationModeSelection_i3.o_b_CentralMessageConfirmRequest
+											OR	p_OperationModeSelection_i5.o_b_CentralMessageConfirmRequest
+											OR	gvKomm_M51.g_b_CentralMessageConfirmRequest_M51,
+// FlexOp A-Pult                		
+	i_i_SelectedGroupNoFlexOP   		:= gvSYS.g_i_UiSysGroupNo,    
+	i_b_AutoModeButtonFlexOP			:= gvSYS.g_b_UiSysModeAuto,	
+	i_b_ResetModeButtonFlexOP			:= gvSYS.g_b_UiSysModeReset,	
+	i_b_SteppingModeButtonFlexOP		:= gvSYS.g_b_UiSysModeSatzweise,
+	i_b_HandModeButtonFlexOP			:= gvSYS.g_b_UiSysModeHand,
+	i_b_StartButtonFlexOP				:= gvSYS.g_b_UiSysAutoStart,	
+	i_b_MsgConfirmFlexOP				:= gvSYS.g_b_UiSysMsgConfirm,		
+	o_u_GroupStateFlexOpApult			=> gvAPP.g_u_AppGroupState,												
+	o_b_CentralAutomaticStartRequest 	=> o_b_CentralAutomaticStartRequest,
+	o_b_CentralAutomaticStopRequest 	=> o_b_CentralAutomaticStopRequest,
+	o_b_CentralResetRequest				=> o_b_CentralResetRequest,
+	o_b_CentralMessageConfirmRequest 	=> o_b_CentralMessageConfirmRequest,
+	);]]></ST>
+    </Implementation>
+    <LineIds Name="p_OperationModeSelection_APP_1">
+      <LineId Id="3" Count="46" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
