@@ -79,6 +79,38 @@ o_b_commandSuccessful := FALSE;
 o_b_error := FALSE;
 ]]></ST>
     </Implementation>
+    <Action Name="a_appendContentsOfArray" Id="{bd9100a3-601e-4576-a400-4444a7a9d617}">
+      <Implementation>
+        <ST><![CDATA[(* a_appendContentsOfArray *)
+
+o_error.error := enJsonError.jsonErr_noError;
+o_error.ui_additionalErrorInfo := UINT#0;
+o_b_commandSuccessful := FALSE;
+o_b_error := FALSE;
+
+(* JSON initialisieren *)
+l_b_retVal := 
+	f_jsonGenerator_appendContentsOfArray(
+		i_ptstr_jsonOutputData			:= i_ptstr_jsonOutputData, 
+		i_ui_sizeOfJsonOutputData		:= i_ui_sizeOfJsonOutputData, 
+		i_pt_jsonTypeRefTable			:= i_pt_jsonTypeRefTable, 
+		i_ui_nbOfElementsTypeRefTable	:= i_ui_nbOfElementsTypeRefTable, 
+		i_pvo_sourceData					:= i_pvo_sourceData, 
+		i_udi_sizeOfSourceData			:= i_udi_sizeOfSourceData, 
+		io_generatorContext				:= l_generatorCxt, 
+		io_error								:= o_error
+	);
+	
+(* Prüfen ob ein Fehler aufgetreten ist *)
+IF NOT l_b_retVal THEN
+	o_b_error := TRUE;
+	RETURN;
+END_IF
+
+o_b_commandSuccessful := TRUE;
+]]></ST>
+      </Implementation>
+    </Action>
     <Action Name="a_appendContentsOfObject" Id="{5b2e405d-3a70-4ff6-8f19-51ca22abbaee}">
       <Implementation>
         <ST><![CDATA[(* a_appendContentsOfObject *)
@@ -304,7 +336,6 @@ o_error.ui_additionalErrorInfo := UINT#0;
 o_b_commandSuccessful := FALSE;
 o_b_error := FALSE;
 
-(* JSON initialisieren *)
 l_b_retVal := 
 	f_jsonGenerator_closeObject(
 		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData,
@@ -332,7 +363,7 @@ o_error.ui_additionalErrorInfo := UINT#0;
 o_b_commandSuccessful := FALSE;
 o_b_error := FALSE;
 
-(* JSON initialisieren *)
+(* JSON finalisieren *)
 l_b_retVal := 
 	f_jsonGenerator_finalizeJson(
 		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData, 
@@ -365,7 +396,6 @@ o_error.ui_additionalErrorInfo := UINT#0;
 o_b_commandSuccessful := FALSE;
 o_b_error := FALSE;
 
-(* JSON initialisieren *)
 l_b_retVal := 
 	f_jsonGenerator_initializeJson(
 		i_ptstr_jsonOutputData		:= i_ptstr_jsonOutputData,

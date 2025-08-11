@@ -68,11 +68,13 @@ VAR
 
 	l_ui_occ								:UINT;																						(* Onlinchangecounter *)
 
-	l_i_StateOvPro					:INT;
+	
 	l_by_OvProLast					:BYTE;
 
 END_VAR
-
+VAR PERSISTENT
+	lp_i_StateOvPro				:INT:=10; //Nach Urlöschen soll sofort der Default Override vom FlexOP (30%) an den Roboter übertragen werden.
+END_VAR
 VAR_OUTPUT
 	o_b_Roboter_bei_TSx			:BOOL;																							(* Roboter bei Kette *)
 END_VAR
@@ -82,7 +84,7 @@ END_VAR
 
 		(* IN - OUTPUT *)
 		io_parameterStructure					:= io_parameterStructure,
-		io_Gml_DataSet								:= io_Gml_DataSet,
+		io_gml_dataSet								:= io_Gml_DataSet,
 
 
 		(* INPUT *)
@@ -145,36 +147,36 @@ a_nearPathError();
     <Action Name="a_flexOpProgramOverrride" Id="{b7778612-6292-461c-8c93-2bf535c77945}">
       <Implementation>
         <ST><![CDATA[//Übernahme Override
-CASE l_i_StateOvPro OF
+CASE lp_i_StateOvPro OF
 	0: //Init
 		//aus FlexOP
 		
 		IF (l_fb_robot.o_status.by_Override_Pro <> gvSYS.g_i_UiRcOvPro) AND (l_fb_robot.o_status.by_Override_Pro = i_by_programOverride) THEN 
-			l_i_StateOvPro := 10;
+			lp_i_StateOvPro := 10;
 		END_IF;
 		//aus KRL
 		IF (l_fb_robot.o_status.by_Override_Pro <> gvSYS.g_i_UiRcOvPro) AND (l_fb_robot.o_status.by_Override_Pro <> l_by_OvProLast) THEN 
-			l_i_StateOvPro := 20;
+			lp_i_StateOvPro := 20;
 		END_IF;
 		
 	10://aus FlexOP
 		i_by_programOverride := TO_BYTE(gvSYS.g_i_UiRcOvPro);
 		IF i_by_programOverride = l_fb_robot.o_status.by_Override_Pro THEN
-			l_i_StateOvPro :=11; 
+			lp_i_StateOvPro :=11; 
 		END_IF;
 	11://OvPro speichern
 		l_by_OvProLast := TO_BYTE(gvSYS.g_i_UiRcOvPro);
-		l_i_StateOvPro := 0;
+		lp_i_StateOvPro := 0;
 		
 	20://aus KRL
 		gvSYS.g_i_UiRcOvPro := l_fb_robot.o_status.by_Override_Pro;
 		IF l_fb_robot.o_status.by_Override_Pro = gvSYS.g_i_UiRcOvPro THEN
-			l_i_StateOvPro := 21;
+			lp_i_StateOvPro := 21;
 		END_IF;
 	21://OvPro speichern
 		l_by_OvProLast := l_fb_robot.o_status.by_Override_Pro;
 		i_by_programOverride := l_fb_robot.o_status.by_Override_Pro;
-		l_i_StateOvPro := 0;
+		lp_i_StateOvPro := 0;
 END_CASE;]]></ST>
       </Implementation>
     </Action>
@@ -341,7 +343,7 @@ o_KRCInterfaceFromRobotToPlc.di_FmFuncParamActZ := l_fb_robot.o_status.di_Positi
 	IF  __ISVALIDREF(_fb_displayErrRepA.l_ref_BlumComponent) THEN	
 		IF _fb_displayErrRepA.l_ref_BlumComponent.l_stc_ControlPar.stc_SysInfo.b_MsgConfirm THEN
 			//GML Reset auslösen, damit sich der Fehler über das FelxOp quittieren lässt.
-			_modulInternal[_i_currModuleNumbTaskA].InitialHandlingReady := FALSE;
+			_modulInternal[_i_currModuleNumbTaskA].startInitHandling := TRUE;
 		END_IF
 	END_IF
 END_IF]]></ST>

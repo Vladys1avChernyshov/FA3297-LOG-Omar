@@ -1,0 +1,291 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="f_jsonGenerator_appendContentsOfArray" Id="{113fac1b-474c-4c39-9b10-4d2052b9c1d8}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION f_jsonGenerator_appendContentsOfArray : BOOL
+(*
+short description	:	JSON generator: append contents of array
+versionNo.			:	1.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2023-05-02
+programmer			:	Greisdorfer Mario <grem>
+
+(c) Julius Blum GmbH, 2023
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+Systemanforderungen:
+----------------------
+	Standard.lib, TcSystem.lib
+
+Funktionsbeschreibung:
+----------------------
+	Diese Funktion hängt an einen JSON Ausgangsstring den Inhalt eines Reflexions Arrays an.
+
+Anwendung:
+----------
+	Ein- / Ausgänge anhängen und aufrufen. Wenn die Funktion TRUE zurückgibt war die Ausführung erfolgreich. Bei FALSE ist ein Fehler
+	ausfgetreten (Siehe io_error).
+
+*)
+VAR_INPUT
+	
+	i_ptstr_jsonOutputData					:POINTER TO ARRAY[0..JSON.c_ui_jsonMaxIdx] OF BYTE {flag nowatch}; (* JSON Ausgangsstring *)
+	i_ui_sizeOfJsonOutputData				:UINT;	(* Größe des JSON Ausgangstrings in bytes *)
+	
+	i_pt_jsonTypeRefTable					:POINTER TO ARRAY[1..JSON.c_ui_jsonMaxIdx] OF tJsonReflectionSymbol {flag nowatch};	(* JSON Datentyp Reflexions Tabelle *)
+	i_ui_nbOfElementsTypeRefTable			:UINT;	(* Anzahl der Elemente in der JSON Datentyp Reflexions Tabelle *)
+	
+	i_pvo_sourceData							:PVOID;	(* Zeiger auf Quelldaten (Muss gleich sein wie in der Reflektions Tabelle beschrieben ist) *)
+	i_udi_sizeOfSourceData					:UDINT;	(* Größe der Quelldaten *)
+	
+END_VAR
+
+VAR_IN_OUT
+	
+	io_generatorContext		:tJsonGeneratorContext;	(* Generator Kontext *)
+	io_error						:tJsonError;				(* Fehler Information falls ein Fehler aufgetreten ist (Nur gültig wenn der Rückgabewert der Funktion FALSE ist) *)
+	
+END_VAR
+
+VAR
+	
+	l_ui_typeRefIdx				:UINT;	(* Index in die Datentyp Reflexions Tabelle *)
+	l_ui_lenghtOfCurrentSymbol	:UINT;	(* Länge (Anzahl Zeichen) des aktuellen Symbols *)
+
+	l_str_conversionBuffer		:STRING(JSON_Configuration.c_ui_jsonMaxNbOfCharsNumericConversion);	(* Umwandlungs Puffer für Numerische Elemente *)
+	
+	(* Pointer für Typumwandlungen *)
+	l_ptsi_shortIntPtr			:POINTER TO SINT;
+	l_pti_intPtr					:POINTER TO INT ;
+	l_ptdi_dIntPtr					:POINTER TO DINT;
+	l_ptb_boolPtr					:POINTER TO BOOL;
+	l_ptr_realPtr					:POINTER TO REAL;
+	l_ptlr_lrealPtr				:POINTER TO LREAL;
+	l_ptstr_string					:POINTER TO STRING(MAX_STRING_LENGTH);
+	
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* Komma an Ausgangsstring anhängen, wenn nötig *)
+IF io_generatorContext.ui_objIdx > UINT#0 AND io_generatorContext.b_lastObjClosed THEN
+	
+	IF i_ui_sizeOfJsonOutputData < io_generatorContext.ui_currentOffset THEN
+		io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+		RETURN;
+	END_IF
+
+	i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#2C(* , *);
+	io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;	
+	
+END_IF
+
+(* Durch die Datentyp Reflexions Tabelle iterieren und alle Symbole mit ihren Werten aus den Quelldaten an den String anhängen *)
+FOR l_ui_typeRefIdx := UINT#1 TO i_ui_nbOfElementsTypeRefTable DO
+	
+	(* Prüfen ob es der letzte Eintrag in der Tabelle ist *)
+	IF i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].valueType = enJsonReflectionValueType.jsonRVT_none THEN
+		EXIT;
+	END_IF
+
+	(* Nach jedem geschriebenen Element, wenn nötig, ein Komma anhängen *)
+	IF l_ui_typeRefIdx > UINT#1 THEN
+		
+		IF i_ui_sizeOfJsonOutputData < io_generatorContext.ui_currentOffset THEN
+			io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+			RETURN;
+		END_IF
+		
+		i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#2C(* , *);
+		io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;		
+	
+	END_IF
+	
+	(* Wert umwandeln und schreiben *)
+	CASE i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].valueType OF
+
+		enJsonReflectionValueType.jsonRVT_string:
+		
+			l_ptstr_string := i_pvo_sourceData;
+			l_ptstr_string := l_ptstr_string + i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_offset;
+			
+			l_ui_lenghtOfCurrentSymbol := f_jsonLEN2(l_ptstr_string);
+		
+			(* Prüfen ob Name + Zusatzzeichen in Ausgangsstring passen (+1, weil der offset -1 impliziert) *)
+			IF i_ui_sizeOfJsonOutputData < (io_generatorContext.ui_currentOffset + l_ui_lenghtOfCurrentSymbol + UINT#1) THEN
+				io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+				RETURN;
+			END_IF			
+			
+			i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#22(* " *);
+			io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+
+			MEMCPY(
+				destAddr	:= i_ptstr_jsonOutputData + io_generatorContext.ui_currentOffset,
+				srcAddr	:= l_ptstr_string,
+				n			:= l_ui_lenghtOfCurrentSymbol
+			);
+			io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + l_ui_lenghtOfCurrentSymbol;
+			
+			i_ptstr_jsonOutputData^[io_generatorContext.ui_currentOffset] := 16#22(* " *);
+			io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + UINT#1;
+			
+			
+		enJsonReflectionValueType.jsonRVT_integer:
+		
+			IF i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_ptsi_shortIntPtr^) THEN		
+
+				l_ptsi_shortIntPtr 			:= i_pvo_sourceData;
+				l_ptsi_shortIntPtr 			:= l_ptsi_shortIntPtr + i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_offset;
+				l_str_conversionBuffer 		:= SINT_TO_STRING(l_ptsi_shortIntPtr^);		
+		
+			ELSIF i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_pti_intPtr^) THEN
+
+				l_pti_intPtr 					:= i_pvo_sourceData;
+				l_pti_intPtr 					:= l_pti_intPtr + i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_offset;
+				l_str_conversionBuffer 		:= INT_TO_STRING(l_pti_intPtr^);
+				
+			ELSIF i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_ptdi_dIntPtr^) THEN				
+		
+				l_ptdi_dIntPtr 				:= i_pvo_sourceData;
+				l_ptdi_dIntPtr 				:= l_ptdi_dIntPtr + i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_offset;
+				l_str_conversionBuffer 		:= DINT_TO_STRING(l_ptdi_dIntPtr^);
+
+			ELSE
+				
+				io_error.error := enJsonError.jsonErrGenerator_typeIntegerButIncorrectSize;
+				io_error.ui_additionalErrorInfo	:= l_ui_typeRefIdx;
+				RETURN;	
+				
+			END_IF
+			
+			l_ui_lenghtOfCurrentSymbol := f_jsonLEN2(ADR(l_str_conversionBuffer));
+			
+			IF l_ui_lenghtOfCurrentSymbol = UINT#0 THEN
+				io_error.error := enJsonError.jsonErrGenerator_numericConversionResultsInEmptyString;
+				io_error.ui_additionalErrorInfo	:= l_ui_typeRefIdx;
+				RETURN;	
+			END_IF
+			
+			IF i_ui_sizeOfJsonOutputData < (io_generatorContext.ui_currentOffset + (l_ui_lenghtOfCurrentSymbol - UINT#1)) THEN
+				io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+				RETURN;
+			END_IF
+			
+			MEMCPY(
+				destAddr	:= i_ptstr_jsonOutputData + io_generatorContext.ui_currentOffset,
+				srcAddr	:= ADR(l_str_conversionBuffer),
+				n			:= l_ui_lenghtOfCurrentSymbol
+			);
+			io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + l_ui_lenghtOfCurrentSymbol;
+
+
+			
+		enJsonReflectionValueType.jsonRVT_real:
+		
+			IF i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_ptr_realPtr^) THEN
+				
+				l_ptr_realPtr 					:= i_pvo_sourceData;
+				l_ptr_realPtr 					:= l_ptr_realPtr + i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_offset;
+				l_str_conversionBuffer 		:= REAL_TO_STRING(l_ptr_realPtr^);		
+		
+			ELSIF i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_size = SIZEOF(l_ptlr_lrealPtr^) THEN
+				
+				l_ptlr_lrealPtr 				:= i_pvo_sourceData;
+				l_ptlr_lrealPtr 				:= l_ptlr_lrealPtr + i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_offset;
+				l_str_conversionBuffer 		:= LREAL_TO_STRING(l_ptlr_lrealPtr^);		
+		
+			ELSE
+				
+				io_error.error := enJsonError.jsonErrGenerator_typeFloatButIncorrectSize;
+				io_error.ui_additionalErrorInfo	:= l_ui_typeRefIdx;
+				RETURN;	
+
+			END_IF
+
+			l_ui_lenghtOfCurrentSymbol := f_jsonLEN2(ADR(l_str_conversionBuffer));
+			
+			IF l_ui_lenghtOfCurrentSymbol = UINT#0 THEN
+				io_error.error := enJsonError.jsonErrGenerator_numericConversionResultsInEmptyString;
+				io_error.ui_additionalErrorInfo	:= l_ui_typeRefIdx;
+				RETURN;	
+			END_IF
+			
+			IF i_ui_sizeOfJsonOutputData < (io_generatorContext.ui_currentOffset + (l_ui_lenghtOfCurrentSymbol - UINT#1)) THEN
+				io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+				RETURN;
+			END_IF
+
+			MEMCPY(
+				destAddr	:= i_ptstr_jsonOutputData + io_generatorContext.ui_currentOffset,
+				srcAddr	:= ADR(l_str_conversionBuffer),
+				n			:= l_ui_lenghtOfCurrentSymbol
+			);
+			io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + l_ui_lenghtOfCurrentSymbol;			
+				
+			
+		enJsonReflectionValueType.jsonRVT_bool:
+		
+			l_ptb_boolPtr := i_pvo_sourceData;
+			l_ptb_boolPtr := l_ptb_boolPtr + i_pt_jsonTypeRefTable^[l_ui_typeRefIdx].ui_offset;
+			
+			IF l_ptb_boolPtr^ THEN
+				(* TRUE *)	
+	
+				IF i_ui_sizeOfJsonOutputData < (io_generatorContext.ui_currentOffset + (JSON.c_ui_jsonLenghtOfReferenceString_TRUE - UINT#1)) THEN
+					io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+					RETURN;
+				END_IF				
+				
+				MEMCPY(
+					destAddr	:= i_ptstr_jsonOutputData + io_generatorContext.ui_currentOffset,
+					srcAddr	:= ADR(JSON.c_str_jsonReferenceString_TRUE),
+					n 			:= JSON.c_ui_jsonLenghtOfReferenceString_TRUE
+				);
+				io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + JSON.c_ui_jsonLenghtOfReferenceString_TRUE;
+				
+			ELSE
+				(* FALSE *)
+				
+				IF i_ui_sizeOfJsonOutputData < (io_generatorContext.ui_currentOffset + (JSON.c_ui_jsonLenghtOfReferenceString_FALSE - UINT#1)) THEN
+					io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+					RETURN;
+				END_IF	
+				
+				MEMCPY(
+					destAddr	:= i_ptstr_jsonOutputData + io_generatorContext.ui_currentOffset,
+					srcAddr	:= ADR(JSON.c_str_jsonReferenceString_FALSE),
+					n 			:= JSON.c_ui_jsonLenghtOfReferenceString_FALSE
+				);
+				io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + JSON.c_ui_jsonLenghtOfReferenceString_FALSE;
+				
+			END_IF
+			
+			
+		enJsonReflectionValueType.jsonRVT_null:
+		
+			IF i_ui_sizeOfJsonOutputData < (io_generatorContext.ui_currentOffset + (JSON.c_ui_jsonLenghtOfReferenceString_NULL - UINT#1)) THEN
+				io_error.error := enJsonError.jsonErrGenerator_jsonOutputDataOutOfMemory;
+				RETURN;
+			END_IF	
+		
+			MEMCPY(
+				destAddr	:= i_ptstr_jsonOutputData + io_generatorContext.ui_currentOffset,
+				srcAddr	:= ADR(JSON.c_str_jsonReferenceString_NULL),
+				n			:= JSON.c_ui_jsonLenghtOfReferenceString_NULL
+			);
+			io_generatorContext.ui_currentOffset := io_generatorContext.ui_currentOffset + JSON.c_ui_jsonLenghtOfReferenceString_NULL;
+					
+	
+	END_CASE
+
+END_FOR
+
+io_generatorContext.b_lastObjClosed := TRUE;
+
+f_jsonGenerator_appendContentsOfArray := TRUE;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>
