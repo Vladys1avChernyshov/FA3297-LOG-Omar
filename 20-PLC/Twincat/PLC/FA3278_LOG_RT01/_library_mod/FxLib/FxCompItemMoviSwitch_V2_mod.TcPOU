@@ -1,0 +1,614 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxCompItemMoviSwitch_V2_mod" Id="{f2f6b318-1e9f-40e3-899c-dd8c8ce94a75}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+FxDevicesLib
+===================================================================================================
+Ansteuerung für MoviSwitch
+===================================================================================================
+Ansteuerung über Standard-Handfunktionstastenbelegung:
+- Action 0: Toggle Ein-Aus
+- Action 1: Ein, solange Taste gedrückt 
+- Action 2: Dauerhaft aus
+- Action 3: Dauerhaft ein
+
+
+:V2_AW_2025_07_22:
+	- Umarbeitung in neue Coding Convention
+	- Eliminierung von FUP Netzwerken
+	- Anpassen an neuen Standard
+	- Anpassen an neues MessageSystem
+
+:V1_HG_170831:
+	- Erstellung
+
+*(c) 2017 FPT Systems GmbH*
+*)
+FUNCTION_BLOCK FxCompItemMoviSwitch_V2_mod EXTENDS FxCompItem_V3
+VAR_INPUT
+	i_i_HandFuncNo	: INT;	// Nummer der Handfunktion zur Ansteuerung des Ausgangs
+	i_b_AutoActive	: BOOL;	// Erweiterung des Signals Automatik aktiv (falls nicht bereits über SysInfo gesetzt)
+	i_b_AutoFW		: BOOL;	// Ansteuerungssignal für Automatikbetrieb, Laufrichtung "vorwärts"
+	i_b_AutoBW		: BOOL;	// Ansteuerungssignal für Automatikbetrieb, Laufrichtung "rückwärts"
+	i_b_DisableFw	: BOOL;	// Antrieb verriegeln für Laufrichtung "vorwärts"
+	i_b_DisableBw	: BOOL;	// Antrieb verriegeln für Laufrichtung "rückwärts"
+	
+	i_ref_b_DriveOk	: REFERENCE TO BOOL;	// Reference zu physik. Eingang "Antrieb Ok"
+	i_ref_b_Fw		: REFERENCE TO BOOL;	// Reference zu physik. Ausgang "Antrieb vorwärts"
+	i_ref_b_Bw		: REFERENCE TO BOOL;	// Reference zu physik. Ausgang "Antrieb rückwärts"
+	
+	i_b_CheckDrive	: BOOL := FALSE;	// Aktivierung/Deaktivierung der Motorschutz-Überwachung
+	i_b_CheckTOut	: BOOL := FALSE;	// Aktivierung/Deaktivierung der TimeOut-Überwachung
+END_VAR
+
+VAR_INPUT PERSISTENT
+	ip_t_DelDriveErr		: TIME := T#5S;		// Verzögerungszeit für die Auswertung des Motorschutz-Signals
+	ip_t_DelTOutErr  		: TIME := T#10S;	// Verzögerungszeit für die TimeOut Überwachungsfunktion
+END_VAR
+
+VAR_OUTPUT
+	o_b_MovingFw			: BOOL;	// Antrieb läuft vorwärts
+	o_b_MovingBw			: BOOL;	// Antrieb läuft rückwärts
+	o_b_MovementTimedOut	: BOOL;	// Maximale Laufzeit wurde überschritten
+END_VAR
+
+VAR PERSISTENT
+	lp_di_CntSwOn	: DINT;	// Statistikinfo: Anzahl Einschaltzyklen
+	lp_di_DurOnSec	: DINT;	// Statistikinfo: Einschaltdauer [s]
+END_VAR
+
+VAR
+	l_di_DurOnH: DINT;					//Statistikinfo: Einschaltdauer [h]
+
+	l_fb_CountSecOn			: FxCountSec_V5;		// Einschaltdauererfassung
+	l_fb_FxState2Dir1		: FxState2Dir_V3;		// State "vorwärts"
+	l_fb_FxState2Dir2		: FxState2Dir_V3;		// State "rückwärts"
+	l_fb_FxHandFuncSelFunc1	: FxHandFuncSelFunc_V5;	// Handfunktion FW
+	l_fb_FxHandFuncSelFunc2	: FxHandFuncSelFunc_V5;	// Handfunktion BW
+
+	l_b_ModeHandActive	: BOOL;	// Modus Hand aktiv
+	l_b_ModeAutoActive	: BOOL;	// Modus Automatik aktiv
+	l_b_OpModeValid		: BOOL;	// OperationMode gültig
+	l_b_HandOnMoveFw	: BOOL;	// Modus Hand vorwärts
+	l_b_HandOffMoveFw	: BOOL;	// Modus Hand vorwärts aus
+	l_b_HandOnMoveBw	: BOOL;	// Modus Hand rückwärts
+	l_b_HandOffMoveBw	: BOOL;	// Modus Hand rückwärts aus
+
+	l_fb_FTrigAction1		: F_TRIG;	// Hand-Action 1 Falling-Trigger
+	l_fb_FTrigAction2		: F_TRIG;	// Hand-Action 2 Falling-Trigger
+	l_fb_RTrigToggle1		: R_TRIG;	// Toggle Trigger FW
+	l_fb_RTrigToggle2		: R_TRIG;	// Toggle Trigger BW
+	l_fb_RTrigSwOn1			: R_TRIG;	// Trigger für Einschalttaktzählung
+	l_fb_FTrigAutoActive	: F_TRIG;	// Trigger für fallende Flanke Automatik aktiv
+	
+	l_fb_TonErr1	: TON;	// Drive not Okay Error Timer
+	l_fb_TonErr2	: TON;	// Movement timed out Error Timer
+
+	l_fb_RsFw	: RS;	// Reset-Set Funktion vorwärts
+	l_fb_RsBw	: RS;	// Reset-Set Funktion rückwärts
+	
+	l_b_DriveOk	: BOOL;	// Lokale Variable für Eingang "Antrieb Ok"
+	l_b_Fw		: BOOL;	// Lokale Variable für Ausgang "Antrieb vorwärts"
+	l_b_Bw		: BOOL;	// Lokale Variable für Ausgang "Antrieb rückwärts"
+	
+	// Messages
+	// --- Info ---
+	// --- Warnungen ---
+	l_fb_MessageFWLocked		: FxMessage_V1;	// Warnung: Bewegung Vorwärts verriegelt
+	l_fb_MessageBWLocked		: FxMessage_V1;	// Warnung: Bewegung Rückwärts verriegelt
+	// --- Errors ---
+	l_fb_MessageDriveNotOk		: FxMessage_V1;	// Error: Antriebsüberwachung ausgelöst
+	l_fb_MessageMoveFWTimeOut	: FxMessage_V1;	// Error: Maximale Laufzeit vorwärts überschritten
+	l_fb_MessageMoveBWTimeOut	: FxMessage_V1;	// Error: Maximale Laufzeit rückwärts überschritten
+	
+	//Lokale Physikalische Eingangsvariablen Fbs
+	l_fb_DriveOk	: FxIWithBmk_V1;	// fb_IO Eingang "Antrieb Ok"
+
+	//Lokale Physikalische Ausgangsvariablen FBs	
+	l_fb_Fw	: FxOWithBmk_V1;	// fb_IO Ausgang "Antrieb vorwärts"
+	l_fb_Bw	: FxOWithBmk_V1;	// fb_IO Ausgang "Antrieb rückwärts"
+END_VAR
+
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Eingangsreferenzen lesen
+M_InDefinition();
+
+//----------------------------------------------------------
+// Aktionen
+SUPER^.M_Execute(); // Aufruf Basisklasse
+M_HandAction();
+M_General();
+
+M_MsgWarn();
+M_MsgErr();
+
+// Ausgangsreferenzen setzen
+M_OutDefinition();
+]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{a800aa7f-394d-4775-99ba-8991e32a6af8}" />
+    <Folder Name="_Public" Id="{f07ee4e2-cb12-44eb-b3d4-84c7e8d9ca6e}" />
+    <Method Name="M_AutoBw" Id="{4bcbdbc7-2fec-45c2-9619-3676c98b5aca}" FolderPath="_Public\">
+      <Declaration><![CDATA[METHOD PUBLIC M_AutoBw : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt den Eingang i_b_AutoBw	
+
+i_b_AutoFw := FALSE;
+i_b_AutoBw := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_AutoFw" Id="{05af4d82-60d0-4c10-8e0a-3f4e3648764c}" FolderPath="_Public\">
+      <Declaration><![CDATA[METHOD PUBLIC M_AutoFw : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt den Eingang i_b_AutoFw	
+
+i_b_AutoFw := TRUE;
+i_b_AutoBw := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_AutoOff" Id="{f83262d5-7fc6-494e-af06-5696635841ba}" FolderPath="_Public\">
+      <Declaration><![CDATA[METHOD PUBLIC M_AutoOff
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Setzt die Automatik-Eingänge zurück.	
+i_b_AutoFw := FALSE;
+i_b_AutoBw := FALSE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_ExecExtCommand" Id="{04a8e927-abe1-4604-89b9-d59296d47379}" FolderPath="_Public\">
+      <Declaration><![CDATA[METHOD PUBLIC M_ExecExtCommand : BOOL
+VAR_INPUT
+	        i_stc_CMD:stc_FxExtCmdParam;
+END_VAR
+VAR_OUTPUT
+	        o_b_Ready:BOOL;
+	        o_i_ErrCode:INT;
+END_VAR
+VAR
+	        l_b_Ok:BOOL;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Ausführung eines Kommandos via ExtCmd-Schnittstelle  
+o_b_Ready 	:= FALSE;
+o_i_ErrCode	:= gvFxExtCmd.gc_i_CmdretSuccess;
+
+l_b_Ok := i_stc_CMD.i_CompItemType=gvFxExtCmd.gc_i_CompitemtypeMot;
+IF NOT l_b_Ok
+THEN
+	o_i_ErrCode := gvFxExtCmd.gc_i_CmdretErrInvalidItemtype;
+END_IF
+
+IF l_b_Ok
+THEN
+	IF NOT i_b_AutoActive
+	THEN
+		l_b_Ok		:=FALSE;
+		o_i_ErrCode	:= gvFxExtCmd.gc_i_CmdretErrAutoinactive;	
+	END_IF
+END_IF
+	
+IF l_b_Ok
+THEN
+	CASE i_stc_CMD.i_ItemCmd OF
+		gvFxExtCmd.gc_i_CompitemMotCmdStop: 
+			i_b_AutoFw	:= FALSE;
+			i_b_AutoBw	:= FALSE;
+			o_b_Ready	:= TRUE;
+			
+		gvFxExtCmd.gc_i_CompitemMotCmdFw:
+			i_b_AutoFw		:= TRUE;
+			i_b_AutoBw		:= FALSE;
+			ip_t_DelTOutErr	:= i_stc_CMD.a_t_ParamTime[1]; 
+			o_b_Ready		:= TRUE;
+			
+		gvFxExtCmd.gc_i_CompitemMotCmdBw:				
+			i_b_AutoFw 		:= FALSE;
+			i_b_AutoBw 		:= TRUE;
+			ip_t_DelTOutErr	:= i_stc_CMD.a_t_ParamTime[1]; 
+			o_b_Ready 		:= TRUE;
+	ELSE
+		l_b_Ok		:= FALSE;
+		o_i_ErrCode	:= gvFxExtCmd.gc_i_CmdretErrInvalidItemcmd;
+	END_CASE
+END_IF
+	
+M_ExecExtCommand := l_b_Ok;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_General" Id="{484407a5-65bd-4c63-80b5-33044c24c797}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_General : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Operation Mode gültig
+l_b_OpModeValid	:= 		l_stc_ControlPar.stc_SysInfo.b_ModeHand
+					OR	l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
+					
+// Automatik aktiv
+l_b_ModeAutoActive	:=		l_stc_ControlPar.stc_SysInfo.b_ModeAutoActive
+						OR	i_b_AutoActive;
+
+// Handmodus aktiv						
+l_b_ModeHandActive	:=			l_stc_ControlPar.stc_SysInfo.b_ModeHandActive
+						OR	NOT	l_b_ModeAutoActive;
+
+// Automatik off						
+l_fb_FTrigAutoActive(CLK := l_b_ModeAutoActive);
+
+// Statusanzeige "Vorwärts" (FW)
+l_fb_FxState2Dir1(	i_b_Dir1	:= l_b_Fw,
+					i_b_Dir2	:= NOT l_b_DriveOk,
+					o_by_State	=> o_stc_ItemInfo.by_State1);
+					
+// Ansteuerung Ausgangsansteuerung Vorwärts
+l_fb_RsFw(	SET		:=	(		l_b_ModeHandActive
+							AND	l_b_HandOnMoveFw
+						)
+						OR
+						(		l_b_ModeAutoActive
+							AND	i_b_AutoFW
+						),
+			RESET1	:=	(		l_b_ModeHandActive
+							AND	l_b_HandOffMoveFw
+						)
+						OR
+						(			l_b_ModeAutoActive
+							AND NOT	i_b_AutoFW
+						)
+						OR
+						(		NOT	l_b_ModeHandActive
+							AND	NOT	l_b_ModeAutoActive
+						)
+						OR		l_fb_FTrigAutoActive.Q
+						OR	NOT	l_b_OpModeValid
+						OR	i_b_DisableFw,
+			Q1		=> l_b_Fw);
+			
+// Statusanzeige "Rückwärts" (BW)
+l_fb_FxState2Dir2(	i_b_Dir1	:= l_b_Bw,
+					i_b_Dir2	:= NOT l_b_DriveOk,
+					o_by_State	=> o_stc_ItemInfo.by_State2);
+					
+// Ansteuerung Ausgangsansteuerung Vorwärts
+l_fb_RsBw(	SET		:=	(		l_b_ModeHandActive
+							AND	l_b_HandOnMoveBw
+						)
+						OR
+						(		l_b_ModeAutoActive
+							AND	i_b_AutoBW
+						),
+			RESET1	:=	(		l_b_ModeHandActive
+							AND	l_b_HandOffMoveBw
+						)
+						OR
+						(			l_b_ModeAutoActive
+							AND NOT	i_b_AutoBW
+						)
+						OR
+						(		NOT	l_b_ModeHandActive
+							AND	NOT	l_b_ModeAutoActive
+						)
+						OR		l_fb_FTrigAutoActive.Q
+						OR	NOT	l_b_OpModeValid
+						OR	i_b_DisableBw,
+			Q1		=> l_b_Bw);
+			
+// Zähler Einschalttakte
+l_fb_RTrigSwOn1(CLK	:=		i_ref_b_Fw
+						OR	i_ref_b_Bw);
+IF		l_stc_ControlPar.stc_SysInfo.b_ModeAuto
+	OR	l_stc_ControlPar.stc_SysInfo.b_ModeHand
+THEN 
+	IF l_fb_RTrigSwOn1.Q
+	THEN 
+		lp_di_CntSwOn := lp_di_CntSwOn + 1;
+	END_IF
+END_IF
+// Zähler Einschaltdauer
+l_fb_CountSecOn(	io_di_Count		:= lp_di_DurOnSec,
+					i_b_Set			:=	(		l_b_Fw
+											OR	l_b_Bw
+										)
+										AND	(		l_stc_ControlPar.stc_SysInfo.b_ModeAuto
+												OR	l_stc_ControlPar.stc_SysInfo.b_ModeHand),
+					i_stc_TimeInfo	:= l_stc_ControlPar.stc_TimeInfo);
+l_di_DurOnH := lp_di_DurOnSec / DINT#3600;
+
+//----------------------------------------------------------
+// Ggf. Ausgabe von Diagnoseinformationen 
+IF LEN(o_str_Diag) = 0
+THEN
+	IF i_ref_b_Fw
+	THEN
+		o_str_Diag := CONCAT(o_str_Diag, 'On FW|');
+	ELSE
+		o_str_Diag := CONCAT(o_str_Diag, 'Off FW|');
+	END_IF
+	IF i_ref_b_Bw
+	THEN
+		o_str_Diag := CONCAT(o_str_Diag, 'On BW|');
+	ELSE
+		o_str_Diag := CONCAT(o_str_Diag, 'Off BW|');
+	END_IF
+END_IF
+
+// Drive not okay
+l_fb_TonErr1(	IN	:=			i_b_CheckDrive
+						AND NOT l_b_DriveOk
+						AND		(		l_b_Fw
+									OR	l_b_Bw
+								),
+				PT	:= ip_t_DelDriveErr);
+				
+// Movement timed out
+l_fb_TonErr2(	IN	:=			i_b_CheckTOut
+						AND	l_b_ModeAutoActive
+						AND	(		l_b_Fw
+								OR	l_b_Bw
+							),
+				PT	:= ip_t_DelTOutErr,
+				Q	=> o_b_MovementTimedOut);
+				
+//--------------------------------------
+//Drechrichtung ausgeben
+o_b_MovingFw := l_b_Fw;
+o_b_MovingBw := l_b_Bw;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_HandAction" Id="{6abae340-426d-455d-b44e-3abbb6ce38b6}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_HandAction : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+// Handbetrieb 
+
+// Vorwärts FW
+l_fb_FxHandFuncSelFunc1(	i_stc_ControlPar		:= l_stc_ControlPar,
+							i_i_FuncNoCompare		:= i_i_HandFuncNo,
+							i_b_IgnoreHandActive	:= FALSE);
+							
+l_b_HandOffMoveFw	:=l_fb_FxHandFuncSelFunc1.o_b_Action2;
+l_b_HandOnMoveFw	:=l_fb_FxHandFuncSelFunc1.o_b_Action3;
+IF l_fb_FxHandFuncSelFunc1.o_b_Action1
+THEN
+	l_b_HandOnMoveFw := TRUE;
+END_IF
+l_fb_FTrigAction1(CLK := l_fb_FxHandFuncSelFunc1.o_b_Action1);
+IF l_fb_FTrigAction1.Q
+THEN
+	l_b_HandOffMoveFw := TRUE;
+END_IF
+
+// Handbetrieb - Erweiterung für Togglefunktion
+l_fb_RTrigToggle1(CLK := l_fb_FxHandFuncSelFunc1.o_b_Action0);
+IF l_fb_RTrigToggle1.Q
+THEN
+	IF NOT i_ref_b_Fw
+	THEN
+		l_b_HandOnMoveFw	:= TRUE;
+		l_b_HandOnMoveBw	:= FALSE;
+		l_b_HandOffMoveBw	:= TRUE;
+	ELSE
+		l_b_HandOffMoveFw	:= TRUE;
+		l_b_HandOnMoveBw	:= TRUE;
+		l_b_HandOffMoveBw	:= FALSE;
+	END_IF
+END_IF
+
+IF l_b_HandOnMoveFw
+THEN
+	l_b_HandOffMoveFw	:= FALSE;
+	l_b_HandOnMoveBw	:= FALSE;
+	l_b_HandOffMoveBw	:= TRUE;
+END_IF
+
+// Rückwärts BW
+l_fb_FxHandFuncSelFunc2(	i_stc_ControlPar		:= l_stc_ControlPar,
+							i_i_FuncNoCompare		:= i_i_HandFuncNo + 1,
+							i_b_IgnoreHandActive	:= FALSE);
+							
+l_b_HandOffMoveBw	:= l_fb_FxHandFuncSelFunc2.o_b_Action2;
+l_b_HandOnMoveBw	:= l_fb_FxHandFuncSelFunc2.o_b_Action3;
+IF l_fb_FxHandFuncSelFunc2.o_b_Action1
+THEN
+	l_b_HandOnMoveBw := TRUE;
+END_IF
+l_fb_FTrigAction2(CLK := l_fb_FxHandFuncSelFunc2.o_b_Action1);
+IF l_fb_FTrigAction2.Q
+THEN
+	l_b_HandOffMoveBw := TRUE;
+END_IF
+
+// Handbetrieb - Erweiterung für Togglefunktion
+l_fb_RTrigToggle2(CLK := l_fb_FxHandFuncSelFunc2.o_b_Action0);
+IF l_fb_RTrigToggle2.Q
+THEN
+	IF NOT i_ref_b_Bw
+	THEN
+		l_b_HandOnMoveBw	:= TRUE;
+		l_b_HandOnMoveFw	:= FALSE;
+		l_b_HandOffMoveFw	:= TRUE;
+	ELSE
+		l_b_HandOffMoveBw	:= TRUE;
+		l_b_HandOnMoveFw	:= TRUE;
+		l_b_HandOffMoveFw	:= FALSE;
+	END_IF
+END_IF
+
+IF l_b_HandOnMoveBw 
+THEN
+	l_b_HandOffMoveBw	:= FALSE;
+	l_b_HandOnMoveFw	:= FALSE;
+	l_b_HandOffMoveFw	:= TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InDefinition" Id="{af477cda-7c74-4b42-a29e-262ec0f71a19}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode, um Eingangsvariablen zu prüfen und Bedingungen herzustellen
+METHOD PROTECTED M_InDefinition : BOOL
+
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Referenzen physikalische Eingänge überprüfen
+	
+// Eingang "Antrieb Ok"
+l_fb_DriveOk(
+	i_ref_b_Signal 			:= i_ref_b_DriveOk, 
+	i_ref_stc_MsgControl 	:= io_ref_stc_MessageControl,
+	i_str_ReplacementBMK 	:= i_str_ReplacementBMK,
+	o_b_Signal 				=> l_b_DriveOk);]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{a6f9ceb7-1082-40e4-86ed-6952f44cf4c9}" FolderPath="_Public\">
+      <Declaration><![CDATA[METHOD PUBLIC M_Init : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SUPER^.M_Init();]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgErr" Id="{076c6908-2a2e-412d-a8df-d1c0a20ca6be}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+// Antriebsfehler
+IF NOT l_fb_MessageDriveNotOk.P_IsSetUp
+THEN
+	l_fb_MessageDriveNotOk.M_SetupErr(
+		i_di_MsgNo				:= 506,
+		i_str_Text				:= 'Antriebsüberwachung ausgelöst',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= l_fb_DriveOk.o_str_BMK,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageDriveNotOk(
+	i_b_Activate 		:= l_fb_TonErr1.Q,
+	i_str_DynWildcard_1 := l_fb_DriveOk.o_str_BMK);
+						
+// TimeOut Vorwärtsbewegung
+IF NOT l_fb_MessageMoveFWTimeOut.P_IsSetUp
+THEN
+	l_fb_MessageMoveFWTimeOut.M_SetupErr(
+		i_di_MsgNo				:= 507,
+		i_str_Text				:= 'Maximale Laufzeit vorwärts überschritten',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= l_fb_Fw.o_str_BMK,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageMoveFWTimeOut(
+	i_b_Activate 		:= 		l_fb_TonErr2.Q
+							AND	l_b_Fw,
+	i_str_DynWildcard_1	:=	l_fb_Fw.o_str_BMK);
+					
+// TimeOut Rückwärtsbewegung
+IF NOT l_fb_MessageMoveBWTimeOut.P_IsSetUp
+THEN
+	l_fb_MessageMoveBWTimeOut.M_SetupErr(
+		i_di_MsgNo				:= 507,
+		i_str_Text				:= 'Maximale Laufzeit rückwärts überschritten',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= l_fb_Fw.o_str_BMK,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageMoveBWTimeOut(
+	i_b_Activate 		:= 		l_fb_TonErr2.Q
+							AND	l_b_Bw,
+	i_str_DynWildcard_1:= 	l_fb_Bw.o_str_BMK);
+
+// Error Sammelflag bilden
+o_stc_ItemInfo.b_Err	:= 		l_fb_MessageDriveNotOk.P_IsActive
+							OR	l_fb_MessageMoveFWTimeOut.P_IsActive
+							OR	l_fb_MessageMoveBWTimeOut.P_IsActive;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgWarn" Id="{a20aca22-e4d8-4b7e-b055-71f50f802420}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Warning Messages beschalten und setzen
+METHOD PROTECTED M_MsgWarn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Warnungen ---
+// Vorwärtsfahrt verriegelt
+IF NOT l_fb_MessageFWLocked.P_IsSetUp
+THEN
+	l_fb_MessageFWLocked.M_SetupWarn(
+		i_di_MsgNo				:= 500,
+		i_str_Text				:= 'Handbedienung nicht möglich, Bewegung Vorwärts verriegelt',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_str_WildCard			:= l_fb_Fw.o_str_BMK,
+		i_e_SignalMode			:= E_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageFWLocked(
+	i_b_Activate 		:= 		i_b_DisableFw
+							AND (		l_b_HandOnMoveFw
+									OR	i_b_AutoFw),
+	i_str_DynWildcard_1	:=	l_fb_Fw.o_str_BMK);
+
+// Rückwärtsfahrt verriegelt
+IF NOT l_fb_MessageBWLocked.P_IsSetUp
+THEN
+	l_fb_MessageBWLocked.M_SetupWarn(
+		i_di_MsgNo				:= 500,
+		i_str_Text				:= 'Handbedienung nicht möglich, Bewegung Rückwärts verriegelt',
+		i_t_DelayOn				:= T#0MS,
+		i_t_DelayOff			:= T#0MS,
+		i_str_WildCard			:= l_fb_Bw.o_str_BMK,
+		i_e_SignalMode			:= E_FxCompMsgSignalMode.e_None,
+		i_ref_stc_MsgControl	:= io_ref_stc_MessageControl);
+END_IF
+
+l_fb_MessageBWLocked(
+	i_b_Activate 		:= 		i_b_DisableBw
+							AND (		l_b_HandOnMoveBw
+									OR	i_b_AutoBw),
+	i_str_DynWildcard_1	:=	l_fb_Bw.o_str_BMK);
+	
+// Warning Sammelflag bilden
+o_stc_ItemInfo.b_Wrn	:= 		l_fb_MessageFWLocked.P_IsActive
+							OR	l_fb_MessageBWLocked.P_IsActive;
+							]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_OutDefinition" Id="{fd8a9b96-3bd5-406e-8d1b-fd0573584ebf}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Methode um Bedingungen für Ausgangssignale zu erstellen und diese zu prüfen
+METHOD PROTECTED M_OutDefinition : BOOL]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Ausgang "Antrieb vorwärts"
+l_fb_Fw(
+	i_b_Signal				:= l_b_Fw,
+	i_ref_b_Signal			:= i_ref_b_Fw, 
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+
+//Ausgang "Antrieb rückwärts"
+l_fb_Bw(
+	i_b_Signal				:= l_b_Bw,
+	i_ref_b_Signal			:= i_ref_b_Bw, 
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

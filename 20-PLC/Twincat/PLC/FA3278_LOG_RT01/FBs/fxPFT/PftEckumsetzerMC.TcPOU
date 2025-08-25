@@ -235,10 +235,7 @@ VAR
 	l_fb_Sensor2Occupied	: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
 	l_fb_LiftInPosUp		: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
 	l_fb_LiftInPosDn		: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
-
-	l_b_Fw							   :BOOL;			// "Antrieb vorwärts"
-	l_b_Bw							   :BOOL;			// "Antrieb rückwärts"
-
+	
 END_VAR
 
 VAR CONSTANT
@@ -355,10 +352,6 @@ o_stc_OutTransferPar2.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
     <Action Name="A_Init" Id="{20382b02-d505-41fa-8bed-c7cb4e58f39e}">
       <Implementation>
         <ST><![CDATA[
-IF i_b_ExtCmdActive THEN 
-	o_stc_StatusPar.b_InitialPosition := TRUE;
-END_IF
-
 l_fb_STonMinTransTime.i_b_Rst := FALSE;
 
 //manuelle Datenmanipulation (1 delete, 2 copy from io_stc_PalDat1, 3 copy from io_stc_PalDat2, 4 set DataHandle)
@@ -482,8 +475,8 @@ l_fb_DriveMc2(
 	io_ref_stc_MessageControl	:= o_stc_MessageControl);
 	
 //Ansteuerung Interroll Multicontrol Antrieb 1
-IF l_fb_DriveMc1.o_b_MovingFw OR l_fb_DriveMc1.o_b_MovingBw THEN
-	IF (l_fb_DriveMc1.o_b_MovingBw AND NOT i_b_ConfigDrive1RotationInvers) OR (l_fb_DriveMc1.o_b_MovingFw AND i_b_ConfigDrive1RotationInvers) THEN
+IF l_fb_DriveMc1.i_ref_b_Fw OR l_fb_DriveMc1.i_ref_b_Bw THEN
+	IF (l_fb_DriveMc1.i_ref_b_Bw AND NOT i_b_ConfigDrive1RotationInvers) OR (l_fb_DriveMc1.i_ref_b_Fw AND i_b_ConfigDrive1RotationInvers) THEN
 		o_si_McConveyorDrive1Speed := INT_TO_SINT(l_i_VelDrive1) * (-1);
 	ELSE
 		o_si_McConveyorDrive1Speed := INT_TO_SINT(l_i_VelDrive1);
@@ -493,8 +486,8 @@ ELSE
 END_IF
 
 //Ansteuerung Interroll Multicontrol Antrieb 2
-IF l_fb_DriveMc2.o_b_MovingFw OR l_fb_DriveMc2.o_b_MovingBw THEN
-	IF (l_fb_DriveMc2.o_b_MovingBw AND NOT i_b_ConfigDrive2RotationInvers) OR (l_fb_DriveMc2.o_b_MovingFw AND i_b_ConfigDrive2RotationInvers) THEN
+IF l_fb_DriveMc2.i_ref_b_Fw OR l_fb_DriveMc2.i_ref_b_Bw THEN
+	IF (l_fb_DriveMc2.i_ref_b_Bw AND NOT i_b_ConfigDrive2RotationInvers) OR (l_fb_DriveMc2.i_ref_b_Fw AND i_b_ConfigDrive2RotationInvers) THEN
 		o_si_McConveyorDrive2Speed := INT_TO_SINT(l_i_VelDrive2) * (-1);
 	ELSE
 		o_si_McConveyorDrive2Speed := INT_TO_SINT(l_i_VelDrive2);
@@ -592,8 +585,8 @@ l_fb_LiftMot(
 	i_b_AutoActive		:= l_b_AutoActive, 
 	i_b_AutoFW			:= , 
 	i_b_AutoBW			:= , 
-	i_ref_b_Fw			:= l_b_Fw, 
-	i_ref_b_Bw			:= l_b_Bw,
+	i_ref_b_Fw			:= , 
+	i_ref_b_Bw			:= ,
 	i_b_DisableFW		:= l_fb_TonLiftOut.Q, 
 	i_b_DisableBW		:= l_fb_TonLiftIn.Q,
 	i_ref_b_DriveOk		:= , 
@@ -609,7 +602,7 @@ l_fb_LiftMot(
 //Ansteuerung Interroll Multicontrol
 //gleiche Drehrichtung für auf und ab => schneller und genauer positionieren
 
-IF (l_b_Fw AND NOT l_fb_TonLiftOut.Q) OR (l_b_Bw AND NOT l_fb_TonLiftIn.Q) THEN
+IF (l_fb_LiftMot.i_ref_b_Fw AND NOT l_fb_TonLiftOut.Q) OR (l_fb_LiftMot.i_ref_b_Bw AND NOT l_fb_TonLiftIn.Q) THEN
 	o_si_McLiftDriveSpeed := INT_TO_SINT (ip_i_VelLift);
 ELSE
 	o_si_McLiftDriveSpeed := 0;
@@ -1537,7 +1530,7 @@ l_fb_MsgErrTimeOutHubMotInOut(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftEckumsetzerMC.A_Init">
-      <LineId Id="2" Count="45" />
+      <LineId Id="48" Count="41" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftEckumsetzerMC.A_InterfaceLogic">
@@ -1545,7 +1538,7 @@ l_fb_MsgErrTimeOutHubMotInOut(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftEckumsetzerMC.A_ItemDrive">
-      <LineId Id="2" Count="85" />
+      <LineId Id="88" Count="85" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftEckumsetzerMC.A_ItemHubCyl">
@@ -1554,7 +1547,7 @@ l_fb_MsgErrTimeOutHubMotInOut(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftEckumsetzerMC.A_ItemHubMot">
-      <LineId Id="2" Count="41" />
+      <LineId Id="44" Count="41" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftEckumsetzerMC.A_SFC_Auto">

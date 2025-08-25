@@ -44,8 +44,8 @@ VAR
 	 l_fb_TrigReset                  :R_TRIG;
 	 l_b_ZentrierInPos					:BOOL;
 	 
-	 l_fb_ZentrierInPosZuEinweg		: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
-	 l_fb_ZentrierInPosZuEuro			: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	 l_fb_ZentrierInPosZuEinweg	: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	 l_fb_ZentrierInPosZuEuro	: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
  
 	 {attribute 'OPC.UA.DA' := '1'}
 	 l_stc_ItemInfZentrier				: stc_FxCompItemInfo;
@@ -790,37 +790,39 @@ END_IF
     <Action Name="A_ItemZentrier" Id="{71d87062-9092-44ca-aed5-4b77ce65b6b3}" FolderPath="Items\">
       <Implementation>
         <ST><![CDATA[	//Eingangsdefiniton für die Abfrage Zylinder eingefahren
-	l_b_ZentrierInPos := i_ref_b_ZentrierInPosZuEinweg OR i_ref_b_ZentrierInPosZuEuro;
+	l_b_ZentrierInPos	:=		l_fb_ZentrierInPosZuEinweg.o_b_Signal 
+							OR	l_fb_ZentrierInPosZuEuro.o_b_Signal;
 	
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[1].i_ref_b_Signal REF= l_b_ZentrierInPos;	//Abfrage Zentrierung geschlossen Einweg	
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[1].i_str_ReplacementBMK:=l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[1].M_GetBMK(i_ref_b_ZentrierInPosZuEinweg);
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[1].i_ref_b_Signal 		REF=	l_b_ZentrierInPos;			//Abfrage Zentrierung geschlossen Einweg	
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[1].i_str_ReplacementBMK	:=		l_fb_ZentrierInPosZuEuro.o_str_BMK;
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[2].M_AND();
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[2].i_ref_b_Signal REF= l_b_ZentrierInPos;		//Abfrage Zentrierung geschlossen Euro
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[2].i_str_ReplacementBMK:=l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[2].M_GetBMK(i_ref_b_ZentrierInPosZuEuro);
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[2].i_ref_b_Signal 		REF= 	l_b_ZentrierInPos;			//Abfrage Zentrierung geschlossen Euro
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[2].i_str_ReplacementBMK	:=		l_fb_ZentrierInPosZuEuro.o_str_BMK;
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[3].M_AND();
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[3].M_NOT();
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[3].i_ref_b_Signal REF= i_ref_b_ZentrierInPosOffen;		//Abfrage Zentrierung offen
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[3].i_ref_b_Signal 		REF=	i_ref_b_ZentrierInPosOffen;	//Abfrage Zentrierung offen
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[4].M_AND();
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[4].i_ref_b_Signal REF= i_ref_b_ZentrierHubZu; 			//Ventil:Zylinder ausfahren
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[4].i_ref_b_Signal 		REF= 	i_ref_b_ZentrierHubZu;		//Ventil:Zylinder ausfahren
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[5].M_AND();
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[5].M_NOT();
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[5].i_ref_b_Signal REF= i_ref_b_ZentrierHubAuf;			//Ventil: Zylinder einfahren
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosIn[5].i_ref_b_Signal 		REF= 	i_ref_b_ZentrierHubAuf;		//Ventil: Zylinder einfahren
  
 	//Eingangsdefiniton für die Abfrage Zylinder ausgefahren
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[1].i_ref_b_Signal REF= i_ref_b_ZentrierInPosOffen;		//Abfrage Zentrierung offen	
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[1].i_ref_b_Signal 		REF= 	i_ref_b_ZentrierInPosOffen;	//Abfrage Zentrierung offen	
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[1].i_str_ReplacementBMK	:=		l_fb_ZentrierInPosZuEuro.o_str_BMK;
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[2].M_AND();
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[2].M_NOT();
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= l_b_ZentrierInPos;	//Abfrage Zentrierung geschlossen Einweg
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[2].i_str_ReplacementBMK	:= l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[2].M_GetBMK(i_ref_b_ZentrierInPosZuEinweg);
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[2].i_ref_b_Signal 		REF= 	l_b_ZentrierInPos;			// Abfrage Zentrierung geschlossen Einweg
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[2].i_str_ReplacementBMK	:= 		l_fb_ZentrierInPosZuEuro.o_str_BMK;
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[3].M_AND();
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[3].M_NOT();
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[3].i_ref_b_Signal REF= l_b_ZentrierInPos;		//Abfrage Zentrierung geschlossen Euro
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[3].i_str_ReplacementBMK	:= l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[3].M_GetBMK(i_ref_b_ZentrierInPosZuEuro);
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[3].i_ref_b_Signal		REF= 	l_b_ZentrierInPos;			// Abfrage Zentrierung geschlossen Euro
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[3].i_str_ReplacementBMK	:= 		l_fb_ZentrierInPosZuEuro.o_str_BMK;
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[4].M_AND();
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[4].i_ref_b_Signal REF= i_ref_b_ZentrierHubAuf;			//Ventil: Zylinder einfahren	
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[4].i_ref_b_Signal 		REF= 	i_ref_b_ZentrierHubAuf;		// Ventil: Zylinder einfahren	
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[5].M_AND();
 	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[5].M_NOT();
-	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[5].i_ref_b_Signal REF= i_ref_b_ZentrierHubZu; 			//Ventil:Zylinder ausfahren
+	l_fb_CompItemCylZentrier.i_a_fb_InputPosOut[5].i_ref_b_Signal 		REF= 	i_ref_b_ZentrierHubZu;		// Ventil:Zylinder ausfahren
 
 IF NOT i_b_ExtCmdActive THEN
 	l_fb_CompItemCylZentrier.i_b_AutoOut:= l_b_AutoZentrierAuf;
@@ -838,7 +840,7 @@ l_fb_CompItemCylZentrier(
 	o_stc_ItemInfo					=> l_stc_ItemInfZentrier, 
 	o_str_Diag						=> , 
 	io_ref_stc_MessageControl		:= o_stc_MessageControl,
-	i_i_HandFuncNoStart				:= i_i_HandFuncNoStart+4, 
+	i_i_HandFuncNoStart				:= i_i_HandFuncNoStart, 
 	i_str_ReplacementBMK			:= i_str_ReplacementBMK,
 	i_b_ModeSingle					:= , 
 	i_b_ModeContinuousSelfHolding	:= , 
@@ -851,7 +853,7 @@ l_fb_CompItemCylZentrier(
 	i_b_DisableIn					:= l_b_DisPneumatik, 
 	i_b_CheckEndPos					:= l_b_AutoActive AND NOT l_b_DisPneumatik, 
 	i_e_CheckMode					:= , 
-	ip_t_DelEndPos					:= T#100MS, 
+	ip_t_DelEndPos					:= , 
 	ip_t_TimeOutEndPos				:= , 
 	ip_t_RefillPulse				:= T#0S, 
 	ip_t_DelFillOK					:= T#0S, 
@@ -988,17 +990,17 @@ METHOD PROTECTED M_InDefinition : BOOL
         <ST><![CDATA[// Phsikalische Inputs auf ValidRef prüfen
 // Sensor Zentrierung geschlossen, Einwegpalette zugefahren
 l_fb_ZentrierInPosZuEinweg(
-	i_ref_b_Signal				:= i_ref_b_ZentrierInPosZuEinweg,
-	i_t_DebounceTime			:= ip_t_DelZentrierZu,
+	i_ref_b_Signal			:= i_ref_b_ZentrierInPosZuEinweg,
+	i_t_DebounceTime		:= ip_t_DelZentrierZu,
 	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
-	i_str_ReplacementBMK		:= i_str_ReplacementBMK);
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
 	
 // Sensor Zentrierung geschlossen, Europalette zugefahren
 l_fb_ZentrierInPosZuEuro(
-	i_ref_b_Signal				:= i_ref_b_ZentrierInPosZuEuro,
-	i_t_DebounceTime			:= ip_t_DelZentrierZu,
+	i_ref_b_Signal			:= i_ref_b_ZentrierInPosZuEuro,
+	i_t_DebounceTime		:= ip_t_DelZentrierZu,
 	i_ref_stc_MsgControl 	:= o_stc_MessageControl, 
-	i_str_ReplacementBMK		:= i_str_ReplacementBMK);
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
 ]]></ST>
       </Implementation>
     </Method>
@@ -1134,8 +1136,7 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fbZentrierstation_Mod.A_ItemZentrier">
-      <LineId Id="2" Count="61" />
-      <LineId Id="65" Count="6" />
+      <LineId Id="72" Count="70" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fbZentrierstation_Mod.A_SFC_Auto">
@@ -1147,7 +1148,7 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fbZentrierstation_Mod.M_InDefinition">
-      <LineId Id="3" Count="13" />
+      <LineId Id="20" Count="13" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="fbZentrierstation_Mod.M_Init">

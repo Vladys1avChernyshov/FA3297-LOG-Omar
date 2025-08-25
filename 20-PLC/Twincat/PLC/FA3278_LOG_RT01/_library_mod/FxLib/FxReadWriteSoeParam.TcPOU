@@ -1,0 +1,251 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FxReadWriteSoeParam" Id="{481b231b-a567-488e-b237-d4c977b2c150}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FxReadWriteSoeParam
+//Auslesen von SOE-Parametern aus Servoregler und in LREAL schreiben via GML
+VAR_IN_OUT
+	io_fb_Axis				:AXIS_REF;
+	io_ParameterStructure	:tPS_ReadSoeNc_UR;
+	io_Gml_DataSet			:tGmlStruct;
+END_VAR
+VAR_INPUT
+	i_r_WriteValue	: REAL;	//Wert der geschrieben werden soll
+END_VAR
+VAR_OUTPUT
+	o_udi_ReadValue		: UDINT;
+    o_w_Param 			: WORD;
+END_VAR
+VAR
+	l_fb_SOEReadValue	: Tc2_NcDrive.FB_SoERead;
+	l_fb_SOEWriteValue	: Tc2_NcDrive.FB_SoEWrite;
+	l_a_by_value		: ARRAY[0..20]OF BYTE;
+	l_b_ReadValue		: BOOL;
+	l_b_WriteValue		: BOOL;
+	l_fb_TpReadValue	: TP;
+	iTestVar: BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+CASE io_ParameterStructure.A_CmdType OF
+	1://Lesen/Read
+		IF io_ParameterStructure.A_ParamType <> 0 THEN
+			l_b_ReadValue := FALSE;
+			IF NOT l_fb_SOEReadValue.bBusy AND NOT iTestVar THEN
+				l_b_ReadValue := M_SelectParam(io_ParameterStructure);
+			END_IF;
+			M_ReadParam(io_ParameterStructure);
+		END_IF
+		
+	2://Schreiben/Write
+		IF io_ParameterStructure.A_ParamType <> 0 THEN
+			l_b_WriteValue := FALSE;
+			M_SelectParam(io_ParameterStructure);
+			//Absolutmaß setzen
+			IF (o_w_Param = Tc2_NcDrive.S_0_IDN  + 447)THEN
+				IF NOT l_fb_SOEWriteValue.bBusy THEN
+					IF (i_r_WriteValue = 0) THEN
+						i_r_WriteValue := 3; //"Absolutmaß setzen" aktivieren
+						l_b_WriteValue := TRUE;
+						M_WriteParam(io_ParameterStructure);
+					END_IF;
+					IF (i_r_WriteValue = 3) THEN
+						i_r_WriteValue := 0; //"Absolutmaß setzen" rücksetzen
+						l_b_WriteValue := TRUE;
+						M_WriteParam(io_ParameterStructure);
+					END_IF;
+				END_IF;				
+			ELSE	
+				IF NOT l_fb_SOEWriteValue.bBusy THEN
+					i_r_WriteValue := io_ParameterStructure.A_WriteVar * io_ParameterStructure.A_Multiplikator;
+					M_WriteParam(io_ParameterStructure);
+				END_IF;
+			END_IF;
+		END_IF;
+END_CASE
+]]></ST>
+    </Implementation>
+    <Method Name="M_ReadParam" Id="{680f5e4d-6ef5-4f86-af70-cc906f3ec761}">
+      <Declaration><![CDATA[METHOD M_ReadParam : BOOL
+VAR_IN_OUT
+	    io_ParamStruc:tPS_ReadSoeNc_UR;
+END_VAR
+VAR
+	l_udi_Value	: UDINT;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Parameter auslesen
+l_fb_SOEReadValue(
+	sNetId:= , 
+	nIdn:= o_w_Param,
+	nElement:= Tc2_NcDrive.EC_SOE_ELEMENT_VALUE, 
+	pDstBuf:= ADR(l_a_by_value), 
+	cbBufLen:= SIZEOF(l_a_by_value), 
+	bExecute:= l_b_ReadValue, 
+	tTimeout:= T#2S, 
+	Axis:= io_fb_Axis.NcToPlc, 
+	bBusy=> , 
+	bError=> , 
+	iAdsErrId=> , 
+	iSercosErrId=> , 
+	dwAttribute=> );
+	
+IF l_fb_SOEReadValue.bBusy THEN
+	l_b_ReadValue := FALSE;
+END_IF
+
+IF NOT l_fb_SOEReadValue.bBusy THEN
+	//Ausgelesenen Wert zwischenspeichern, übertragen von Array in UDINT Variable
+	Tc2_System.MEMCPY(ADR(l_udi_Value),ADR(l_a_by_value),SIZEOF(l_udi_Value));
+	//ausgelesenen Wert umrechnen in LREAL
+	io_ParamStruc.A_DestVar := TO_REAL(l_udi_Value) / io_ParamStruc.A_Divisor;
+	io_Gml_DataSet.Ready := TRUE;
+END_IF
+	
+ 
+ 
+ ]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_SelectParam" Id="{aab879d2-2f95-4072-9c83-e607b0e65d9b}">
+      <Declaration><![CDATA[METHOD M_SelectParam : BOOL
+VAR_INPUT
+	    i_ParamStruc:tPS_ReadSoeNc_UR;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+//Parameter zurücksetzen
+o_w_Param := 0;
+
+//Parameter auswählen
+
+CASE i_ParamStruc.A_ParamType OF 
+	1://S_0_IDN
+		o_w_Param := Tc2_NcDrive.S_0_IDN + i_ParamStruc.A_ParamNumber;
+	2://S_1_IDN
+		o_w_Param := Tc2_NcDrive.S_1_IDN + i_ParamStruc.A_ParamNumber;
+	3://S_2_IDN
+		o_w_Param := Tc2_NcDrive.S_2_IDN + i_ParamStruc.A_ParamNumber;
+	4://S_3_IDN
+		o_w_Param := Tc2_NcDrive.S_3_IDN + i_ParamStruc.A_ParamNumber;
+	5://S_4_IDN
+		o_w_Param := Tc2_NcDrive.S_4_IDN + i_ParamStruc.A_ParamNumber;
+	6://S_5_IDN
+		o_w_Param := Tc2_NcDrive.S_5_IDN + i_ParamStruc.A_ParamNumber;
+	7://S_6_IDN
+		o_w_Param := Tc2_NcDrive.S_6_IDN + i_ParamStruc.A_ParamNumber;
+	8://S_7_IDN
+		o_w_Param := Tc2_NcDrive.S_7_IDN + i_ParamStruc.A_ParamNumber;
+	9://P_0_IDN
+		o_w_Param := Tc2_NcDrive.P_0_IDN + i_ParamStruc.A_ParamNumber;
+	10://P_1_IDN
+		o_w_Param := Tc2_NcDrive.P_1_IDN + i_ParamStruc.A_ParamNumber;
+	11://P_2_IDN
+		o_w_Param := Tc2_NcDrive.P_2_IDN + i_ParamStruc.A_ParamNumber;
+	12://P_3_IDN
+		o_w_Param := Tc2_NcDrive.P_3_IDN + i_ParamStruc.A_ParamNumber;
+	13://P_4_IDN
+		o_w_Param := Tc2_NcDrive.P_4_IDN + i_ParamStruc.A_ParamNumber;
+	14://P_5_IDN
+		o_w_Param := Tc2_NcDrive.P_5_IDN + i_ParamStruc.A_ParamNumber;
+	15://P_6_IDN
+		o_w_Param := Tc2_NcDrive.P_6_IDN + i_ParamStruc.A_ParamNumber;
+	16://P_7_IDN
+		o_w_Param := Tc2_NcDrive.P_7_IDN + i_ParamStruc.A_ParamNumber;
+END_CASE
+
+//Parameter ausgewählt
+M_SelectParam := o_w_Param <> 0;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_WriteParam" Id="{c5736e50-acec-4ff4-bb04-ce21592149b3}">
+      <Declaration><![CDATA[METHOD M_WriteParam : BOOL
+VAR_IN_OUT
+	io_ParamStruc:tPS_ReadSoeNc_UR;
+END_VAR
+VAR
+	l_udi_Value	: UDINT;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Parameter schreiben
+l_fb_SOEWriteValue(
+	sNetId:= , 
+	nIdn:=  o_w_Param,
+	nElement:= Tc2_NcDrive.EC_SOE_ELEMENT_VALUE, 
+	pSrcBuf:= ADR(i_r_WriteValue), 
+	cbBufLen:= SIZEOF(i_r_WriteValue), 
+	bExecute:= l_b_WriteValue, 
+	tTimeout:= , 
+	sPassword:= , 
+	Axis:= io_fb_Axis.NcToPlc, 
+	bBusy=> , 
+	bError=> , 
+	iAdsErrId=> , 
+	iSercosErrId=> );
+	
+IF l_fb_SOEWriteValue.bBusy THEN
+	l_b_WriteValue := FALSE;
+END_IF
+
+IF NOT l_fb_SOEWriteValue.bBusy THEN
+		io_Gml_DataSet.Ready := TRUE;
+END_IF;
+]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FxReadWriteSoeParam">
+      <LineId Id="78" Count="0" />
+      <LineId Id="48" Count="0" />
+      <LineId Id="79" Count="0" />
+      <LineId Id="84" Count="5" />
+      <LineId Id="81" Count="0" />
+      <LineId Id="97" Count="0" />
+      <LineId Id="82" Count="0" />
+      <LineId Id="90" Count="1" />
+      <LineId Id="132" Count="0" />
+      <LineId Id="123" Count="0" />
+      <LineId Id="122" Count="0" />
+      <LineId Id="126" Count="0" />
+      <LineId Id="139" Count="0" />
+      <LineId Id="141" Count="0" />
+      <LineId Id="150" Count="0" />
+      <LineId Id="143" Count="0" />
+      <LineId Id="142" Count="0" />
+      <LineId Id="146" Count="1" />
+      <LineId Id="151" Count="0" />
+      <LineId Id="148" Count="0" />
+      <LineId Id="145" Count="0" />
+      <LineId Id="124" Count="0" />
+      <LineId Id="130" Count="0" />
+      <LineId Id="92" Count="1" />
+      <LineId Id="95" Count="0" />
+      <LineId Id="149" Count="0" />
+      <LineId Id="131" Count="0" />
+      <LineId Id="83" Count="0" />
+      <LineId Id="80" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxReadWriteSoeParam.M_ReadParam">
+      <LineId Id="3" Count="29" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxReadWriteSoeParam.M_SelectParam">
+      <LineId Id="3" Count="42" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="FxReadWriteSoeParam.M_WriteParam">
+      <LineId Id="5" Count="0" />
+      <LineId Id="14" Count="12" />
+      <LineId Id="13" Count="0" />
+      <LineId Id="27" Count="0" />
+      <LineId Id="29" Count="1" />
+      <LineId Id="28" Count="0" />
+      <LineId Id="38" Count="0" />
+      <LineId Id="37" Count="0" />
+      <LineId Id="41" Count="1" />
+      <LineId Id="40" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,218 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="FB_PMUT_X1P" Id="{05c2ed06-08b1-429b-a65b-c8b189d3b9bb}" SpecialFunc="None">
+    <Declaration><![CDATA[// Functionblock um ein Pilz PMUT X1P Safety Muting Device auszuwerten
+FUNCTION_BLOCK FB_PMUT_X1P
+VAR_INPUT
+	i_ref_b_LightGridOk		: REFERENCE TO BOOL;	// Lichtvorhang Ok
+	i_ref_b_MutingActive	: REFERENCE TO BOOL;	// Muting aktiv
+	i_ref_ErrorLamp			: REFERENCE TO BOOL;	// Lampenstörung
+	i_ref_ErrorBothLamps	: REFERENCE TO BOOL;	// Lampenstörung beider Muting Lampen
+	i_ref_SafetyOK			: REFERENCE TO BOOL;	// Safetyrelais ist Ok
+	
+	i_b_SafetyRelaisReset		: BOOL;	// Safetyrelais quittieren/zurücksetzen (steigende Flanke)
+	i_b_SafetyRelaisErrorReset	: BOOL;	// Safetyrelais nach Safety-/Mutingerror zurücksetzen (steigende Flanke)
+END_VAR
+
+VAR_INPUT PERSISTENT
+	ip_t_DebounceTimeSafetyOk	: TIME	:= T#5MS;	// Entprellzeit für SafetyOk Signal, da Signal gelegentlich für einen Zyklus aussetzt
+END_VAR
+
+VAR_OUTPUT
+	o_b_SafetyRelaisReset		: BOOL; // Hardwaresignal zum quittieren/zurücksetzen des Safetyrelais (Impuls, 2sek)
+	o_b_SafetyRelaisErrorReset	: BOOL;	// Hardwaresignal zum zurücksetzen des Safetyrelais nach Safety-/Mutingerror
+	
+	o_stc_MutingData			: stc_PMUT_X1P;	// Ausgangsdatenstruktur
+END_VAR
+	
+VAR
+	
+	{attribute 'noinit'} 
+	l_str_Path	: STRING[gvLib.gc_i_InstancepathMaxLen];	// Eindeutiger Name der Funktionsbaustein-Instanz inkl. Parent-Beziehung 
+	
+	l_fb_LightGridOk	: FxIWithBmk_V1;	// Umwandlung Reference in lokale Variable Lichtgitter Ok
+	l_fb_MutingActive	: FxIWithBmk_V1;	// Umwandlung Reference in lokale Variable Muting aktiv
+	l_fb_ErrorLamp		: FxIWithBmk_V1;	// Umwandlung Reference in lokale Variable Störung Lampe
+	l_fb_ErrorBothLamps	: FxIWithBmk_V1;	// Umwandlung Reference in lokale Variable Störung beide Lampen
+	l_fb_SafetyOK		: FxIWithBmk_V1;	// Umwandlung Reference in lokale Variable Sicherheitsrelais Ok
+	
+	l_b_LightGridOk		: BOOL;	// lokale Kopie der Eingangsreferenz Lichtgitter Ok
+	l_b_MutingActive	: BOOL;	// lokale Kopie der Eingangsreferenz Muting aktiv
+	l_b_ErrorLamp		: BOOL;	// lokale Kopie der Eingangsreferenz Störung Lampe
+	l_b_ErrorBothLamps	: BOOL;	// lokale Kopie der Eingangsreferenz Störung beide Lampen
+	l_b_SafetyOK		: BOOL;	// lokale Kopie der Eingangsreferenz Sicherheitsrelais Ok
+	
+	l_fb_TPResetPulse		: TP;	// Resetimpuls für 2 Sekunden
+	l_fb_TPResetErrorPulse	: TP;	// Resetimpuls nach Fehler am Safetyrelais für 2 Sekunden
+	
+	l_b_SafetyWasOk			: BOOL;	// Sicherheitsrelais war im letzten Zyklus Ok
+END_VAR
+
+VAR CONSTANT
+	lc_t_ResetPulse	: TIME := T#2000ms;	// Reset Impulsdauer
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Eingangsreferenzen Umwandeln
+M_InDefinition();
+
+// Allgemeiner Ablauf
+M_General();]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{aa0c2bf6-0447-4077-bed6-574ab9f83dcf}" />
+    <Method Name="M_General" Id="{eb40d6ba-ecc8-4c6e-979f-2d1be2d01b0b}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_General : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Safetyrelais resetten
+l_fb_TPResetPulse(
+	IN	:= 		NOT l_b_SafetyOK
+			AND 	i_b_SafetyRelaisReset,
+	PT	:= lc_t_ResetPulse,
+	Q	=> o_b_SafetyRelaisReset);
+	
+// Safetyrelais nach Fehler resetten
+l_fb_TPResetErrorPulse(
+	IN	:= 		NOT l_b_SafetyOK
+			AND 	i_b_SafetyRelaisErrorReset,
+	PT	:= lc_t_ResetPulse,
+	Q	=> o_b_SafetyRelaisErrorReset);
+	
+// Muting ist aktiv, Sicherheitsrelais okay
+o_stc_MutingData.b_MutingActive	:= l_b_MutingActive;
+
+// Lichtgitter ohne Muting ausgelöst
+IF 			l_b_SafetyWasOk
+	AND	NOT l_b_LightGridOk
+	AND NOT l_b_SafetyOK
+THEN
+	o_stc_MutingData.b_LightGridTriggered := TRUE;
+ELSIF l_b_SafetyOK 
+THEN
+	o_stc_MutingData.b_LightGridTriggered := FALSE;
+END_IF
+
+// Zustand Sicherheitsrailis 
+l_b_SafetyWasOk	:= l_b_SafetyOK;
+
+// Muting-Lampen Fehler
+o_stc_MutingData.b_LampErr		:= l_b_ErrorLamp;
+o_stc_MutingData.b_BothLampsErr	:= l_b_ErrorBothLamps;
+
+// Sicherheitsrelais ist Ok
+o_stc_MutingData.b_SafetyOk	:= l_b_SafetyOK;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_InDefinition" Id="{683d31df-9a4b-4bc6-a3aa-d49684961357}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD PROTECTED M_InDefinition : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Lichtgitter Ok
+l_fb_LightGridOk(
+	i_ref_b_Signal	:= i_ref_b_LightGridOk,
+	o_str_BMK		=> o_stc_MutingData.str_BMKLightGrid,
+	o_b_Signal		=> l_b_LightGridOk);
+	
+// Muting aktiv
+l_fb_MutingActive(
+	i_ref_b_Signal	:= i_ref_b_MutingActive,
+	o_str_BMK		=> o_stc_MutingData.str_BMKMuting,
+	o_b_Signal		=> l_b_MutingActive);
+	
+// Muting Lampe fehlerhaft
+l_fb_ErrorLamp(
+	i_ref_b_Signal	:= i_ref_ErrorLamp,
+	o_str_BMK		=> o_stc_MutingData.str_BMKLamp,
+	o_b_Signal		=> l_b_ErrorLamp);
+	
+// beide Muting Lampen fehlerhaft
+l_fb_ErrorBothLamps(
+	i_ref_b_Signal	:= i_ref_ErrorBothLamps,
+	o_str_BMK		=> o_stc_MutingData.str_BMKBothLamps,
+	o_b_Signal		=> l_b_ErrorBothLamps);
+	
+// Sicherheitsrelays Ok
+l_fb_SafetyOK(
+	i_ref_b_Signal		:= i_ref_SafetyOK,
+	o_str_BMK			=> o_stc_MutingData.str_BMKSafetyRelais,
+	i_t_DebounceTime	:= ip_t_DebounceTimeSafetyOk,
+	o_b_Signal			=> l_b_SafetyOK);
+
+// Einer der Umwandelbausteine meldet einen Fehler
+IF 			l_fb_LightGridOk.P_Error
+	OR_ELSE l_fb_MutingActive.P_Error
+	OR_ELSE	l_fb_ErrorLamp.P_Error
+	OR_ELSE l_fb_ErrorBothLamps.P_Error
+	OR_ELSE l_fb_SafetyOK.P_Error
+THEN
+	o_stc_MutingData.b_BMKErr	:= TRUE;
+	o_stc_MutingData.str_Path	:= l_str_Path;
+ELSE
+	o_stc_MutingData.b_BMKErr	:= FALSE;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FB_PMUT_X1P">
+      <LineId Id="9" Count="0" />
+      <LineId Id="34" Count="0" />
+      <LineId Id="71" Count="0" />
+      <LineId Id="70" Count="0" />
+      <LineId Id="72" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_PMUT_X1P.M_General">
+      <LineId Id="5" Count="0" />
+      <LineId Id="20" Count="0" />
+      <LineId Id="23" Count="1" />
+      <LineId Id="26" Count="1" />
+      <LineId Id="29" Count="0" />
+      <LineId Id="32" Count="4" />
+      <LineId Id="31" Count="0" />
+      <LineId Id="37" Count="2" />
+      <LineId Id="41" Count="0" />
+      <LineId Id="40" Count="0" />
+      <LineId Id="42" Count="1" />
+      <LineId Id="54" Count="0" />
+      <LineId Id="45" Count="4" />
+      <LineId Id="44" Count="0" />
+      <LineId Id="52" Count="0" />
+      <LineId Id="51" Count="0" />
+      <LineId Id="50" Count="0" />
+      <LineId Id="56" Count="0" />
+      <LineId Id="55" Count="0" />
+      <LineId Id="57" Count="1" />
+      <LineId Id="61" Count="0" />
+      <LineId Id="60" Count="0" />
+      <LineId Id="59" Count="0" />
+      <LineId Id="30" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_PMUT_X1P.M_InDefinition">
+      <LineId Id="5" Count="2" />
+      <LineId Id="51" Count="0" />
+      <LineId Id="8" Count="1" />
+      <LineId Id="11" Count="2" />
+      <LineId Id="47" Count="0" />
+      <LineId Id="10" Count="0" />
+      <LineId Id="14" Count="0" />
+      <LineId Id="16" Count="2" />
+      <LineId Id="48" Count="0" />
+      <LineId Id="15" Count="0" />
+      <LineId Id="19" Count="0" />
+      <LineId Id="21" Count="2" />
+      <LineId Id="49" Count="0" />
+      <LineId Id="20" Count="0" />
+      <LineId Id="24" Count="0" />
+      <LineId Id="26" Count="2" />
+      <LineId Id="50" Count="0" />
+      <LineId Id="53" Count="0" />
+      <LineId Id="25" Count="0" />
+      <LineId Id="39" Count="0" />
+      <LineId Id="29" Count="2" />
+      <LineId Id="33" Count="3" />
+      <LineId Id="38" Count="0" />
+      <LineId Id="45" Count="0" />
+      <LineId Id="40" Count="1" />
+      <LineId Id="32" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,1715 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="GftEckumsetzer" Id="{639f90b1-0901-4fe9-a8a8-73369929e978}" SpecialFunc="None">
+    <Declaration><![CDATA[//----------------------------------------------------------
+//Funktionsbaustein Gebindefördertechnik (GFT) für Baugruppe "Eckumsetzer"
+(*Gebinde wird mit Hilfe zweier Förderer und einem Hub übers Eck weiter transportiert.
+Es gibt mehrere Möglichkeiten wie es nacheinander ablaufen kann.
+- Der Förderer zum einfördern ist auf einem Hub, er fördert im ausgehobenen Zustand das Gebinde ein, senkt sich unter den zweiten Hub der dann das Gebinde weitertransportiert
+- Der zweite Förderer hat einen Hub, dann ist der Hub eingefahren solange der erste Förderer das Gebinde eintaktet.
+Der Hub fährt aus, der zweite Förderer kann das Gebinde weitertransportieren*)
+
+//Antrieb MultiControl
+
+
+FUNCTION_BLOCK GftEckumsetzer EXTENDS FxComponent_V3 
+
+VAR_IN_OUT
+	 io_stc_ProdDat1                   	:stc_ProdData;	//Produktdaten von Förderer an Seite 1
+	 io_stc_ProdDat                    	:stc_ProdData;	//Produktdaten vom Eckplatz
+	 io_stc_ProdDat2                   	:stc_ProdData;	//Produktdaten von Förderer an Seite 2
+	 io_stc_ProdDatClr                 	:stc_ProdData;	//leerer Produktdatensatz um die Daten zu löschen
+END_VAR
+
+VAR_INPUT //Konfigurationseingänge müssen mit TRUE oder FALSE belegt werden
+	 i_b_ConfigCheckDrive              	:BOOL := TRUE;		//Aktivierung/Deaktivierung der Motorschutz-Überwachung
+	 i_b_ConfigCheckTransportTime      	:BOOL := TRUE;		//Aktivierung/Deaktivierung der Transportzeit-Überwachung 
+	 i_b_ConfigDrive1RotationInvers    	:BOOL := FALSE;		//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;
+     i_b_ConfigDrive2RotationInvers    	:BOOL := FALSE;		//Drehrichtung des Motors ändern, Rechtslauf := FALSE; Linkslauf := TRUE;	
+	 i_b_ConfigExtLogicActive          	:BOOL := FALSE;		//Logik wird durch einen zusätzlichen Baustein gesteuert
+	 i_b_ConfigLiftInfeed              	:BOOL := TRUE;		//Antrieb mit Hub einfördernd
+	 i_b_ConfigLiftCyl                 	:BOOL := TRUE;		//Pneumatischer Hub := TRUE, Motorischer Hub := FALSE;
+	 i_b_ConfigProdAlignInfeed         	:BOOL := FALSE;		//Produkt beim Eintakten ausrichten durch kurzes rückwärtsfahren des Antriebs 2
+	 i_b_ConfigProdAlignOutfeed        	:BOOL := FALSE;		//Produkt beim Austakten ausrichten durch kurzes rückwärtsfahren des Antriebs 2
+	 i_b_ConfigProdAlignAfterStation   	:BOOL := FALSE;		//Produkt schon ausrichten nach dem die Station fertig ist und bevor der nachfolgende Platz bereit ist
+	 i_b_ConfigStopProdOnTop           	:BOOL := FALSE;		//Produkt im Eckplatz in Position wenn Hub oben
+	 i_b_ConfigSensor1NC			 	:BOOL := TRUE;		//Sensor 1 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
+	 i_b_ConfigSensor2NC			 	:BOOL := TRUE;		//Sensor 2 NO = NormalyOpen/Schließer, TRUE:= NormalyClose/Öffner
+
+	 i_b_OptionStation                 	:BOOL;				//Station vorhanden, Förderer muss warten bis die Station das Austakten freigibt	
+	 i_b_OptionBackward                	:BOOL;				//Option Rückwärtstakten
+	 i_b_OptionTransportOnly		 	:BOOL;				//Option Transport möglich bei geöffnetem Bedienerschutz
+
+END_VAR
+
+VAR_INPUT		
+	 i_i_ExtTransferMode               	:INT;					//ExtTransfermode steuert aus dem externen Automatikablauf das TransferPar, es darf KEINE Variable außen angehängt werden
+	 i_stc_InTransferPar1              	:stc_FxTransferPar2;	//TransferPar zwischen dem vorherigen und diesem Förderer
+	 i_stc_InTransferPar2              	:stc_FxTransferPar2;	//TransferPar zwischen dem nächsten und diesem Förderer
+	
+	 i_i_ReceiveCmd                    	:INT;					//Schnittstelle zum Logikbaustein, empfängt Kommandos
+	
+	 i_i_HandFuncNoStart               	:INT;					//Startnummer der Handfunktionen, Vorwärts Antrieb 1, Rückwärts Antrieb 1 +1, Vorwärts Antrieb 2 +2, Rückwärts Antrieb 2 +3, Hub ausfahren +4, Hub einfahren +5
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_b_CorrDataReqP1                 	:BOOL;					//Datenmanipulation / Korrektur starten Platz 1
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_i_CorrDataTypeP1                	:INT;					//Welche art der Datenmanipulation soll ausgeführt werden an Platz 1
+	 
+	 i_b_EmergencyStopActiv			 	:BOOL;					//Not-Aus aktiv	
+	
+	 i_b_McConveyorDrive1Ready         	:BOOL;					//Antriebsstörung am MultiControl
+	 i_b_McConveyorDrive2Ready         	:BOOL;					//Antriebsstörung am MultiControl
+	 i_b_McConveyorDriveLiftReady     	:BOOL;					//Antriebsstörung am MultiControl
+	 i_stc_McStatusPar                 	:stc_FxMCStatusPar;		//Statuspar des MultiControl
+	
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_ref_b_ConveyorSensor1Occupied   	:REFERENCE TO BOOL;		//Sensor Förderer Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_ref_b_ConveyorSensor2Occupied   	:REFERENCE TO BOOL;		//Sensor Förderer Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_ref_b_LiftInPosUp               	:REFERENCE TO BOOL;		//Sensor Hub ausgefahren
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_ref_b_LiftInPosDn               	:REFERENCE TO BOOL;		//Sensor Hub eingefahren
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_ref_b_LiftOut                   	:REFERENCE TO BOOL;		//Ansteuerung Ventil Hub ausfahren
+	{attribute 'OPC.UA.DA' := '1'}
+	 i_ref_b_LiftIn                    	:REFERENCE TO BOOL;		//Ansteuerung Ventil Hub einfahren	
+	
+	 i_b_MoveBw                        	:BOOL;					//Rückwärtsfahren aktiv, wenn in beide Richtungen gefahren werden muss
+	 i_b_ExtStationFinished            	:BOOL;					//Bearbeitung Fertig der Station
+END_VAR
+
+VAR_INPUT PERSISTENT
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_MaxTransportTime             :TIME := T#20S;  	//Maximale Transportzeit, darf nicht überschritten werden  
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_MinTransportTime             :TIME := T#500MS;	//Minimale Transportzeit, darf nicht unterschritten werden  
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_TimeOutLift                  :TIME := T#10S;		//Timeout Zeit für den Hub betrifft aus- und einfahren
+	{attribute 'OPC.UA.DA' := '1'}			  
+	 ip_t_TimeOutCyclicMonitoring 	   :TIME := T#30MS;		//Timeout Zyklische Überwachung
+	{attribute 'OPC.UA.DA' := '1'}			  	
+	 ip_t_DelayCyclicMonitoring		   :TIME := T#500MS;	//Verzögerung Zyklische Überwachung
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_DelLiftInPos                 :TIME := T#200MS;  	//Verzögerungszeit Hub
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_DelEdgeSensor                :TIME := T#300MS;	//Verzögerungszeit Sendor im Eck
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_DelConveyorOccupied          :TIME := T#300MS;	//Verzögerungszeit Förderer belegt, entprellt den "Stoppsensor"
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_DelConveyorEmpty             :TIME := T#300MS;	//Verzögerungszeit Förderer leer
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_t_DelAlignTime                 :TIME := T#250MS;  	//Ausrichtzeit Festanschlag
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_VelDrive1                    :INT := 100;			//Geschwindigkeit [1 - 100 %]
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_VelSlowDrive1                :INT := 10;			//Geschwindigkeit bei langsamer Fahrt [1 - 100 %] 
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_AccDrive1                    :INT := 100;			//Beschleunigung  [100 - 10000 ms] 
+	{attribute 'OPC.UA.DA' := '1'}                                                     
+	 ip_i_VelDrive2                    :INT := 100;			//Geschwindigkeit  [1 - 100 %] 
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_VelSlowDrive2                :INT := 10;			//Geschwindigkeit bei langsamer Fahrt [1 - 100 %] 
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_AccDrive2                    :INT := 10;			//Beschleunigung  [100 - 10000 ms] 
+	{attribute 'OPC.UA.DA' := '1'}
+	 ip_i_VelLift                      :INT := 10;			//Geschwindigkeit Hub [1 - 100 %] 
+	
+	 ip_b_IgnoreData                   :BOOL := FALSE;		//Transport mit Datentransfer
+END_VAR
+
+
+VAR_OUTPUT
+	 o_stc_OutTransferPar1             :stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem an Seite 1
+	 o_stc_OutTransferPar2             :stc_FxTransferPar2;	//TransferPar zwischen diesem Förderer und dem an Seite 2	
+	
+	 o_b_Place1Occupied                :BOOL;				//Platz 1 belegt	
+	//Place2Occupied		: BOOL;							//Platz 2 belegt, falls konfiguriert	
+END_VAR
+VAR_OUTPUT PERSISTENT
+	 op_i_SendCmd                      :INT;				//Schnittstelle zum LogikBaustein, sendet Kommandos
+	 op_b_ExtStationRequest            :BOOL;				//Freigabe zur Bearbeitung durch eine Station
+	{attribute 'OPC.UA.DA' := '1'}
+	 op_i_TransferMode                 :INT;				//Aktueller TransferMode
+END_VAR
+VAR_OUTPUT
+	//Ausgänge für MultiControl Antrieb
+	 o_b_FwDrive1                      :BOOL;				//Bitweise Ansteuerung Vorwärts; für Antrieb ohne direkte EtherCat Anbindung
+	 o_b_BwDrive1                      :BOOL;				//Bitweise Ansteuerung Rückwärts; für Antrieb ohne direkte EtherCat Anbindung
+	 o_si_ConveyorDrive1Speed          :SINT;				//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
+	 o_stc_McControlParDrive1          :stc_FxMCControlPar;	//ControlPar zur Ansteuerung des MultiControl
+	
+	 o_b_FwDrive2                      :BOOL;				//Bitweise Ansteuerung Vorwärts; für Antrieb ohne direkte EtherCat Anbindung
+	 o_b_BwDrive2                      :BOOL;				//Bitweise Ansteuerung Rückwärts; für Antrieb ohne direkte EtherCat Anbindung
+	 o_si_ConveyorDrive2Speed          :SINT;				//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
+	 o_stc_McControlParDrive2          :stc_FxMCControlPar;	//ControlPar zur Ansteuerung des MultiControl	
+
+	 o_si_LiftDriveSpeed               :SINT;				//Drehrichtung und Geschwindigkeit des Motors, negative Geschwindigkeit := linkslauf; positive Geschwindigkeit := rechtslauf;
+	 o_stc_McControlParLift            :stc_FxMCControlPar;	//ControlPar zur Ansteuerung des MultiControl	
+	
+END_VAR
+
+VAR PERSISTENT
+	 lp_i_State                        :INT;				//Schrittkettenvariable
+	 lp_b_ProdInPos                    :BOOL;				//Produkt in Position
+	 lp_b_ExtStationFinished           :BOOL;				//Station Aktion beendet
+END_VAR
+VAR
+	 l_fb_FxCmdToAutoCycle             :FxCmdToAutoCycle_V4;
+	//Antriebe
+	{attribute 'OPC.UA.DA' := '1'}
+	 l_fb_Drive1                       :FxCompItemConveyor_V4;
+	{attribute 'OPC.UA.DA' := '1'}
+	 l_fb_Drive2                       :FxCompItemConveyor_V4;
+	{attribute 'OPC.UA.DA'  := '1'}
+	 l_fb_LiftCyl                      :FxCompItemCylinder_V5;
+	{attribute 'OPC.UA.DA'  := '1'}
+	 l_fb_LiftMot                      :FxCompItemConveyor_V4;
+
+	 l_fb_TonMinTransTime              :FxSTon_V2;			//minimale Transportzeit von Platz zu Platz
+	 l_fb_TonProdAlign                 :TON;			//ausrichten des Produkts
+	 l_fb_TonLiftIn                    :TON;			//Hub einfahren Inpos
+	 l_fb_TonLiftOut                   :TON;			//Hub ausfahren Inpos
+	 l_fb_TonTransTimeWithoutCheck     :FxSTon_V2;			//Transportzeit ohne Daten und ohne Transportzeitüberwachung
+	 l_fb_TofConveyorEmpty             :TOF;			//entprellen Förderer leer
+	 l_fb_TpCorrDataP1                 :TP;				//Puls Ansteuerung, einmaliges ausführen der Datenkorrektur Platz 1
+	
+	// Lokale kopien der Eingangsreferenzen
+	// Für lokale Verwendung
+	l_b_ConveyorSensor1Occupied		:BOOL;				//Sensor Förderer Anfang belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+	l_b_ConveyorSensor2Occupied		:BOOL;				//Sensor Förderer Ende belegt Lichttaster := TRUE; Lichtschranke muss außen negiert werden
+
+	// Messages
+	// --- Info ---
+	l_fb_MessageConfigErr				:FxMessage_V1;	// Info: Konfigurationserror/BMK Error
+	// --- Errors ---
+	l_fb_MessageHasDataNoProduct		:FxMessage_V1;	// Error: Daten vorhanden. obwohl Segemnt leer?
+	l_fb_MessageHasProductNoData		:FxMessage_V1;	// Error: keine Daten vorhanden, obwohl Segment belegt?
+	l_fb_MessageMinTransportTime		:FxMessage_V1;	// Error: Minimaletransportzeit unterschritten beim eintakten
+	l_fb_MessageConfigBw				:FxMessage_V1;	// Error: Move Backward angewählt jedoch fehlt die Option Rückwärts austakten, Ist die Sensorik vorhanden um Sinnvoll rückwärts zu fahren?
+	l_fb_MessageTransportTime			:FxMessage_V1;	// Error: Maximale Transportzeit ist < Minimaletransportzeit
+	l_fb_MessageDeleteData				:FxMessage_V1;	// Error: Timeout motorischer Hub ausfahren 
+	l_fb_MessageTimeOutHubMotOut		:FxMessage_V1;	// Error: Timeout motorischer Hub einfahren 
+	l_fb_MessageTimeOutHubMotIn			:FxMessage_V1;	// Error: Timeout motorischer Hub beide Endlagen belegt
+	l_fb_MessageTimeOutHubMotInOut		:FxMessage_V1;	// Error: Daten wurden auf dem Platz gelöscht 
+
+	l_fb_Sensor1Occupied				: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_Sensor2Occupied				: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftUp							: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_LiftDn							: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+
+	//lokale Variablen
+	{attribute 'OPC.UA.DA'  := '1'}
+	 l_stc_DisplayProdDatP1            :stc_ProdData;	//Für die Anzeige der Daten im FlexOP
+	 l_b_GotoNextState                 :BOOL;			//Variable für die Automatikschrittkette, Weiterschaltbedingung/Transition erfüllt
+	 l_b_AutoActive                    :BOOL;			//Baugruppe Automatik Aktiv
+	 l_b_AutoDrive1Fw                  :BOOL;			//Ansteuerung Förderer 1 Vorwärts 
+	 l_b_AutoDrive1Bw                  :BOOL;			//Ansteuerung Förderer 1 Rückwärts
+	 l_b_AutoDrive2Fw                  :BOOL;			//Ansteuerung Förderer 2 Vorwärts 
+	 l_b_AutoDrive2Bw                  :BOOL;			//Ansteuerung Förderer 2 Rückwärts
+	 l_b_AutoLiftOut                   :BOOL;			//Ansteuerung Hub TRUE := auf; FALSE := ab;
+	{attribute 'OPC.UA.DA'  := '1'}
+	 l_b_LiftIn                        :BOOL;			//entprelltes Sensor Signal Hub eingefahren
+	{attribute 'OPC.UA.DA'  := '1'}
+	 l_b_LiftOut                       :BOOL;			//entprelltes Sensor Signal Hub ausgefahren
+	 l_b_VelSlowDrive1                 :BOOL;			//Umschaltung Geschwindigkeit nVelSlow Antrieb 1
+	 l_b_VelSlowDrive2                 :BOOL;			//Umschaltung Geschwindigkeit nVelSlow Antrieb 2
+	 l_b_Trigger_CorrData              :BOOL;			//Hilfsvariable für Datenkorrektur
+	 l_i_VelDrive1                     :INT;			//aktuelle Sollgeschwindigkeit Antrieb 1
+	 l_i_VelDrive2                     :INT;			//aktuelle Sollgeschwindigkeit Antrieb 2
+	 l_b_MinTransportTimeOk            :BOOL;			//Minimale Transportzeit überschritten
+	 l_b_ProdAlign                     :BOOL;			//Produkt wird ausgerichtet
+	 l_i_TransSide                     :INT;			//Seite aus/in transportiert wird	
+	 l_b_ProdAlignAfterStation         :BOOL;			//Ausrichten nach Station
+	 l_b_TransportActive               :BOOL;			//Transport aktiv
+	 l_b_ErrDatenGeloescht             :BOOL;			//Err Variable wenn Daten auf dem Platz gelöscht wurden
+	{attribute 'OPC.UA.DA' := '1'}
+	 l_stc_ItemInfDrive1		: stc_FxCompItemInfo;	// Item Info Antrieb 1 Förderer
+	{attribute 'OPC.UA.DA' := '1'}
+	 l_stc_ItemInfDrive2		: stc_FxCompItemInfo;	// Item Info Antrieb 2 Förderer
+	{attribute 'OPC.UA.DA' := '1'}
+	l_stc_ItemInfLiftCyl		: stc_FxCompItemInfo;	// Item Info Hub Zylinder, pneumatisch
+	{attribute 'OPC.UA.DA' := '1'}
+	l_stc_ItemInfLiftMot		: stc_FxCompItemInfo;	// Item Info Hub motorisch
+	
+	l_b_Fw							   :BOOL;			// "Antrieb vorwärts"
+	l_b_Bw							   :BOOL;			// "Antrieb rückwärts"
+
+END_VAR
+
+VAR CONSTANT
+	 lc_i_ClearData                    :INT := -1;
+	 lc_i_WaitForCmd                   :INT := 1;
+	 lc_i_SendProd1                    :INT := 10;
+	 lc_i_SendProd2                    :INT := 20;
+	 lc_i_ReceiveProd2                 :INT := 50;
+	 lc_i_ReceiveProd1                 :INT := 60;
+	 lc_i_ProdInpos                    :INT := 100;
+END_VAR
+//TransferMode
+VAR CONSTANT
+	 lc_i_TransferReady                :INT := 1;	//Platz bereit für Transfer
+	 lc_i_TransferSendSide1            :INT := 2;	//senden Seite 1
+	 lc_i_TransferSendSide2            :INT := 3;	//senden Seite 2
+	 lc_i_TransferSendSide3            :INT := 4;	//senden Seite 3
+	 lc_i_TransferReceiveSide1         :INT := 5;	//empfangen Seite 1
+	 lc_i_TransferReceiveSide2         :INT := 6;	//empfangen Seite 2	
+	 lc_i_TransferReceiveSide3         :INT := 7;	//empfangen Seite 3
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Eingangsreferenzen lesen
+M_InDefinition();
+//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+A_General();
+A_Init();
+A_TransferMode();
+
+//MultiControl
+A_Item();	
+
+M_MsgWarn();
+M_MsgErr();
+
+//Logik im Automatikablauf in Logikbaustein ausgelagert
+IF i_b_ConfigExtLogicActive THEN
+	A_InterfaceLogic();
+END_IF;
+//Zylinderansteuerung
+IF i_b_ConfigLiftCyl THEN
+	//Pneumatischer Hub
+	A_ItemHubCyl();
+ELSE
+	//Motorischer Hub
+	A_ItemHubMot();
+END_IF;
+
+//Automaitkablauf in Externen Editor ausgelagert
+IF NOT i_b_ExtCmdActive THEN
+	A_SFC_Auto();
+	A_SFC_Reset();
+END_IF;
+
+]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{4c988c28-3879-406b-b76e-9990c7e6c610}" />
+    <Folder Name="Items" Id="{fe2c6530-07fe-43cf-890e-e76cfba45e83}" />
+    <Action Name="A_General" Id="{2b934027-0907-45de-8359-72acecdde640}">
+      <Implementation>
+        <ST><![CDATA[
+l_fb_FxCmdToAutoCycle(
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	i_b_ModeSingle:= , 
+	i_b_CmdCycleStep:= , 
+	i_b_CmdAutoStop:= , 
+	i_b_CmdResetStop:= , 
+	i_b_Disable:= , 
+	o_b_AutoActive=> l_b_AutoActive, 
+	o_b_AutoCycleActive=> o_stc_StatusPar.b_AutoCycleActive, 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive, 
+	o_b_TrgAutoCycle=> , 
+	o_b_TrgAutoCycleStart=> , 
+	o_b_TrgAutoCycleStop=> , 
+	o_b_TrgReset=> , 
+	o_b_TrgResetStart=> , 
+	o_b_TrgResetStop=> );
+	
+//Betriebsmodus angewählt
+l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
+
+//Execute Aktiv wenn kein Not-Halt Aktiv ist
+o_stc_StatusPar.b_Execute := NOT i_b_EmergencyStopActiv AND l_stc_ControlPar.stc_SysInfo.b_ModeAuto;
+
+//Minimale Transportzeit erreicht
+l_fb_TonMinTransTime(i_b_In:= (l_b_AutoDrive1Fw OR l_b_AutoDrive1Bw OR l_b_AutoDrive2Bw OR l_b_AutoDrive2Fw) AND l_b_AutoActive, i_t_Pt:= ip_t_MinTransportTime);
+IF l_fb_TonMinTransTime.o_b_Q THEN
+	l_b_MinTransportTimeOk := TRUE;
+END_IF;
+
+//Maximale Transportzeit wenn ohne Daten und ohne Transportzeitüberwachung gefahren wird
+l_fb_TonTransTimeWithoutCheck(i_b_In:= ip_b_IgnoreData AND NOT i_b_ConfigCheckTransportTime AND (l_fb_Drive1.i_b_AutoBW OR l_fb_Drive1.i_b_AutoFW OR l_fb_Drive2.i_b_AutoBW OR l_fb_Drive2.i_b_AutoFW), i_t_Pt:=ip_t_MaxTransportTime);
+
+//Datenmanipulation
+l_fb_TpCorrDataP1(IN:= i_b_CorrDataReqP1, PT:= T#500MS, Q=> i_b_CorrDataReqP1);
+
+//Dalettendaten an OPC UA Struct übergeben
+l_stc_DisplayProdDatP1 := io_stc_ProdDat;
+
+//Platz belegt
+l_fb_TofConveyorEmpty(IN:= l_b_ConveyorSensor1Occupied OR l_b_ConveyorSensor2Occupied, PT:= ip_t_DelConveyorEmpty, Q=> o_b_Place1Occupied);
+
+//Sollgeschwindigkeit übergeben
+//Antrieb 1
+IF l_fb_Drive1.o_i_ExtCmdVel > 0 THEN
+	l_i_VelDrive1 := l_fb_Drive1.o_i_ExtCmdVel;
+ELSE
+	IF l_b_VelSlowDrive1 THEN
+		l_i_VelDrive1 := ip_i_VelSlowDrive1;
+	ELSE
+		l_i_VelDrive1 := ip_i_VelDrive1;
+	END_IF;
+END_IF
+
+//Antrieb 2
+IF l_fb_Drive2.o_i_ExtCmdVel > 0 THEN
+	l_i_VelDrive2 := l_fb_Drive2.o_i_ExtCmdVel;
+ELSE
+	IF l_b_VelSlowDrive2 THEN
+		l_i_VelDrive2 := ip_i_VelSlowDrive2;
+	ELSE
+		l_i_VelDrive2 := ip_i_VelDrive2;
+	END_IF;
+END_IF
+
+//Palette ausgerichtet
+l_fb_TonProdAlign(IN:= l_b_ProdAlign, PT:= ip_t_DelAlignTime);
+
+//Hub/Lift eingefahren
+l_fb_TonLiftIn(IN:= l_fb_LiftDn.o_b_Signal, PT:= ip_t_DelLiftInPos);
+l_b_LiftIn := l_fb_LiftCyl.o_b_InPosIn OR l_fb_TonLiftIn.Q;
+//Hub/Lift ausgefahren
+l_fb_TonLiftOut(IN:= l_fb_LiftUp.o_b_Signal, PT:= ip_t_DelLiftInPos);
+l_b_LiftOut := l_fb_LiftCyl.o_b_InPosOut OR l_fb_TonLiftOut.Q;
+
+//MoveEnable TransferPar
+o_stc_OutTransferPar1.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
+o_stc_OutTransferPar2.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Init" Id="{26d120f4-b7bc-4fde-badf-65e7f0482716}">
+      <Implementation>
+        <ST><![CDATA[
+IF i_b_ExtCmdActive THEN 
+	o_stc_StatusPar.b_InitialPosition := TRUE;
+END_IF
+
+l_fb_TonMinTransTime.i_b_Rst := FALSE;
+l_fb_TonTransTimeWithoutCheck.i_b_Rst := FALSE;
+
+
+o_stc_StatusPar.b_InitialPosition:=TRUE; //todo
+
+
+//manuelle Datenmanipulation (1 delete, 2 copy from io_stc_ProdDat1, 3 copy from io_stc_ProdDat2, 4 set DataHandle)
+IF (i_b_CorrDataReqP1 AND l_b_Trigger_CorrData) THEN
+	l_b_Trigger_CorrData:= FALSE;
+	
+	l_fb_TonMinTransTime.i_b_Rst := INT_TO_BOOL(i_i_CorrDataTypeP1);
+	l_fb_TonTransTimeWithoutCheck.i_b_Rst := INT_TO_BOOL(i_i_CorrDataTypeP1);
+	
+	CASE i_i_CorrDataTypeP1 OF 
+		//------------------------------------------------------
+		1: //delete Data (z.B. nach man. Entnahme des Transportgutes vom Förderer)
+			i_i_CorrDataTypeP1:= 0;
+			io_stc_ProdDat:= io_stc_ProdDatClr;
+			l_b_ErrDatenGeloescht:= TRUE; 
+			lp_i_State:=0;
+			
+			
+		2: //copy from io_stc_ProdDat Seite 1
+			i_i_CorrDataTypeP1:= 0;
+			io_stc_ProdDat:= io_stc_ProdDat1;
+			io_stc_ProdDat1:= io_stc_ProdDatClr;
+			lp_i_State:=0;
+		
+		3: //copy from io_stc_ProdDat Seite 2
+			i_i_CorrDataTypeP1:= 0;
+			io_stc_ProdDat:= io_stc_ProdDat2;
+			io_stc_ProdDat2:= io_stc_ProdDatClr;
+			lp_i_State:=0;
+		
+		4: //set DataHandle (manuelles einbuchen eines def.DatenHandels)
+			i_i_CorrDataTypeP1:= 0;
+			io_stc_ProdDat:= io_stc_ProdDatClr;
+			io_stc_ProdDat.di_Handle:= 1;
+			io_stc_ProdDat.ui_ProdState := 1;
+			lp_i_State:=0;
+	END_CASE;
+	
+END_IF
+
+IF (NOT i_b_CorrDataReqP1) THEN
+	l_b_Trigger_CorrData:= TRUE;
+	l_b_ErrDatenGeloescht:= FALSE; 
+END_IF
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_InterfaceLogic" Id="{67e4cf90-fb6f-49f7-990b-525089e68ced}">
+      <Implementation>
+        <ST><![CDATA[//Initialisierung, op_i_SendCmd darf nicht 0 sein
+IF op_i_SendCmd = 0 THEN
+	op_i_SendCmd := lc_i_WaitForCmd;
+END_IF;
+
+//Cmd abgeschlossen
+IF i_i_ReceiveCmd = op_i_SendCmd THEN
+	op_i_SendCmd := lc_i_WaitForCmd;
+END_IF;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Item" Id="{d20371c3-602d-483a-b7d6-c88ca4c09586}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
+IF i_b_ExtCmdActive THEN
+	l_b_AutoDrive1Fw := l_fb_Drive1.i_b_AutoFW; 
+	l_b_AutoDrive1Bw := l_fb_Drive1.i_b_AutoBW; 
+	l_b_AutoDrive2Fw := l_fb_Drive2.i_b_AutoFW; 
+	l_b_AutoDrive2Bw := l_fb_Drive2.i_b_AutoBW; 
+ELSE
+	l_fb_Drive1.i_b_AutoFW := l_b_AutoDrive1Fw; 
+	l_fb_Drive1.i_b_AutoBW := l_b_AutoDrive1Bw; 
+	l_fb_Drive2.i_b_AutoFW := l_b_AutoDrive2Fw; 
+	l_fb_Drive2.i_b_AutoBW := l_b_AutoDrive2Bw; ;
+	l_fb_Drive1.ip_t_DelTOutErr := ip_t_MaxTransportTime;
+	l_fb_Drive2.ip_t_DelTOutErr := ip_t_MaxTransportTime;
+	
+END_IF;
+//Antriebförderer 
+l_fb_Drive1(
+	//Eingänge
+	i_i_HandFuncNoStart:= i_i_HandFuncNoStart,
+	i_str_ReplacementBMK:= i_str_ReplacementBMK, 
+	i_b_ModeSingle:= , 
+	i_b_AutoActive:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto, 
+	i_b_AutoFW:= l_b_AutoDrive1Fw, 
+	i_b_AutoBW:= l_b_AutoDrive1Bw, 
+	i_ref_b_Fw:= o_b_FwDrive1, 
+	i_ref_b_Bw:= o_b_BwDrive1,
+	i_b_DisableFW:= , 
+	i_b_DisableBW:= , 
+	i_ref_b_DriveOK:= i_b_McConveyorDrive1Ready, 
+	i_b_CheckDrive:= i_b_ConfigCheckDrive, 
+	i_b_CheckTOut:= i_b_ConfigCheckTransportTime, 
+	ip_t_DelDriveErr:= T#1S, 
+	ip_t_DelTOutErr:= , 
+	
+	//Ausgänge
+	o_stc_ItemInfo=> l_stc_ItemInfDrive1, 
+	o_str_Diag=> ,
+	io_ref_stc_MessageControl	:= o_stc_MessageControl);
+	
+//Ansteuerung Motor 1 Interroll MultiControl
+IF l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Bw THEN
+	IF (l_fb_Drive1.i_ref_b_Bw AND NOT i_b_ConfigDrive1RotationInvers) OR (l_fb_Drive1.i_ref_b_Fw AND i_b_ConfigDrive1RotationInvers) THEN
+		o_si_ConveyorDrive1Speed := INT_TO_SINT (l_i_VelDrive1 * (-1));
+	ELSE
+		o_si_ConveyorDrive1Speed := INT_TO_SINT(l_i_VelDrive1);
+	END_IF;
+ELSE
+	o_si_ConveyorDrive1Speed := 0;
+END_IF;
+
+//Struktur zur Ansteuerung MultiControl Drive 1
+o_stc_McControlParDrive1.b_Bw := l_fb_Drive1.i_ref_b_Bw;
+o_stc_McControlParDrive1.b_Fw := l_fb_Drive1.i_ref_b_Fw;
+o_stc_McControlParDrive1.si_Vel := o_si_ConveyorDrive1Speed;
+	
+l_fb_Drive2(
+	//Eingänge
+	i_i_HandFuncNoStart		:= i_i_HandFuncNoStart + 2, 
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK,
+	i_b_ModeSingle			:= , 
+	i_b_AutoActive			:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto, 
+	i_b_AutoFW				:= l_b_AutoDrive2Fw, 
+	i_b_AutoBW				:= l_b_AutoDrive2Bw, 
+	i_ref_b_Fw				:= o_b_FwDrive2, 
+	i_ref_b_Bw				:= o_b_BwDrive2,
+	i_b_DisableFW			:= ,
+	i_b_DisableBW			:= , 
+	i_ref_b_DriveOK			:= i_b_McConveyorDrive2Ready, 
+	i_b_CheckDrive			:= i_b_ConfigCheckDrive, 
+	i_b_CheckTOut			:= i_b_ConfigCheckTransportTime, 
+	ip_t_DelDriveErr		:= T#1S, 
+	ip_t_DelTOutErr			:= , 
+	
+	//Ausgänge
+	o_stc_ItemInfo				=> l_stc_ItemInfDrive2, 
+	o_str_Diag					=> ,
+	io_ref_stc_MessageControl	:= o_stc_MessageControl);
+	
+//Ansteuerung Motor 2 Interroll MultiControl
+IF l_fb_Drive2.i_ref_b_Fw OR l_fb_Drive2.i_ref_b_Bw THEN
+	IF (l_fb_Drive2.i_ref_b_Bw AND NOT i_b_ConfigDrive2RotationInvers) OR (l_fb_Drive2.i_ref_b_Fw AND i_b_ConfigDrive2RotationInvers) THEN
+		o_si_ConveyorDrive2Speed := INT_TO_SINT (l_i_VelDrive2 * (-1));
+	ELSE
+		o_si_ConveyorDrive2Speed := INT_TO_SINT(l_i_VelDrive2);
+	END_IF;
+ELSE
+	o_si_ConveyorDrive2Speed := 0;
+END_IF;
+
+//Struktur zur Ansteuerung MultiControl Drive 2
+o_stc_McControlParDrive2.b_Bw := l_fb_Drive2.i_ref_b_Bw;
+o_stc_McControlParDrive2.b_Fw := l_fb_Drive2.i_ref_b_Fw;
+o_stc_McControlParDrive2.si_Vel := o_si_ConveyorDrive2Speed;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemHubCyl" Id="{b4967551-d076-48b4-a6cc-c2d5fd79036d}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[	//Eingangsdefiniton für die Abfrage Zylinder eingefahren
+   l_fb_LiftCyl.i_a_fb_InputPosIn[1].i_ref_b_Signal REF= i_ref_b_LiftInPosDn;//Abfrage Lift unten	
+	l_fb_LiftCyl.i_a_fb_InputPosIn[2].M_AND();
+	l_fb_LiftCyl.i_a_fb_InputPosIn[2].M_NOT();
+   l_fb_LiftCyl.i_a_fb_InputPosIn[2].i_ref_b_Signal REF= i_ref_b_LiftInPosUp;//Abfrage Lift oben	
+	l_fb_LiftCyl.i_a_fb_InputPosIn[3].M_AND();
+	l_fb_LiftCyl.i_a_fb_InputPosIn[3].i_ref_b_Signal REF= i_ref_b_LiftIn; //Ventil:Zylinder einfahren
+	l_fb_LiftCyl.i_a_fb_InputPosIn[4].M_AND();
+   l_fb_LiftCyl.i_a_fb_InputPosIn[4].M_NOT();
+	l_fb_LiftCyl.i_a_fb_InputPosIn[4].i_ref_b_Signal REF= i_ref_b_LiftOut;//Ventil: Zylinder ausfahren
+	
+	//Eingangsdefiniton für die Abfrage Zylinder ausgefahren
+   l_fb_LiftCyl.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_LiftInPosUp;	//Abfrage Lift oben	
+	l_fb_LiftCyl.i_a_fb_InputPosOut[2].M_AND();
+	l_fb_LiftCyl.i_a_fb_InputPosOut[2].M_NOT();
+   l_fb_LiftCyl.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_LiftInPosDn;	//Abfrage Lift unten	
+	l_fb_LiftCyl.i_a_fb_InputPosOut[3].M_AND();
+	l_fb_LiftCyl.i_a_fb_InputPosOut[3].i_ref_b_Signal REF= i_ref_b_LiftOut;//Ventil: Zylinder ausfahren	
+	l_fb_LiftCyl.i_a_fb_InputPosOut[4].M_AND();
+   l_fb_LiftCyl.i_a_fb_InputPosOut[4].M_NOT();
+	l_fb_LiftCyl.i_a_fb_InputPosOut[4].i_ref_b_Signal REF= i_ref_b_LiftIn; //Ventil:Zylinder einfahren
+
+//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
+
+IF i_b_ExtCmdActive THEN
+	l_fb_LiftCyl.i_b_AutoOut := l_fb_LiftCyl.i_b_AutoOut; 
+	l_fb_LiftCyl.i_b_AutoIn := l_fb_LiftCyl.i_b_AutoIn; 
+ELSE
+	l_fb_LiftCyl.i_b_AutoOut := l_b_AutoLiftOut; 
+	l_fb_LiftCyl.i_b_AutoIn := NOT l_b_AutoLiftOut; 
+	l_fb_LiftCyl.ip_t_TimeOutEndPos := ip_t_TimeOutLift; 
+END_IF;
+
+
+//Hubeinheit auf/ab pneumatik Zylinder
+l_fb_LiftCyl(
+	//Eingänge
+	i_i_HandFuncNoStart				:= i_i_HandFuncNoStart + 4, 
+	i_str_ReplacementBMK			:= i_str_ReplacementBMK,
+	i_b_ModeSingle					:= , 
+	i_b_ModeContinuousSelfHolding	:= , 
+	i_b_AutoActive					:= l_b_AutoActive, 
+	i_b_AutoOut						:= , 
+	i_b_AutoIn						:= , 
+	i_ref_b_MoveOut					:= i_ref_b_LiftOut, 
+	i_ref_b_MoveIn					:= i_ref_b_LiftIn,
+	i_b_DisableOut					:= , 
+	i_b_DisableIn					:= , 
+	i_b_CheckEndPos					:= l_b_AutoActive OR o_stc_StatusPar.b_ResetActive, 
+	i_e_CheckMode					:= , 
+	ip_t_DelEndPos					:= ip_t_DelLiftInPos, 
+	ip_t_TimeOutEndPos				:= , 
+	ip_t_TimeOutCyclicMonitoring 	:= ip_t_TimeOutCyclicMonitoring,
+	ip_t_DelayCyclicMonitoring		:= ip_t_DelayCyclicMonitoring,
+	ip_t_RefillPulse				:= T#0S, 
+	ip_t_DelFillOK					:= T#0S, 
+	ip_t_FillUndefPulse				:= T#0S, 
+	ip_t_FillUndefPause				:= T#0S, 
+	//Ausgänge
+	o_stc_ItemInfo				=> l_stc_ItemInfLiftCyl, 
+	o_str_Diag					=> , 
+	io_ref_stc_MessageControl	:= o_stc_MessageControl,
+	o_b_InPosOut				=> , 
+	o_b_InPosIn					=>);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemHubMot" Id="{265064f6-120e-4150-b96e-e523c79fb78f}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[//todo_Hg nicht mehr benötigt, wenn direkt auf die Bausteinvariablen zugegriffen wird
+
+IF i_b_ExtCmdActive THEN
+	l_fb_LiftMot.i_b_AutoFW := l_fb_LiftMot.i_b_AutoFW; 
+	l_fb_LiftMot.i_b_AutoBW := l_fb_LiftMot.i_b_AutoBw; 
+ELSE
+	l_fb_LiftMot.i_b_AutoFW := l_b_AutoLiftOut; 
+	l_fb_LiftMot.i_b_AutoBW := NOT l_b_AutoLiftOut; 
+	l_fb_LiftMot.ip_t_DelTOutErr := ip_t_TimeOutLift; 
+END_IF;
+
+
+//Hubeinheit auf/ab motorisch
+l_fb_LiftMot(
+	//Eingänge
+	i_i_HandFuncNoStart		:= i_i_HandFuncNoStart + 4, 
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK,
+	i_b_ModeSingle			:= FALSE, 
+	i_b_AutoActive			:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto, 
+	i_b_AutoFW				:= , 
+	i_b_AutoBW				:= , 
+	i_ref_b_Fw				:= l_b_Fw, 
+	i_ref_b_Bw				:= l_b_Bw,
+	i_b_DisableFW			:= l_fb_TonLiftOut.Q, 
+	i_b_DisableBW			:= l_fb_TonLiftIn.Q,
+	i_ref_b_DriveOK			:= i_b_McConveyorDriveLiftReady, 
+	i_b_CheckDrive			:= i_b_ConfigCheckDrive, 
+	i_b_CheckTOut			:= l_b_AutoActive OR o_stc_StatusPar.b_ResetActive, 
+	ip_t_DelDriveErr		:= T#1S, 
+	ip_t_DelTOutErr			:= , 
+	//Ausgänge
+	o_stc_ItemInfo				=> l_stc_ItemInfLiftMot, 
+	o_str_Diag					=> , 
+	io_ref_stc_MessageControl	:= o_stc_MessageControl);
+	
+//Ansteuerung Interroll Multicontrol
+//gleiche Drehrichtung für auf und ab => schneller und genauer positionieren
+
+IF (l_b_Fw AND NOT l_fb_TonLiftOut.Q) OR (l_b_Bw AND NOT l_fb_TonLiftIn.Q) THEN
+	o_si_LiftDriveSpeed := INT_TO_SINT (ip_i_VelLift);
+ELSE
+	o_si_LiftDriveSpeed := 0;
+END_IF;
+
+//Struktur zur Ansteuerung MultiControl Lift
+//Liftantrieb wird immer in die gleiche Richtung angesteuert
+o_stc_McControlParLift.b_Bw := FALSE;
+o_stc_McControlParLift.b_Fw := l_b_Fw OR l_b_Bw;
+o_stc_McControlParLift.si_Vel := o_si_LiftDriveSpeed;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Auto" Id="{7f954087-8bc5-4f5c-9de2-4298edd228fe}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+
+	//init... 
+	l_b_VelSlowDrive1:= FALSE;
+	l_b_VelSlowDrive2:= FALSE;
+	
+	IF i_b_ExtStationFinished THEN
+		op_b_ExtStationRequest := FALSE;
+		lp_b_ExtStationFinished := TRUE;
+	END_IF;
+	IF NOT i_b_OptionStation THEN
+		lp_b_ExtStationFinished := TRUE;
+	END_IF;
+	
+//----------------------------------------------------------
+//ST-Schrittkette für Automatikablauf
+l_b_GotoNextState:=FALSE;
+CASE lp_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung -> prüfen, ob Aktion ansteht
+
+		(*eintakten 0-99
+		nState:= 10		Produkt eintakten von Seite 1, Drive 1 mit Hub, vorwärts
+		nState:= 20		Produkt eintakten von Seite 1, Drive 2 mit Hub, vorwärts
+		nState:= 30		Produkt eintakten von Seite 2, Drive 1 mit Hub, rückwärts
+		nState:= 40		Produkt eintakten von Seite 2, Drive 2 mit Hub, rückwärts
+
+		austakten 100-199
+		nState:= 100	Produkt austakten nach Seite 1, Drive 1 mit Hub, rückwärts
+		nState:= 110	Produkt austakten nach Seite 1, Drive 2 mit Hub, rückwärts
+		nState:= 120	Produkt austakten nach Seite 2, Drive 1 mit Hub, vorwärts
+		nState:= 130	Produkt austakten nach Seite 2, Drive 2 mit Hub, vorwärts
+		
+		ausrichten 200-249
+		nState:= 200	Produkt ausrichten nach dem Eintakten
+		nState:= 210	Produkt ausrichten vor dem Austakten
+
+		*)
+
+		(* init... *)
+		l_b_AutoDrive2Fw:= FALSE;
+		l_b_AutoDrive2Bw:= FALSE;
+		l_b_AutoDrive1Fw:= FALSE;
+		l_b_AutoDrive1Bw:= FALSE;
+		l_i_TransSide := 0;
+
+
+		//Produkt eintakten von Seite 1, Drive 1 mit Hub, vorwärts ?
+		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_WaitForCmd)) OR (NOT i_b_ConfigExtLogicActive) THEN		
+			IF i_b_ConfigLiftInfeed AND NOT l_b_ConveyorSensor2Occupied AND i_stc_InTransferPar1.b_SendOK AND NOT i_b_MoveBw THEN 
+				IF (io_stc_ProdDat.di_Handle = 0) OR ip_b_IgnoreData THEN
+					l_b_ProdAlignAfterStation := FALSE;
+					lp_i_State:= 10;
+					l_i_TransSide := 1;
+					IF i_b_ConfigExtLogicActive THEN
+						op_i_SendCmd := i_i_ReceiveCmd;
+					END_IF;						
+				END_IF;
+			END_IF;
+		END_IF;
+
+		//Produkt eintakten von Seite 1, Drive 2 mit Hub, vorwärts ?
+		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_WaitForCmd)) OR (NOT i_b_ConfigExtLogicActive) THEN		
+			IF NOT i_b_ConfigLiftInfeed AND NOT l_b_ConveyorSensor2Occupied AND i_stc_InTransferPar1.b_SendOK AND NOT i_b_MoveBw THEN 
+				IF (io_stc_ProdDat.di_Handle = 0) OR ip_b_IgnoreData THEN
+					l_b_ProdAlignAfterStation := FALSE;
+					lp_i_State:= 20;
+					l_i_TransSide := 1;	
+					IF i_b_ConfigExtLogicActive THEN
+						op_i_SendCmd := i_i_ReceiveCmd;
+					END_IF;						
+				END_IF;
+			END_IF;
+		END_IF;
+
+		//Produkt eintakten von Seite 2, Drive 1 mit Hub, rückwärts ?
+		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_ReceiveProd1)) OR (NOT i_b_ConfigExtLogicActive) THEN		
+			IF i_b_ConfigLiftInfeed AND NOT l_b_ConveyorSensor2Occupied AND i_stc_InTransferPar2.b_SendOK AND i_b_MoveBw THEN 
+				IF (io_stc_ProdDat.di_Handle = 0) OR ip_b_IgnoreData THEN
+					l_b_ProdAlignAfterStation := FALSE;
+					lp_i_State:= 30;
+					l_i_TransSide := 2;	
+					IF i_b_ConfigExtLogicActive THEN
+						op_i_SendCmd := i_i_ReceiveCmd;
+					END_IF;						
+				END_IF;
+			END_IF;
+		END_IF;
+
+		//Produkt eintakten von Seite 2, Drive 2 mit Hub, rückwärts ?
+		IF (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_ReceiveProd1)) OR (NOT i_b_ConfigExtLogicActive) THEN		
+			IF NOT i_b_ConfigLiftInfeed AND NOT l_b_ConveyorSensor2Occupied AND i_stc_InTransferPar2.b_SendOK AND i_b_MoveBw THEN 
+				IF (io_stc_ProdDat.di_Handle = 0) OR ip_b_IgnoreData THEN
+					l_b_ProdAlignAfterStation := FALSE;
+					lp_i_State:= 40;	
+					l_i_TransSide := 2;
+					IF i_b_ConfigExtLogicActive THEN
+						op_i_SendCmd := i_i_ReceiveCmd;
+					END_IF;						
+				END_IF;
+			END_IF;
+		END_IF;
+
+		//Produkt austakten nach Seite 1, Drive 1 mit Hub, rückwärts ?
+		IF i_b_ConfigLiftInfeed AND (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_SendProd1)) OR (NOT i_b_ConfigExtLogicActive) THEN
+			IF l_b_ModeAutoActive AND (((io_stc_ProdDat.di_Handle > 0) OR ip_b_IgnoreData) AND lp_b_ProdInPos) AND i_b_MoveBw AND lp_b_ExtStationFinished THEN
+				op_i_TransferMode := lc_i_TransferSendSide1;
+			END_IF;
+		END_IF;	
+		IF o_stc_OutTransferPar1.b_SendOK AND i_stc_InTransferPar1.b_ReceiveReq AND i_b_ConfigLiftInfeed THEN 
+			lp_i_State:= 100;
+			l_i_TransSide := 1;	
+			IF i_b_ConfigExtLogicActive THEN
+				op_i_SendCmd := i_i_ReceiveCmd;
+			END_IF;		
+		END_IF;
+		
+		//Produkt austakten nach Seite 1, Drive 2 mit Hub, rückwärts ?
+		IF NOT i_b_ConfigLiftInfeed AND (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_SendProd1)) OR (NOT i_b_ConfigExtLogicActive) THEN
+			IF l_b_ModeAutoActive AND (((io_stc_ProdDat.di_Handle > 0) OR ip_b_IgnoreData) AND lp_b_ProdInPos) AND i_b_MoveBw AND lp_b_ExtStationFinished THEN
+				op_i_TransferMode := lc_i_TransferSendSide1;
+			END_IF;
+		END_IF;
+		IF o_stc_OutTransferPar1.b_SendOK AND i_stc_InTransferPar1.b_ReceiveReq AND NOT i_b_ConfigLiftInfeed THEN 
+			lp_i_State:= 110;		
+			l_i_TransSide := 1;
+			IF i_b_ConfigExtLogicActive THEN
+				op_i_SendCmd := i_i_ReceiveCmd;
+			END_IF;	
+		END_IF;
+
+		//Produkt austakten nach Seite 2, Drive 1 mit Hub, vorwärts ?
+		IF i_b_ConfigLiftInfeed AND (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_SendProd2)) OR (NOT i_b_ConfigExtLogicActive) THEN
+			IF l_b_ModeAutoActive AND (((io_stc_ProdDat.di_Handle > 0) OR ip_b_IgnoreData) AND lp_b_ProdInPos) AND NOT i_b_MoveBw AND lp_b_ExtStationFinished THEN
+				op_i_TransferMode := lc_i_TransferSendSide2;
+			END_IF;	
+		END_IF;
+		IF o_stc_OutTransferPar2.b_SendOK AND i_stc_InTransferPar2.b_ReceiveReq AND i_b_ConfigLiftInfeed THEN 
+			lp_i_State:= 120;	
+			l_i_TransSide := 2;	
+			IF i_b_ConfigExtLogicActive THEN
+				op_i_SendCmd := i_i_ReceiveCmd;
+			END_IF;	
+		END_IF;
+
+		//Produkt austakten nach Seite 2, Drive 2 mit Hub, vorwärts ?
+		IF NOT i_b_ConfigLiftInfeed AND (i_b_ConfigExtLogicActive AND (i_i_ReceiveCmd = lc_i_SendProd2)) OR (NOT i_b_ConfigExtLogicActive) THEN
+			IF l_b_ModeAutoActive AND (((io_stc_ProdDat.di_Handle > 0) OR ip_b_IgnoreData) AND lp_b_ProdInPos) AND NOT i_b_MoveBw AND lp_b_ExtStationFinished THEN
+				op_i_TransferMode := lc_i_TransferSendSide2;
+			END_IF;
+		END_IF;
+		IF o_stc_OutTransferPar2.b_SendOK AND i_stc_InTransferPar2.b_ReceiveReq AND NOT i_b_ConfigLiftInfeed THEN 
+			lp_i_State:= 130;
+			l_i_TransSide := 2;		
+			IF i_b_ConfigExtLogicActive THEN
+				op_i_SendCmd := i_i_ReceiveCmd;
+			END_IF;	
+		END_IF;
+		
+		IF l_b_ModeAutoActive AND i_b_ConfigProdAlignAfterStation AND lp_b_ProdInPos AND lp_b_ExtStationFinished AND NOT i_b_ConfigLiftInfeed AND NOT i_stc_InTransferPar2.b_ReceiveReq AND NOT l_b_ProdAlignAfterStation THEN
+			lp_i_State:= 210;			
+		END_IF
+
+		//Auto aktiv ?
+		IF (NOT l_b_ModeAutoActive) AND NOT i_b_OptionTransportOnly THEN 
+			lp_i_State:= 0;		
+			op_i_TransferMode := lc_i_TransferReady;				
+		END_IF;
+
+	//------------------------------------------------------	
+	10: //Produkt eintakten von Seite 1, Drive 1 mit Hub, vorwärts
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	11: //Kettenhub nach oben
+		l_b_AutoLiftOut := TRUE;
+
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut;
+		
+	12: //Produkt eintakten
+		l_b_AutoDrive1Fw:= i_stc_InTransferPar1.b_SendOK AND   i_stc_InTransferPar1.b_MoveEnable AND NOT l_b_ConveyorSensor2Occupied ;
+		//TransferMode eintakten Seite 1
+		op_i_TransferMode := lc_i_TransferReceiveSide1;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND (l_b_ConveyorSensor2Occupied OR l_fb_TonTransTimeWithoutCheck.o_b_Q);
+		
+	13: //Takt Daten 
+		IF (NOT ip_b_IgnoreData) THEN
+			io_stc_ProdDat:= io_stc_ProdDat1;
+			io_stc_ProdDat1:= io_stc_ProdDatClr;
+		END_IF;
+		//transition
+		op_i_SendCmd := lc_i_ReceiveProd1;
+		l_b_GotoNextState:= TRUE;
+		
+	14: //Hub nach unten
+		IF NOT i_b_ConfigStopProdOnTop THEN
+			l_b_AutoLiftOut := FALSE;
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+		END_IF;
+		
+	15: //Produkt ausrichten
+		IF i_b_ConfigProdAlignInfeed THEN
+			lp_i_State := 200;
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+		END_IF;
+	
+	16: //Produkt InPos an Logic
+		IF i_b_ConfigExtLogicActive THEN
+			IF (i_i_ReceiveCmd = lc_i_WaitForCmd) THEN
+				op_i_SendCmd := lc_i_ProdInpos;
+				lp_b_ProdInPos := TRUE;
+			END_IF;
+			//transition
+			l_b_GotoNextState:= (i_i_ReceiveCmd = lc_i_ProdInpos);
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+			lp_b_ProdInPos := TRUE;
+		END_IF;
+		
+	17: // Externe Station Request		
+		IF i_b_OptionStation THEN
+			op_b_ExtStationRequest := TRUE;
+		END_IF
+		//transition
+		l_b_GotoNextState:= TRUE;		
+		
+	18: //Ende
+		op_i_TransferMode := lc_i_TransferReady;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------	
+	20: //Produkt eintakten von Seite 1, Drive 2 mit Hub, vorwärts
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	21: //Kettenhub nach unten
+		l_b_AutoLiftOut := FALSE;
+
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		
+	22: //Produkt eintakten
+		l_b_AutoDrive1Fw:= i_stc_InTransferPar1.b_SendOK AND i_stc_InTransferPar1.b_MoveEnable AND NOT l_b_ConveyorSensor2Occupied ;
+		//TransferMode eintakten Seite 1
+		op_i_TransferMode := lc_i_TransferReceiveSide1;	
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND (l_b_ConveyorSensor2Occupied OR l_fb_TonTransTimeWithoutCheck.o_b_Q);
+		
+	23: //Takt Daten 
+		IF (NOT ip_b_IgnoreData) THEN
+			io_stc_ProdDat:= io_stc_ProdDat1;
+			io_stc_ProdDat1:= io_stc_ProdDatClr;
+		END_IF;
+		//transition
+		op_i_SendCmd := lc_i_ReceiveProd1;
+		l_b_GotoNextState:= TRUE;
+		
+	24: //Hub nach unten
+		IF i_b_ConfigStopProdOnTop THEN
+			l_b_AutoLiftOut := TRUE;
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut;
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+		END_IF;
+		
+	25: //Produkt ausrichten
+		IF i_b_ConfigProdAlignInfeed THEN
+			lp_i_State := 200;
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+		END_IF;
+		
+	26: //Produkt InPos an Logic
+		IF i_b_ConfigExtLogicActive THEN
+			IF (i_i_ReceiveCmd = lc_i_WaitForCmd) THEN
+				op_i_SendCmd := lc_i_ProdInpos;
+				lp_b_ProdInPos := TRUE;
+			END_IF;
+			//transition
+			l_b_GotoNextState:= (i_i_ReceiveCmd = lc_i_ProdInpos);
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+			lp_b_ProdInPos := TRUE;
+		END_IF;
+		
+	27: // Externe Station Request		
+		IF i_b_OptionStation THEN
+			op_b_ExtStationRequest := TRUE;
+		END_IF
+		//transition
+		l_b_GotoNextState:= TRUE;		
+		
+	28: //Ende
+		op_i_TransferMode := lc_i_TransferReady;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	30:  //Produkt eintakten von Seite 2, Drive 1 mit Hub, rückwärts
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	31: //Kettenhub nach unten
+		l_b_AutoLiftOut := FALSE;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		
+	32: //Produkt eintakten
+		l_b_AutoDrive2Bw:= i_stc_InTransferPar2.b_SendOK AND i_stc_InTransferPar1.b_MoveEnable AND NOT l_b_ConveyorSensor2Occupied;
+		//TransferMode eintakten Seite 2
+		op_i_TransferMode := lc_i_TransferReceiveSide2;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND (l_b_ConveyorSensor2Occupied OR l_fb_TonTransTimeWithoutCheck.o_b_Q);
+		
+	33: //Takt Daten 
+		IF (NOT ip_b_IgnoreData) THEN
+			io_stc_ProdDat:= io_stc_ProdDat2;
+			io_stc_ProdDat2:= io_stc_ProdDatClr;
+		END_IF;
+		//transition
+		op_i_SendCmd := lc_i_ReceiveProd2;
+		l_b_GotoNextState:= TRUE;
+		
+	34: //Hub nach unten
+		IF i_b_ConfigStopProdOnTop THEN
+			l_b_AutoLiftOut := TRUE;
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut;
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+		END_IF;
+		
+	35: //Produkt InPos an Logic
+		IF i_b_ConfigExtLogicActive THEN
+			IF (i_i_ReceiveCmd = lc_i_WaitForCmd) THEN
+				op_i_SendCmd := lc_i_ProdInpos;
+				lp_b_ProdInPos := TRUE;
+			END_IF;
+			//transition
+			l_b_GotoNextState:= (i_i_ReceiveCmd = lc_i_ProdInpos);
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+			lp_b_ProdInPos := TRUE;
+		END_IF;
+		
+	36: //Ende
+		op_i_TransferMode := lc_i_TransferReady;
+		lp_i_State:=0; //Zurück in Grundstellung
+
+	//------------------------------------------------------
+	40: //Produkt eintakten von Seite 2, Drive 2 mit Hub, rückwärts 
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	41: //Hubeinheit nach oben 
+		l_b_AutoLiftOut:= TRUE;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut;
+		
+	42: //Produkt eintakten
+		l_b_AutoDrive2Bw:= l_b_ModeAutoActive AND i_stc_InTransferPar2.b_ReceiveActive AND i_stc_InTransferPar2.b_MoveEnable  AND l_b_LiftOut;
+		//TransferMode eintakten Seite 2
+		op_i_TransferMode := lc_i_TransferReceiveSide2;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND ((NOT i_stc_InTransferPar2.b_ReceiveReq) OR l_fb_TonTransTimeWithoutCheck.o_b_Q);
+		
+	43: //Takt Daten 
+		IF (NOT ip_b_IgnoreData) THEN
+			io_stc_ProdDat:= io_stc_ProdDat2;
+			io_stc_ProdDat2:= io_stc_ProdDatClr;
+		END_IF;
+		//transition
+		op_i_SendCmd := lc_i_ReceiveProd2;
+		l_b_GotoNextState:= TRUE;
+		
+	44: //Hub nach unten
+		IF NOT i_b_ConfigStopProdOnTop THEN
+			l_b_AutoLiftOut := FALSE;
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+		END_IF;
+		
+	45: //Produkt InPos an Logic
+		IF i_b_ConfigExtLogicActive THEN
+			IF (i_i_ReceiveCmd = lc_i_WaitForCmd) THEN
+				op_i_SendCmd := lc_i_ProdInpos;
+				lp_b_ProdInPos := TRUE;
+			END_IF;
+			//transition
+			l_b_GotoNextState:= (i_i_ReceiveCmd = lc_i_ProdInpos);
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+			lp_b_ProdInPos := TRUE;
+		END_IF;
+		
+	46: //Ende
+		op_i_TransferMode := lc_i_TransferReady;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	100:  //Produkt rückwärts austakten Drive 1 mit Hub 
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	101: //Hubeinheit nach oben
+		l_b_AutoLiftOut:= TRUE; 
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut;
+		
+	102: //Produkt austakten
+		l_b_AutoDrive1Bw:= l_b_ModeAutoActive AND i_stc_InTransferPar1.b_ReceiveActive AND i_stc_InTransferPar1.b_MoveEnable AND l_b_LiftOut;
+		//TransferMode austakten Seite 1
+		op_i_TransferMode := lc_i_TransferSendSide1;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND ((NOT i_stc_InTransferPar1.b_ReceiveReq) OR l_fb_TonTransTimeWithoutCheck.o_b_Q);
+		
+	103: //Ende
+		op_i_SendCmd := lc_i_SendProd1;
+		lp_b_ProdInPos := FALSE;
+		lp_b_ExtStationFinished := FALSE;
+		op_i_TransferMode := lc_i_TransferReady;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	110:  //Produkt rückwärts austakten Drive 2 mit Hub 
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	111: //Hubeinheit nach unten
+		l_b_AutoLiftOut:= FALSE; 
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		
+	112: //Produkt austakten
+		l_b_AutoDrive1Bw:= l_b_ModeAutoActive AND i_stc_InTransferPar1.b_ReceiveActive AND i_stc_InTransferPar1.b_MoveEnable AND l_b_LiftIn;
+		//TransferMode austakten Seite 1
+		op_i_TransferMode := lc_i_TransferSendSide1;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND ((NOT i_stc_InTransferPar1.b_ReceiveReq) OR l_fb_TonTransTimeWithoutCheck.o_b_Q);
+		
+	113: //Ende
+		op_i_SendCmd := lc_i_SendProd1;
+		lp_b_ProdInPos := FALSE;
+		lp_b_ExtStationFinished := FALSE;
+		op_i_TransferMode := lc_i_TransferReady;
+		lp_i_State:=0; //Zurück in Grundstellung
+
+	//------------------------------------------------------
+	120:  //Produkt austakten Drive 1 mit Hub 
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	121: //Produkt ausrichten
+		IF i_b_ConfigProdAlignOutfeed AND NOT l_b_ProdAlignAfterStation THEN
+			lp_i_State := 210;
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+		END_IF;
+		
+	122: //Hubeinheit nach unten
+		l_b_AutoLiftOut:= FALSE; 
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		
+	123: //Produkt austakten
+		l_b_AutoDrive2Fw:= l_b_ModeAutoActive AND i_stc_InTransferPar2.b_ReceiveActive AND i_stc_InTransferPar2.b_MoveEnable AND l_b_LiftIn;
+		//TransferMode austakten Seite 2
+		op_i_TransferMode := lc_i_TransferSendSide2;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND ((NOT i_stc_InTransferPar2.b_ReceiveReq) OR l_fb_TonTransTimeWithoutCheck.o_b_Q);
+		
+	124: //Ende
+		op_i_SendCmd := lc_i_SendProd2;
+		lp_b_ProdInPos := FALSE;
+		lp_b_ExtStationFinished := FALSE;
+		op_i_TransferMode := lc_i_TransferReady;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	130:  //Produkt austakten Drive 2 mit Hub 
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	131: //Produkt ausrichten
+		IF i_b_ConfigProdAlignOutfeed AND NOT l_b_ProdAlignAfterStation THEN
+			lp_i_State := 210;
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+		END_IF;
+		
+	132: //Hubeinheit nach oben
+		l_b_AutoLiftOut:= TRUE; 
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut ;
+		
+	133: //Produkt austakten
+		l_b_AutoDrive2Fw:= l_b_ModeAutoActive AND i_stc_InTransferPar2.b_ReceiveActive AND i_stc_InTransferPar2.b_MoveEnable AND l_b_LiftOut;
+		//TransferMode austakten Seite 2
+		op_i_TransferMode := lc_i_TransferSendSide2;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND NOT l_b_ConveyorSensor2Occupied AND ((NOT i_stc_InTransferPar2.b_ReceiveReq) OR l_fb_TonTransTimeWithoutCheck.o_b_Q);
+		
+	134: //Ende
+		op_i_SendCmd := lc_i_SendProd2;
+		lp_b_ProdInPos := FALSE;
+		lp_b_ExtStationFinished := FALSE;
+		op_i_TransferMode := lc_i_TransferReady;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	
+		
+	//------------------------------------------------------
+	200:  //Produkt ausrichten nach dem Eintakten 
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	201: //Hubeinheit nach unten bzw. oben
+		IF i_b_ConfigLiftInfeed THEN
+			l_b_AutoLiftOut:= FALSE;
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		ELSE
+			l_b_AutoLiftOut:= TRUE; 
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut;
+		END_IF;			
+		
+	202: //Produkt ausrichten
+		l_b_VelSlowDrive2:= TRUE;
+		l_b_AutoDrive2Bw:= l_b_ModeAutoActive AND (l_b_LiftIn OR l_b_LiftOut);
+		l_b_ProdAlign := TRUE;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_fb_TonProdAlign.Q;
+	
+	203: //Produkt absetzen
+		IF NOT i_b_ConfigStopProdOnTop THEN
+			l_b_AutoLiftOut:= FALSE;
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		ELSE
+			l_b_AutoLiftOut:= TRUE;
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut;
+		END_IF
+		
+	204: //Produkt InPos an Logic
+		l_b_AutoDrive2Bw:= FALSE;
+		IF i_b_ConfigExtLogicActive THEN
+			IF (i_i_ReceiveCmd = lc_i_WaitForCmd) THEN
+				op_i_SendCmd := lc_i_ProdInpos;
+				lp_b_ProdInPos := TRUE;
+			END_IF;
+			//transition
+			l_b_GotoNextState:= (i_i_ReceiveCmd = lc_i_ProdInpos);
+		ELSE
+			//transition
+			l_b_GotoNextState:= TRUE;
+			lp_b_ProdInPos := TRUE;
+		END_IF;
+		
+	205: //Ende
+		l_b_VelSlowDrive2:= FALSE;
+		l_b_ProdAlign := FALSE;
+		lp_i_State:=0; //Zurück in Grundstellung
+		
+	//------------------------------------------------------
+	210:  //Produkt ausrichten vor dem austakten 
+		l_b_GotoNextState:= l_b_ModeAutoActive;
+		
+	211: //Hubeinheit nach unten bzw. oben
+		IF i_b_ConfigLiftInfeed THEN
+			l_b_AutoLiftOut:= FALSE;
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftIn;
+		ELSE
+			l_b_AutoLiftOut:= TRUE; 
+			//transition
+			l_b_GotoNextState:= l_b_ModeAutoActive AND l_b_LiftOut;
+		END_IF;	
+		
+		
+	212: //Produkt ausrichten
+		l_b_VelSlowDrive2:= TRUE;
+		
+		l_b_AutoDrive2Bw:= l_b_ModeAutoActive AND (l_b_LiftIn OR l_b_LiftOut);
+		l_b_ProdAlign := TRUE;
+		//transition
+		l_b_GotoNextState:= l_b_ModeAutoActive AND l_fb_TonProdAlign.Q;
+		
+	213: //Ende
+		l_b_AutoDrive2Bw := FALSE;
+		l_b_ProdAlign := FALSE;
+		l_b_VelSlowDrive2:= FALSE;
+		IF i_b_ConfigLiftInfeed THEN //je nach konfiguration des Platzes muss in einen anderen Ablauf zurück gesprungen werden
+			CASE l_i_TransSide OF
+				0:  l_b_ProdAlignAfterStation := TRUE;
+					lp_i_State := 0;
+				1: //Seite 1
+					lp_i_State := 102; //Zurück in Automatikablauf austakten
+				2: //Seite 2
+					lp_i_State := 122; //Zurück in Automatikablauf austakten
+			END_CASE
+		ELSE
+			CASE l_i_TransSide OF
+				0:  l_b_ProdAlignAfterStation := TRUE;
+					lp_i_State := 0;
+				1: //Seite 1
+					lp_i_State := 112; //Zurück in Automatikablauf austakten
+				2: //Seite 2
+					lp_i_State := 132; //Zurück in Automatikablauf austakten
+			END_CASE
+		END_IF;
+				
+END_CASE;
+
+
+IF l_b_GotoNextState THEN
+	lp_i_State:=lp_i_State+1;
+END_IF;
+l_b_GotoNextState:=FALSE;
+
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Reset" Id="{4714a5d4-dae3-430b-b5be-5881075ec89b}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Grundstellungsfahrt/Automatik-Reset
+//übergeordnete Überwachungen
+IF l_fb_FxCmdToAutoCycle.o_b_TrgReset THEN
+	//	lp_i_State:=1000; //starte Grundstellungsablauf
+	o_stc_StatusPar.b_InitialPosition := TRUE;
+END_IF
+IF NOT l_fb_FxCmdToAutoCycle.o_b_ResetActive AND (lp_i_State>1000) THEN
+//	lp_i_State:=0; // Schrittkette zurücksetzen
+END_IF
+
+
+//----------------------------------------------------------
+//ST-Schrittkette für Grundstellungsablauf
+l_b_GotoNextState:=FALSE;
+CASE lp_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung->nothing to do...	
+	
+	//------------------------------------------------------
+	1000: //Resetstart erkannt
+		//ruecksetzen.....
+		o_stc_StatusPar.b_InitialPosition := FALSE; //Reset aktiv
+		l_b_GotoNextState:= TRUE;
+
+	1001: 
+		lp_i_State:=1099;
+
+	//------------------------------------------------------
+	1099: //Reset-End - warten, bis Schrittkette zurückgesetzt wird
+		o_stc_StatusPar.b_InitialPosition := TRUE;
+		
+END_CASE
+IF l_b_GotoNextState THEN
+	lp_i_State:=lp_i_State+1;
+END_IF
+l_b_GotoNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_TransferMode" Id="{f0dae148-d002-43c2-a4b7-09e4f90f9d59}">
+      <Implementation>
+        <ST><![CDATA[//TransferMode bedient das TransferPar
+IF op_i_TransferMode < 1 THEN
+	op_i_TransferMode := lc_i_TransferReady;
+END_IF;
+
+//MoveEnable TransferPar
+o_stc_OutTransferPar1.b_MoveEnable:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto;
+o_stc_OutTransferPar2.b_MoveEnable:= NOT i_b_EmergencyStopActiv AND l_b_ModeAuto;
+
+IF i_b_ExtCmdActive THEN
+	op_i_TransferMode := i_i_ExtTransferMode;
+END_IF;
+
+CASE op_i_TransferMode OF
+	1,4,7: //Transfer Ready
+	//Reset TransferPar 1
+	o_stc_OutTransferPar1.b_ReceiveReq := NOT (l_b_ConveyorSensor1Occupied OR l_b_ConveyorSensor2Occupied);
+	o_stc_OutTransferPar1.b_ReceiveActive := FALSE;
+	o_stc_OutTransferPar1.b_SendActive := FALSE;
+	o_stc_OutTransferPar1.b_SendOK := FALSE;
+	//Reset TransferPar 2
+	o_stc_OutTransferPar2.b_ReceiveReq := NOT l_b_ConveyorSensor2Occupied;
+	o_stc_OutTransferPar2.b_ReceiveActive := FALSE;
+	o_stc_OutTransferPar2.b_SendActive := FALSE;
+	o_stc_OutTransferPar2.b_SendOK := FALSE;
+
+	
+	2: //Produkt zur Seite 1 austakten
+	//SET TransferPar 1 send
+	o_stc_OutTransferPar1.b_SendOK := TRUE;
+	o_stc_OutTransferPar1.b_SendActive := l_fb_Drive1.i_ref_b_Bw OR l_fb_Drive1.i_ref_b_Bw;
+	//Transferaktiv
+	IF o_stc_OutTransferPar1.b_SendActive THEN
+		l_b_TransportActive := TRUE;
+	END_IF;
+	
+	3: //Produkt zur Seite 2 austakten
+	//SET TransferPar 2 send
+	o_stc_OutTransferPar2.b_SendOK := TRUE;
+	o_stc_OutTransferPar2.b_SendActive := l_fb_Drive2.i_ref_b_Fw OR l_fb_Drive2.i_ref_b_Fw;
+	//Transferaktiv
+	IF o_stc_OutTransferPar2.b_SendActive THEN
+		l_b_TransportActive := TRUE;
+	END_IF;
+			
+	5: //Produkt von Seite 1 empfangen
+	//SET TransferPar 1 receive
+	o_stc_OutTransferPar1.b_ReceiveReq := TRUE;
+	o_stc_OutTransferPar1.b_ReceiveActive := l_fb_Drive1.i_ref_b_Fw OR l_fb_Drive1.i_ref_b_Fw;
+	//Transferaktiv
+	IF o_stc_OutTransferPar1.b_ReceiveActive THEN
+		l_b_TransportActive := TRUE;
+	END_IF;
+	
+	6: //Produkt von Seite 2 empfangen
+	//SET TransferPar 2 receive
+	o_stc_OutTransferPar2.b_ReceiveReq := TRUE;
+	o_stc_OutTransferPar2.b_ReceiveActive := l_fb_Drive2.i_ref_b_Bw OR l_fb_Drive2.i_ref_b_Bw;
+	//Transferaktiv
+	IF o_stc_OutTransferPar2.b_ReceiveActive THEN
+		l_b_TransportActive := TRUE;
+	END_IF;
+		
+END_CASE;
+
+]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_InDefinition" Id="{b23ca2a4-2438-4ff0-98f2-990550aa29c2}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD M_InDefinition : BOOL]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Phsikalische Inputs auf ValidRef prüfen
+// Sensor Föreder Anfang belegt
+l_fb_Sensor1Occupied(
+	i_ref_b_Signal			:= i_ref_b_ConveyorSensor1Occupied,
+	i_t_DebounceTime		:= ip_t_DelConveyorOccupied,
+	i_ref_stc_MsgControl := o_stc_MessageControl,
+	i_b_SignalNegation	:= i_b_ConfigSensor1NC,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+
+// Sensor Föreder Ende belegt
+l_fb_Sensor2Occupied(
+	i_ref_b_Signal			:= i_ref_b_ConveyorSensor2Occupied, 
+	i_t_DebounceTime		:= ip_t_DelConveyorOccupied,
+	i_ref_stc_MsgControl := o_stc_MessageControl,
+	i_b_SignalNegation	:= i_b_ConfigSensor2NC,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+
+// Signal nur bei geschlossenem Schutz übernehmen
+IF l_b_PeriEnable THEN
+	l_b_ConveyorSensor1Occupied := l_fb_Sensor1Occupied.o_b_Signal;
+	l_b_ConveyorSensor2Occupied := l_fb_Sensor2Occupied.o_b_Signal;
+END_IF
+	
+// Sensor Lift ausgefahren
+l_fb_LiftUp(
+	i_ref_b_Signal			:= i_ref_b_LiftInPosUp, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+
+// Sensor Lift eingefahren
+l_fb_LiftDn(
+	i_ref_b_Signal			:= i_ref_b_LiftInPosDn, 
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{91c9b19e-631b-4954-9f88-06efa4d11c0c}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse
+
+//Anmelden der Items für die externe Kommandierung
+M_RegisterForExtCmd(l_fb_Drive1, 1);
+M_RegisterForExtCmd(l_fb_Drive2, 2);
+M_RegisterForExtCmd(l_fb_LiftCyl, 3);
+M_RegisterForExtCmd(l_fb_LiftMot, 4);
+
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgErr" Id="{01d4f6c3-26aa-4ea3-a289-e681cbaf3469}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+// Daten vorhanden. obwohl Segemnt leer?
+IF NOT l_fb_MessageHasDataNoProduct.P_IsSetUp
+THEN
+	l_fb_MessageHasDataNoProduct.M_SetupErr(
+		i_di_MsgNo				:= 5000,
+		i_str_Text				:= 'Daten vorhanden obwohl Segment leer',
+		i_t_DelayOn				:= ip_t_DelConveyorEmpty,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageHasDataNoProduct(
+	i_b_Activate 		:=	NOT ip_b_IgnoreData
+							AND	l_b_ModeAutoActive
+							AND	NOT (		l_fb_Drive1.i_b_AutoBW
+										OR	l_fb_Drive1.i_b_AutoFW
+									)
+							AND	NOT (		l_fb_Drive2.i_b_AutoBW
+										OR	l_fb_Drive2.i_b_AutoFW
+									)
+							AND	lp_i_State = 0
+							AND	(op_i_TransferMode = lc_i_TransferReady)
+							AND	(		NOT o_b_Place1Occupied
+									AND		io_stc_ProdDat.di_Handle > 0),
+	i_b_Disable				:= ip_b_IgnoreData,
+	i_str_DynWildcard_1	:=	l_fb_Sensor2Occupied.o_str_BMK);
+															
+// keine Daten vorhanden, obwohl Segment belegt?
+IF NOT l_fb_MessageHasProductNoData.P_IsSetUp
+THEN
+	l_fb_MessageHasProductNoData.M_SetupErr(
+		i_di_MsgNo				:= 5001,
+		i_str_Text				:= 'keine Daten vorhanden, obwohl Segment belegt',
+		i_t_DelayOn				:= T#20MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageHasProductNoData(
+	i_b_Activate 		:=	NOT ip_b_IgnoreData
+							AND	l_b_ModeAutoActive
+							AND	lp_i_State = 0
+							AND	(op_i_TransferMode = lc_i_TransferReady)
+							AND	(		o_b_Place1Occupied
+									AND io_stc_ProdDat.di_Handle <= 0),
+	i_b_Disable				:= ip_b_IgnoreData,
+	i_str_DynWildcard_1	:=	l_fb_Sensor2Occupied.o_str_BMK);
+
+// Minimaletransportzeit unterschritten beim eintakten?
+//Wildcard übergeben
+	l_fb_MessageMinTransportTime.M_Delete();
+	l_fb_MessageMinTransportTime.M_SetupErr(
+		i_di_MsgNo				:= 5002,
+		i_str_Text				:= 'Minimaletransportzeit unterschritten beim eintakten',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+
+l_fb_MessageMinTransportTime(
+	i_b_Activate			:=	(NOT l_b_MinTransportTimeOk
+									AND l_b_ConveyorSensor2Occupied
+									AND lp_i_State < 50
+									AND lp_i_State > 0
+									AND (l_b_AutoDrive1Fw
+									OR	l_b_AutoDrive1Bw
+									OR l_b_AutoDrive2Fw
+									OR l_b_AutoDrive2Bw)),
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);		
+															
+// Move Backward angewählt jedoch fehlt die Option Rückwärts austakten?
+IF NOT l_fb_MessageConfigBw.P_IsSetUp
+THEN
+	l_fb_MessageConfigBw.M_SetupErr(
+		i_di_MsgNo				:= 5003,
+		i_str_Text				:= 'Move Backward angewählt jedoch fehlt die Option Rückwärts austakten',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageConfigBw(
+	i_b_Activate 		:=		NOT i_b_OptionBackward
+							AND		i_b_MoveBw,
+	i_str_DynWildcard_1	:=	l_fb_Sensor2Occupied.o_str_BMK);
+															
+// Maximale Transportzeit ist < Minimaletransportzeit
+IF NOT l_fb_MessageTransportTime.P_IsSetUp
+THEN
+	l_fb_MessageTransportTime.M_SetupErr(
+		i_di_MsgNo				:= 5004,
+		i_str_Text				:= 'Maximale Transportzeit ist <= Minimaletransportzeit',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageTransportTime(
+	i_b_Activate 		:= ip_t_MaxTransportTime < ip_t_MinTransportTime,
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+
+// Timeout motorischer Hub ausfahren 
+IF NOT l_fb_MessageTimeOutHubMotOut.P_IsSetUp
+THEN
+	l_fb_MessageTimeOutHubMotOut.M_SetupErr(
+		i_di_MsgNo				:= 5006,
+		i_str_Text				:= 'Timeout motorischer Hub ausfahren',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageTimeOutHubMotOut(
+	i_b_Activate 			:=			l_fb_LiftMot.o_b_MovementTimedOut
+								AND 	l_fb_LiftMot.i_b_AutoFw
+								AND NOT l_fb_TonLiftOut.Q,
+	i_str_DynWildcard_1	:= l_fb_LiftUp.o_str_BMK);
+
+// Timeout motorischer Hub einfahren 
+IF NOT l_fb_MessageTimeOutHubMotIn.P_IsSetUp
+THEN
+	l_fb_MessageTimeOutHubMotIn.M_SetupErr(
+		i_di_MsgNo				:= 5007,
+		i_str_Text				:= 'Timeout motorischer Hub einfahren',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageTimeOutHubMotIn(
+	i_b_Activate			:=			l_fb_LiftMot.o_b_MovementTimedOut
+								AND 	l_fb_LiftMot.i_b_AutoFw
+								AND NOT l_fb_TonLiftIn.Q,
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+
+// Timeout motorischer Hub beide Endlagen belegt 
+IF NOT l_fb_MessageTimeOutHubMotInOut.P_IsSetUp
+THEN
+	l_fb_MessageTimeOutHubMotInOut.M_SetupErr(
+		i_di_MsgNo				:= 5008,
+		i_str_Text				:= 'Timeout motorischer Hub beide Endlagen belegt',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageTimeOutHubMotInOut(
+	i_b_Activate		:=		l_fb_LiftMot.o_b_MovementTimedOut
+							AND	l_fb_TonLiftIn.Q
+							AND	l_fb_TonLiftOut.Q,
+	i_str_DynWildcard_1	:= l_fb_Sensor1Occupied.o_str_BMK,
+	i_str_DynWildcard_2	:= l_fb_Sensor2Occupied.o_str_BMK);
+
+// Daten wurden auf dem Platz gelöscht 
+IF NOT l_fb_MessageDeleteData.P_IsSetUp
+THEN
+	l_fb_MessageDeleteData.M_SetupErr(
+		i_di_MsgNo				:= 5005,
+		i_str_Text				:= 'Daten wurden auf dem Platz gelöscht',
+		i_t_DelayOn				:= T#500MS,
+		i_t_DelayOff			:= T#0MS,
+		i_b_RequestReset		:= FALSE,
+		i_b_AckInHandMode		:= FALSE,
+		i_str_WildCard			:= '',
+		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+END_IF
+
+l_fb_MessageDeleteData(
+	i_b_Activate 		:= l_b_ErrDatenGeloescht,
+	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
+														]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgWarn" Id="{a4dba000-08ae-4cf3-9283-7166af599931}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Warning Messages beschalten und setzen
+METHOD PROTECTED M_MsgWarn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Warnungen ---
+// Produktentnahme quittieren
+//IF NOT l_fb_MessageRemoveProdAck.P_IsSetUp
+//THEN
+//	l_fb_MessageRemoveProdAck.M_SetupWarn(
+//		i_di_MsgNo				:= 533,
+//		i_str_Text				:= 'Produktentnahme quittieren',
+//		i_t_DelayOn				:= T#0MS,
+//		i_t_DelayOff			:= T#0MS,
+//		i_str_WildCard			:= F_BuildWcString(
+//									i_str_Wildcard1	:= l_str_BMKSensor1,
+//									i_str_Wildcard2	:= l_str_BMKSensor2,
+//									i_str_Wildcard3	:= '',
+//									i_str_Wildcard4	:= '',
+//									i_str_Wildcard5	:= '',
+//									i_str_Wildcard6	:= '',
+//									i_str_Wildcard7	:= '',
+//									i_str_Wildcard8	:= ''),
+//		i_e_SignalMode			:= E_FxCompMsgSignalMode.None,
+//		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+//END_IF
+//
+//l_fb_MessageRemoveProdAck(	i_b_Activate := l_b_OpModeValid AND l_b_WaitForQuitt);
+;]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

@@ -369,17 +369,26 @@ l_fb_TofConveyorEmpty(IN:= l_b_ConveyorSensor1Occupied OR l_b_ConveyorSensor2Occ
 
 //Sollgeschwindigkeit übergeben
 //Antrieb 1
-IF l_b_VelSlowDrive1 THEN
-	l_i_VelDrive1 := ip_i_VelSlowDrive1;
+IF l_fb_Drive1.o_i_ExtCmdVel > 0 THEN
+	l_i_VelDrive1 := l_fb_Drive1.o_i_ExtCmdVel;
 ELSE
-	l_i_VelDrive1 := ip_i_VelDrive1;
-END_IF;
+	IF l_b_VelSlowDrive1 THEN
+		l_i_VelDrive1 := ip_i_VelSlowDrive1;
+	ELSE
+		l_i_VelDrive1 := ip_i_VelDrive1;
+	END_IF;
+END_IF
+
 //Antrieb 2
-IF l_b_VelSlowDrive2 THEN
-	l_i_VelDrive2 := ip_i_VelSlowDrive2;
+IF l_fb_Drive2.o_i_ExtCmdVel > 0 THEN
+	l_i_VelDrive2 := l_fb_Drive2.o_i_ExtCmdVel;
 ELSE
-	l_i_VelDrive2 := ip_i_VelDrive2;
-END_IF;
+	IF l_b_VelSlowDrive2 THEN
+		l_i_VelDrive2 := ip_i_VelSlowDrive2;
+	ELSE
+		l_i_VelDrive2 := ip_i_VelDrive2;
+	END_IF;
+END_IF
 
 //Palette ausgerichtet
 l_fb_TonProdAlign(IN:= l_b_ProdAlign, PT:= ip_t_DelAlignTime);
@@ -616,7 +625,7 @@ l_fb_LiftCyl(
 	i_b_DisableOut					:= , 
 	i_b_DisableIn					:= , 
 	i_b_CheckEndPos					:= l_b_AutoActive OR o_stc_StatusPar.b_ResetActive, 
-	i_e_CheckMode					:= , 
+	i_e_CheckMode					:= ,  
 	ip_t_DelEndPos					:= ip_t_DelLiftInPos, 
 	ip_t_TimeOutEndPos				:= , 
 	ip_t_TimeOutCyclicMonitoring 	:= ip_t_TimeOutCyclicMonitoring,
@@ -2152,11 +2161,13 @@ THEN
 END_IF
 
 l_fb_MessageHasDataNoProduct(
-	i_b_Activate		:=		l_b_ModeAutoActive
+	i_b_Activate		:=	NOT ip_b_IgnoreData
+							AND	l_b_ModeAutoActive
 							AND (lp_i_State = 0)
 							AND	(op_i_TransferMode = lc_i_TransferReady)
 							AND	(		NOT	o_b_Place1Occupied
 									AND		io_stc_ProdDat.di_Handle > 0),
+	i_b_Disable			:= ip_b_IgnoreData,
 	i_str_DynWildcard_1	:= l_fb_Sensor2Occupied.o_str_BMK);
 															
 // keine Daten vorhanden, obwohl Segment belegt?
@@ -2174,11 +2185,13 @@ THEN
 END_IF
 
 l_fb_MessageHasProductNoData(
-	i_b_Activate 		:=		l_b_ModeAutoActive
+	i_b_Activate 		:=	NOT ip_b_IgnoreData
+							AND	l_b_ModeAutoActive
 							AND	(lp_i_State = 0)
 							AND	(op_i_TransferMode = lc_i_TransferReady)
 							AND	(		o_b_Place1Occupied
 									AND io_stc_ProdDat.di_Handle <= 0),
+	i_b_Disable			:= ip_b_IgnoreData,
 	i_str_DynWildcard_1	:=	l_fb_Sensor2Occupied.o_str_BMK);
 															
 // Minimaletransportzeit unterschritten beim eintakten?
@@ -2339,7 +2352,7 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftWeiche.A_General">
-      <LineId Id="2" Count="71" />
+      <LineId Id="74" Count="80" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftWeiche.A_Init">
@@ -2355,8 +2368,7 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftWeiche.A_ItemHubCyl">
-      <LineId Id="2" Count="47" />
-      <LineId Id="51" Count="12" />
+      <LineId Id="64" Count="60" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="GftWeiche.A_ItemHubMot">
@@ -2389,7 +2401,7 @@ METHOD PROTECTED M_MsgWarn : BOOL
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftWeiche.M_MsgErr">
-      <LineId Id="3" Count="163" />
+      <LineId Id="169" Count="167" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="GftWeiche.M_MsgWarn">

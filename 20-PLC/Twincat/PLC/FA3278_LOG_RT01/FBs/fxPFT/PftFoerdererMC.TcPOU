@@ -173,10 +173,6 @@ VAR
 	 l_stc_ItemInfDrive		: stc_FxCompItemInfo;	// Item Info Antrieb Förderer
 	 {attribute 'OPC.UA.DA' := '1'}
 	 l_stc_ItemInfStopper	: stc_FxCompItemInfo;	// Item Info Stopper
-	 
-	 l_b_Fw							   :BOOL;			// "Antrieb vorwärts"
-	 l_b_Bw							   :BOOL;			// "Antrieb rückwärts"
-
 END_VAR
 
 //Kommandos externe Logik
@@ -273,9 +269,7 @@ IF o_stc_StatusPar.b_ResetActive THEN
 	lp_i_State:= 0;						
 END_IF;
 
-IF i_b_ExtCmdActive THEN 
-	o_stc_StatusPar.b_InitialPosition := TRUE;
-END_IF
+o_stc_StatusPar.b_InitialPosition:=TRUE; //todo
 
 l_fb_STonMinTransTime.i_b_Rst := FALSE;
 
@@ -353,8 +347,8 @@ l_fb_DriveMc1(
 	i_b_AutoActive		:= , 
 	i_b_AutoFW			:= , 
 	i_b_AutoBW			:= , 
-	i_ref_b_Fw			:= l_b_Fw, 
-	i_ref_b_Bw			:= l_b_Bw,
+	i_ref_b_Fw			:= , 
+	i_ref_b_Bw			:= ,
 	i_b_DisableFW		:= , 
 	i_b_DisableBW		:= , 
 	i_ref_b_DriveOK		:= , 
@@ -369,8 +363,8 @@ l_fb_DriveMc1(
 	io_ref_stc_MessageControl	:= o_stc_MessageControl);
 	
 //Ansteuerung Interroll MultiControl
-IF l_b_Fw OR l_b_Bw THEN
-	IF (l_b_Bw AND NOT i_b_ConfigDriveRotationInvers) OR (l_b_Fw AND i_b_ConfigDriveRotationInvers) THEN
+IF l_fb_DriveMc1.i_ref_b_Fw OR l_fb_DriveMc1.i_ref_b_Bw THEN
+	IF (l_fb_DriveMc1.i_ref_b_Bw AND NOT i_b_ConfigDriveRotationInvers) OR (l_fb_DriveMc1.i_ref_b_Fw AND i_b_ConfigDriveRotationInvers) THEN
 		o_si_McConveyorDriveSpeed := INT_TO_SINT (l_i_Vel * (-1));
 	ELSE
 		o_si_McConveyorDriveSpeed := INT_TO_SINT(l_i_Vel);
@@ -944,7 +938,7 @@ l_fb_MsgErrDeleteData(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftFoerdererMC.A_Init">
-      <LineId Id="2" Count="49" />
+      <LineId Id="52" Count="47" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftFoerdererMC.A_InterfaceLogic">
@@ -952,7 +946,7 @@ l_fb_MsgErrDeleteData(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftFoerdererMC.A_ItemDrive">
-      <LineId Id="2" Count="44" />
+      <LineId Id="47" Count="44" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftFoerdererMC.A_ItemStopper">

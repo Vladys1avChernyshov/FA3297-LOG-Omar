@@ -1,0 +1,607 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="GftServoStapelstation" Id="{f2d03ee1-1f00-41e7-8dee-f90e0942b9b1}" SpecialFunc="None">
+    <Declaration><![CDATA[//----------------------------------------------------------
+// Funktionsbaustein für Baugruppe "Stapelstation"
+//
+FUNCTION_BLOCK GftServoStapelstation EXTENDS FxComponent_V3
+
+VAR_IN_OUT
+	 io_b_StationFinished           :BOOL;			//Station fertig
+	 io_stc_ProdDat                 :stc_ProdData;
+	 io_fb_AxisKlemmung					:AXIS_REF;
+	 io_fb_AxisZustellEH					:AXIS_REF;
+END_VAR
+
+VAR_INPUT
+	i_stc_ConfigAxis_Klemmung				:stc_FxNCSettings;	//Konfiguration Servoachse 
+	i_stc_ConfigAxis_ZustellEH				:stc_FxNCSettings;	//Konfiguration Servoachse 
+	i_b_StationActive              :BOOL;			//zentrieren active/inactive
+	i_b_StationStart               :BOOL;			//Start Station, Freigabe zur Bearbeitung von Fördermodul
+	i_b_ProdFinished               :BOOL;			//Palettierung abgeschlossen, Freigabe zum Freifahren
+	i_b_BsRelaisScannerOk          :BOOL;			//Bedienerschutz Scanner unterbrochen, Druckluft abgeschaltet
+	i_b_AxisShowIbnMode			:BOOL := FALSE; //Zeigt IBN-Modus auf Oberfläche an
+	i_i_HandFuncNoStart					:INT;		//Nummer der Handfunktion zur Ansteuerung der Funktion "Vorwärts" (nHandFuncNo+1 steuert die Funktion "Rückwärts") 
+	i_i_Auftragsstatus					:INT;		//Status von Auftragssteuerung
+	
+	i_ref_b_HozFormatInPosGross			:REFERENCE TO BOOL;		//Sensor Klemmung ist auf
+	i_ref_b_HozFormatInPosKlein			:REFERENCE TO BOOL;		//Sensor Klemmung ist zu	
+	i_ref_b_VtkStopperInPosOben			:REFERENCE TO BOOL;		//Sensor Stopper ist auf
+	i_ref_b_VtkStopperInPosUnten		:REFERENCE TO BOOL;		//Sensor Stopper ist zu
+	i_ref_b_HozFormatGross				:REFERENCE TO BOOL;		//Klemmung auf fahren
+	i_ref_b_HozFormatKlein				:REFERENCE TO BOOL;		//Klemmung zu fahren
+	i_ref_b_VtkStopperAuf				:REFERENCE TO BOOL;		//Stopper auf fahren
+	i_ref_b_VtkStopperAb				:REFERENCE TO BOOL;		//Stopper runter fahren
+	i_b_BedienerschutzGeschlossen		:BOOL;				
+	i_b_DruckBedienerschutzOk			:BOOL;
+	i_b_ReleaseBrakeHoz					:BOOL;			//Bremse  SOE Servoachse lösen Hoz Format
+	i_b_ReleaseBrakeVtk					:BOOL;			//Bremse  SOE Servoachse lösen Vtk Zustelleinheit
+
+END_VAR
+VAR_INPUT PERSISTENT	
+	{attribute 'OPC.UA.DA' := '1'}
+	ip_t_DelTimeout	:TIME := T#5S;  
+	ip_t_DeCylInPos	:TIME := T#50MS;
+
+	{attribute 'pingroup' := 'Achsen Softwareendlagen'}
+	ip_lr_AxisClampingMax		:LREAL;					//Softwarendschalter Max für die l_fb_ServoKlemmung
+	{attribute 'pingroup' := 'Achsen Softwareendlagen'}
+	ip_lr_AxisClampingMin		:LREAL;					//Softwarendschalter Min für die l_fb_ServoKlemmung
+	{attribute 'pingroup' := 'Achsen Softwareendlagen'}
+	ip_lr_AxisDeliveryMax		:LREAL;					//Softwarendschalter Max für die l_fb_ServoZustellEh
+	{attribute 'pingroup' := 'Achsen Softwareendlagen'}
+	ip_lr_AxisDeliveryMin		:LREAL;					//Softwarendschalter Min für die l_fb_ServoZustellEh
+
+END_VAR
+
+VAR_OUTPUT
+	o_stc_itemInfFormat			:stc_FxCompItemInfo;	
+	o_stc_itemInfStopper			:stc_FxCompItemInfo;
+	o_b_AxisClampingBrakeReleased	: BOOL;	//Servoachse Klemmung Bremse gelöst
+	o_b_AxisZustellEHBrakeReleased	: BOOL;	//Servoachse Zustell Einheit Bremse gelöst
+END_VAR
+VAR PERSISTENT
+	l_i_State						:INT;
+	 ip_di_OverrideHand				: DINT := 25;		//Override im Handbetrieb
+	 ip_di_OverrideAuto				: DINT := 50;		//Override im Automatikbetrieb
+END_VAR
+VAR
+	l_fb_FxCmdToAutoCycle			: FxCmdToAutoCycle_V4;
+	l_fb_Stopper					: FxCompItemCylinder_V5;
+	l_fb_ServoZustellEh				: FxCompItemAxisNC_V4_mod;
+	l_fb_ServoKlemmung				: FxCompItemAxisNC_V4_mod;
+	l_fb_Formatverstellung			: FxCompItemCylinder_V5;
+	
+	l_fb_HozFormatGross				: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_HozFormatKlein				: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_VtkStopperAuf				: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	l_fb_VtkStopperAb				: FxIWithBmk_V1;	//erzeugt lokale Variable und BMK aus reference Variable
+	
+	l_b_AutoActive					:BOOL;
+	l_b_GoToNextState				:BOOL;	
+	l_b_AutoKlemmGreiferAuf			:BOOL := TRUE; 
+	l_b_HozKlemmGreiferOffen		:BOOL;
+	l_b_HozKlemmGreiferGeschlossen	:BOOL;	
+	l_b_AutoStopperAuf				:BOOL;	
+	l_b_VtkStopperOben				:BOOL;
+	l_b_VtkStopperUnten				:BOOL;	
+	l_b_HozFormatInPosKlein			:BOOL;
+	l_b_HozFormatInPosGross			:BOOL;
+	l_b_ZustellHubKlemmungAuf		:BOOL;		//Zustelleinheit Klemmung lösen
+	
+	l_b_ResetWait					:BOOL;
+	l_b_ResetOk						:BOOL;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//----------------------------------------------------------
+//Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+M_InDefinition();
+A_General();
+A_Init();
+A_ItemKlemmung();
+A_ItemStopper();
+A_ItemZustellEh();
+A_ItemFormat();
+IF NOT i_b_ExtCmdActive THEN
+	A_SFC_Reset();
+END_IF;]]></ST>
+    </Implementation>
+    <Folder Name="_Protected" Id="{45c00bf1-d3b3-45f5-bbd6-07dfc1a58bff}" />
+    <Folder Name="Items" Id="{0eb7f422-550b-47f8-aac0-5557e990f92f}" />
+    <Action Name="A_General" Id="{6a802b63-a93f-44b4-a529-549d0e0b4391}">
+      <Implementation>
+        <ST><![CDATA[l_fb_FxCmdToAutoCycle(
+	i_stc_ControlPar:= l_stc_ControlPar, 
+	i_stc_StatusPar:= o_stc_StatusPar, 
+	i_i_HandFuncNoStart:= 1, 
+	i_b_ModeSingle:= , 
+	i_b_CmdCycleStep:= , 
+	i_b_CmdAutoStop:= , 
+	i_b_CmdResetStop:= , 
+	i_b_Disable:= , 
+	o_b_AutoActive=> l_b_AutoActive, 
+	o_b_AutoCycleActive=> o_stc_StatusPar.b_AutoCycleActive, 
+	o_b_ResetActive=> o_stc_StatusPar.b_ResetActive, 
+	o_b_TrgAutoCycle=> , 
+	o_b_TrgAutoCycleStart=> , 
+	o_b_TrgAutoCycleStop=> , 
+	o_b_TrgReset=> , 
+	o_b_TrgResetStart=> , 
+	o_b_TrgResetStop=> );
+	
+//Betriebsmodus angewählt
+l_b_OpModeValid := l_stc_ControlPar.stc_SysInfo.b_ModeHand OR l_stc_ControlPar.stc_SysInfo.b_ModeAuto;]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_Init" Id="{f6db930d-b8b5-4027-81ae-81470d66ea2f}">
+      <Implementation>
+        <ST><![CDATA[
+//Reset ? (todo, noch unklar was hier passieren soll)
+//IF o_stc_StatusPar.b_ResetActive THEN
+	//nState:= 0;						
+//END_IF;
+
+//StatusPar.InitialPosition := m_Zentrier1Auf AND m_Zentrier2Auf;
+
+IF i_b_ExtCmdActive THEN 
+	o_stc_StatusPar.b_InitialPosition := TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemFormat" Id="{675e1732-9fb1-4df8-bd92-70e944823f43}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[	//Eingangsdefiniton für die Abfrage Zylinder eingefahren
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[1].i_ref_b_Signal REF= i_ref_b_HozFormatInPosGross;//Abfrage Lift unten	
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[2].M_AND();
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[2].M_NOT();
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[2].i_ref_b_Signal REF= i_ref_b_HozFormatInPosKlein;//Abfrage Lift oben	
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[3].M_AND();
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[3].i_ref_b_Signal REF= i_ref_b_HozFormatGross; //Ventil:Zylinder einfahren
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[4].M_AND();
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[4].M_NOT();
+	l_fb_Formatverstellung.i_a_fb_InputPosIn[4].i_ref_b_Signal REF= i_ref_b_HozFormatKlein;//Ventil: Zylinder ausfahren
+	
+	//Eingangsdefiniton für die Abfrage Zylinder ausgefahren
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[1].i_ref_b_Signal REF= i_ref_b_HozFormatInPosKlein;	//Abfrage Lift oben	
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[2].M_AND();
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[2].M_NOT();
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_HozFormatInPosGross;	//Abfrage Lift unten	
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[3].M_AND();
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[3].i_ref_b_Signal REF= i_ref_b_HozFormatKlein;//Ventil: Zylinder ausfahren	
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[4].M_AND();
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[4].M_NOT();
+	l_fb_Formatverstellung.i_a_fb_InputPosOut[4].i_ref_b_Signal REF= i_ref_b_HozFormatGross; //Ventil:Zylinder einfahren
+
+
+//Formatverstellung
+l_fb_Formatverstellung(
+	io_ref_stc_MessageControl:= o_stc_MessageControl, 
+	o_stc_ItemInfo=> o_stc_itemInfFormat, 
+	o_str_Diag=> , 
+	i_str_ReplacementBMK:= , 
+	i_i_HandFuncNoStart:= i_i_HandFuncNoStart + 4, 
+	i_b_ModeSingle:= , 
+	i_b_ModeContinuousSelfHolding:= , 
+	i_b_AutoActive:= l_b_AutoActive, 
+	i_b_AutoOut:= , 
+	i_b_AutoIn:= , 
+	i_ref_b_MoveOut:= i_ref_b_HozFormatKlein, 
+	i_ref_b_MoveIn:= i_ref_b_HozFormatGross, 
+	i_a_fb_InputPosIn:= , 
+	i_a_fb_InputPosOut:= , 
+	i_b_DisableOut:= , 
+	i_b_DisableIn:= , 
+	i_b_CheckEndPos:= l_b_AutoActive OR o_stc_StatusPar.b_ResetActive, 
+	i_e_CheckMode:=, 
+	ip_t_DelEndPos:= T#50MS, 
+	ip_t_TimeOutEndPos:= ip_t_DelTimeout, 
+	ip_t_TimeOutCyclicMonitoring:= , 
+	ip_t_DelayCyclicMonitoring:= , 
+	ip_t_RefillPulse:= , 
+	ip_t_DelFillOK:= , 
+	ip_t_FillUndefPulse:= T#0MS, 
+	ip_t_FillUndefPause:= , 
+	o_b_InPosOut=> l_b_HozFormatInPosKlein, 
+	o_b_InPosIn=> l_b_HozFormatInPosGross);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemKlemmung" Id="{451cbadc-7948-45c2-93f0-f365c3a223dd}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[//Servo Klemmantrieb
+
+l_fb_ServoKlemmung(
+	//Eingänge
+	io_ref_stc_MessageControl:= o_stc_MessageControl, 	
+	i_str_ReplacementBMK:= i_str_ReplacementBMK, 
+	io_fb_Axis:= io_fb_AxisKlemmung, 
+	i_stc_Config:= i_stc_ConfigAxis_Klemmung, 
+	i_b_ShowIBNMode:= i_b_AxisShowIbnMode, 
+	i_ref_b_RefSensor:= , 
+	i_b_TestMode:= , 
+	i_b_AutoActive:= l_b_AutoActive, 
+	i_b_AutoStopAxis:= , 
+	i_b_AutoMovePosAbs:= , 
+	i_i_BlendingMoveAbs:= , 
+	i_b_AutoMovePosRel:= , 
+	i_b_AutoMoveRef:= , 
+	i_b_AutoMoveFWD:= , 
+	i_b_AutoMoveBWD:= , 
+	i_b_JogForward:= , 
+	i_b_JogBackard:= , 
+	i_by_RefMode:= 1, 
+	i_b_EncRefMode:= , 
+	i_by_RefSearchDirection:= , 
+	i_lr_RefPosition:= , 
+	i_lr_RefMoveBack:= , 
+	i_b_EnablePower:= l_stc_ControlPar.b_PeriEnable, 
+	i_b_Enable:= , 
+	i_b_EnablePos:= l_b_OpModeValid, 
+	i_b_EnableNeg:= l_b_OpModeValid, 
+	i_i_OverrideExt:= , 
+	i_di_OverrideHand:= ip_di_OverrideHand, 
+	i_di_OverrideAuto:= ip_di_OverrideAuto, 
+	i_b_SetOverrideFromExt:= , 
+	i_b_HandMovePos:= , 
+	i_lr_PosModePosAbs:= , 
+	i_lr_PosModePosRel:= , 
+	i_b_MoveParamMode:= , 
+	i_lr_PosModeVel:= , 
+	i_lr_PosModeAcc:= , 
+	i_lr_PosModeDec:= , 
+	i_lr_PosModeJerk:= , 
+	i_t_VzPowerOff:= , 
+	i_t_VzPowerOn:= , 
+	i_b_ErrorMsgInactive:= , 
+	i_b_AxisInGroupPowerStatus:= , 
+	i_b_IBNModeActive:= , 
+	i_b_ReleaseBrake:= i_b_ReleaseBrakeHoz,
+	i_b_WriteValuePosAbsolut:= ,
+	ip_lr_EncSoftEndMin:= ip_lr_AxisClampingMin, 
+	ip_lr_EncSoftEndMax:= ip_lr_AxisClampingMax, 
+	ip_lr_EncOffset:= , 
+	//Ausgänge
+	o_stc_ItemInfo=> , 
+	o_str_Diag=> , 
+	o_stc_AxInf=> , 
+	o_b_HasRef=> , 
+	o_b_Ready=> , 
+	o_b_InPos=> , 
+	o_b_Stopped=> , 
+	o_b_MovePosDone=> , 
+	o_b_OnPath=> , 
+	o_b_IBNModeActive=> , 
+	o_lr_ActPos=> , 
+	o_lr_ActVel=> , 
+	o_lr_FoundPos=> , 
+	o_dw_ErrID=> ,
+	o_b_BrakeReleased=> o_b_AxisClampingBrakeReleased);
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemStopper" Id="{bdee6770-4d87-493b-ad5e-0e92c8aad4e2}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[	//Eingangsdefiniton für die Abfrage Zylinder eingefahren
+	l_fb_Stopper.i_a_fb_InputPosIn[1].i_ref_b_Signal REF= i_ref_b_VtkStopperInPosOben;//Abfrage Lift unten	
+	l_fb_Stopper.i_a_fb_InputPosIn[2].M_AND();
+	l_fb_Stopper.i_a_fb_InputPosIn[2].M_NOT();
+	l_fb_Stopper.i_a_fb_InputPosIn[2].i_ref_b_Signal REF= i_ref_b_VtkStopperInPosUnten;//Abfrage Lift oben	
+	l_fb_Stopper.i_a_fb_InputPosIn[3].M_AND();
+	l_fb_Stopper.i_a_fb_InputPosIn[3].i_ref_b_Signal REF= i_ref_b_VtkStopperAuf; //Ventil:Zylinder einfahren
+	l_fb_Stopper.i_a_fb_InputPosIn[4].M_AND();
+	l_fb_Stopper.i_a_fb_InputPosIn[4].M_NOT();
+	l_fb_Stopper.i_a_fb_InputPosIn[4].i_ref_b_Signal REF= i_ref_b_VtkStopperAb;//Ventil: Zylinder ausfahren
+	
+	//Eingangsdefiniton für die Abfrage Zylinder ausgefahren
+	l_fb_Stopper.i_a_fb_InputPosOut[1].i_ref_b_Signal REF= i_ref_b_VtkStopperInPosUnten;	//Abfrage Lift oben	
+	l_fb_Stopper.i_a_fb_InputPosOut[2].M_AND();
+	l_fb_Stopper.i_a_fb_InputPosOut[2].M_NOT();
+	l_fb_Stopper.i_a_fb_InputPosOut[2].i_ref_b_Signal REF= i_ref_b_VtkStopperInPosOben;	//Abfrage Lift unten	
+	l_fb_Stopper.i_a_fb_InputPosOut[3].M_AND();
+	l_fb_Stopper.i_a_fb_InputPosOut[3].i_ref_b_Signal REF= i_ref_b_VtkStopperAb;//Ventil: Zylinder ausfahren	
+	l_fb_Stopper.i_a_fb_InputPosOut[4].M_AND();
+	l_fb_Stopper.i_a_fb_InputPosOut[4].M_NOT();
+	l_fb_Stopper.i_a_fb_InputPosOut[4].i_ref_b_Signal REF= i_ref_b_VtkStopperAuf; //Ventil:Zylinder einfahren
+
+
+//Stopper
+l_fb_Stopper(
+	io_ref_stc_MessageControl:= o_stc_MessageControl, 
+	o_stc_ItemInfo=> o_stc_itemInfStopper, 
+	o_str_Diag=> , 
+	i_str_ReplacementBMK:= , 
+	i_i_HandFuncNoStart:= i_i_HandFuncNoStart + 2, 
+	i_b_ModeSingle:= , 
+	i_b_ModeContinuousSelfHolding:= , 
+	i_b_AutoActive:= l_b_AutoActive, 
+	i_b_AutoOut:= , 
+	i_b_AutoIn:= , 
+	i_ref_b_MoveOut:= i_ref_b_VtkStopperAb, 
+	i_ref_b_MoveIn:= i_ref_b_VtkStopperAuf, 
+	i_a_fb_InputPosIn:= , 
+	i_a_fb_InputPosOut:= , 
+	i_b_DisableOut:= , 
+	i_b_DisableIn:= , 
+	i_b_CheckEndPos:= l_b_AutoActive OR o_stc_StatusPar.b_ResetActive, 
+	i_e_CheckMode:=, 
+	ip_t_DelEndPos:= T#50MS, 
+	ip_t_TimeOutEndPos:= ip_t_DelTimeout, 
+	ip_t_TimeOutCyclicMonitoring:= , 
+	ip_t_DelayCyclicMonitoring:= , 
+	ip_t_RefillPulse:= , 
+	ip_t_DelFillOK:= , 
+	ip_t_FillUndefPulse:= T#0MS, 
+	ip_t_FillUndefPause:= , 
+	o_b_InPosOut=> l_b_VtkStopperUnten, 
+	o_b_InPosIn=> l_b_VtkStopperOben);]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_ItemZustellEh" Id="{ad43f644-e617-43fd-a164-d86f3dce2ffa}" FolderPath="Items\">
+      <Implementation>
+        <ST><![CDATA[//Zustelleinheit
+
+l_fb_ServoZustellEh(
+	//Eingänge
+	io_ref_stc_MessageControl:= o_stc_MessageControl, 	
+	i_str_ReplacementBMK:= i_str_ReplacementBMK, 
+	io_fb_Axis:= io_fb_AxisZustellEH, 
+	i_stc_Config:= i_stc_ConfigAxis_ZustellEH, 
+	i_b_ShowIBNMode:= i_b_AxisShowIbnMode, 
+	i_ref_b_RefSensor:= , 
+	i_b_TestMode:= , 
+	i_b_AutoActive:= l_b_AutoActive, 
+	i_b_AutoStopAxis:= , 
+	i_b_AutoMovePosAbs:= , 
+	i_i_BlendingMoveAbs:= , 
+	i_b_AutoMovePosRel:= , 
+	i_b_AutoMoveRef:= , 
+	i_b_AutoMoveFWD:= , 
+	i_b_AutoMoveBWD:= , 
+	i_b_JogForward:= , 
+	i_b_JogBackard:= , 
+	i_by_RefMode:= 1, 
+	i_b_EncRefMode:= , 
+	i_by_RefSearchDirection:= , 
+	i_lr_RefPosition:= , 
+	i_lr_RefMoveBack:= , 
+	i_b_EnablePower:= l_stc_ControlPar.b_PeriEnable, 
+	i_b_Enable:= , 
+	i_b_EnablePos:= l_b_OpModeValid, 
+	i_b_EnableNeg:= l_b_OpModeValid, 
+	i_i_OverrideExt:= , 
+	i_di_OverrideHand:= ip_di_OverrideHand, 
+	i_di_OverrideAuto:= ip_di_OverrideAuto, 
+	i_b_SetOverrideFromExt:= , 
+	i_b_HandMovePos:= , 
+	i_lr_PosModePosAbs:= , 
+	i_lr_PosModePosRel:= , 
+	i_b_MoveParamMode:= , 
+	i_lr_PosModeVel:= , 
+	i_lr_PosModeAcc:= , 
+	i_lr_PosModeDec:= , 
+	i_lr_PosModeJerk:= , 
+	i_t_VzPowerOff:= , 
+	i_t_VzPowerOn:= , 
+	i_b_ErrorMsgInactive:= , 
+	i_b_AxisInGroupPowerStatus:= , 
+	i_b_IBNModeActive:= , 
+	i_b_ReleaseBrake:= i_b_ReleaseBrakeVtk,
+	i_b_WriteValuePosAbsolut:= ,
+	ip_lr_EncSoftEndMin:= ip_lr_AxisDeliveryMin, 
+	ip_lr_EncSoftEndMax:= ip_lr_AxisDeliveryMax, 
+	ip_lr_EncOffset:= , 
+	//Ausgänge
+	o_stc_ItemInfo=> , 
+	o_str_Diag=> , 
+	o_stc_AxInf=> , 
+	o_b_HasRef=> , 
+	o_b_Ready=> , 
+	o_b_InPos=> , 
+	o_b_Stopped=> , 
+	o_b_MovePosDone=> , 
+	o_b_OnPath=> , 
+	o_b_IBNModeActive=> , 
+	o_lr_ActPos=> , 
+	o_lr_ActVel=> , 
+	o_lr_FoundPos=> , 
+	o_dw_ErrID=> ,
+	o_b_BrakeReleased=> o_b_AxisZustellEHBrakeReleased);
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="A_SFC_Reset" Id="{04ba64fb-15c7-4150-8346-e352cc1c9fbd}">
+      <Implementation>
+        <ST><![CDATA[//----------------------------------------------------------
+//Grundstellungsfahrt/Automatik-Reset
+
+//übergeordnete Überwachungen
+IF l_fb_FxCmdToAutoCycle.o_b_TrgReset THEN
+	l_i_State:=1000; //starte Grundstellungsablauf
+END_IF
+IF NOT l_fb_FxCmdToAutoCycle.o_b_ResetActive AND (l_i_State>1000) THEN
+	l_i_State:=0; // Schrittkette zurücksetzen
+END_IF
+l_b_ResetWait := FALSE;
+
+//----------------------------------------------------------
+//ST-Schrittkette für Grundstellungsablauf
+l_b_GoToNextState:=FALSE;
+CASE l_i_State OF 
+	//------------------------------------------------------
+	0: //Grundstellung->nothing to do...	
+	
+	//------------------------------------------------------
+	1000: //Resetstart erkannt
+		//init...
+		o_stc_StatusPar.b_InitialPosition:=FALSE; //Reset aktiv
+		l_b_ResetWait := TRUE;
+		// Warten bis Blum die Varialbe bearbeitet hat 
+		l_b_GoToNextState:= l_b_ResetOk;
+ 
+	1001: //Grundstellung
+		l_i_State:= 1099;
+
+	//------------------------------------------------------
+	1099: //Reset-End - warten, bis Schrittkette zurückgesetzt wird
+		o_stc_StatusPar.b_InitialPosition:=TRUE; 
+		
+END_CASE
+IF l_b_GoToNextState THEN
+	l_i_State:=l_i_State+1;
+END_IF
+l_b_GoToNextState:=FALSE;]]></ST>
+      </Implementation>
+    </Action>
+    <Method Name="M_InDefinition" Id="{d4d722a5-137a-4041-b41d-c18c5a9fcc23}" FolderPath="_Protected\">
+      <Declaration><![CDATA[METHOD M_InDefinition : BOOL]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Phsikalische Inputs auf ValidRef prüfen
+// HOZ Formatverstellung Groß
+l_fb_HozFormatGross(
+	i_ref_b_Signal			:= i_ref_b_HozFormatInPosGross,
+	i_t_DebounceTime		:= ip_t_DeCylInPos,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK, 
+	o_b_Signal				=> );
+
+// HOZ Formatverstellung Klein
+l_fb_HozFormatKlein(
+	i_ref_b_Signal			:= i_ref_b_HozFormatInPosKlein, 
+	i_t_DebounceTime		:= ip_t_DeCylInPos,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK, 
+	o_b_Signal				=> );
+	
+// Stopper oben
+l_fb_VtkStopperAuf(
+	i_ref_b_Signal			:= i_ref_b_VtkStopperInPosOben, 
+	i_t_DebounceTime		:= ip_t_DeCylInPos,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+
+// Stopper unten
+l_fb_VtkStopperAb(
+	i_ref_b_Signal			:= i_ref_b_VtkStopperInPosUnten, 
+	i_t_DebounceTime		:= ip_t_DeCylInPos,
+	i_ref_stc_MsgControl 	:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_str_ReplacementBMK	:= i_str_ReplacementBMK);
+	]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_Init" Id="{0e12bb90-1e78-43ee-a863-5ef6229bdd48}">
+      <Declaration><![CDATA[METHOD M_Init : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[M_Init := SUPER^.M_Init(); //Aufruf Basisklasse
+
+//Anmelden der Items für die externe Kommandierung
+M_RegisterForExtCmd(l_fb_Stopper, 1); 				//VTK Anschlaghub (Gebindestopper)
+M_RegisterForExtCmd(l_fb_ServoZustellEh, 2); 	//VTK Servo Zustellung (Gebindeanheber)
+M_RegisterForExtCmd(l_fb_ServoKlemmung, 3);		//HOZ Servo Klemmung  (Gebindeklemmung)
+M_RegisterForExtCmd(l_fb_Formatverstellung, 4); //Formatverstellung
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgErr" Id="{ccee5523-26dc-4e79-bb51-b2f0c274ac5d}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Error Messages beschalten und setzen
+METHOD PROTECTED M_MsgErr : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Error ---
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="M_MsgWarn" Id="{26e08bf7-2b77-4c13-8a58-40326fce4889}" FolderPath="_Protected\">
+      <Declaration><![CDATA[// Warning Messages beschalten und setzen
+METHOD PROTECTED M_MsgWarn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// --- Warnungen ---
+// Produktentnahme quittieren
+//IF NOT l_fb_MessageRemoveProdAck.P_IsSetUp
+//THEN
+//	l_fb_MessageRemoveProdAck.M_SetupWarn(
+//		i_di_MsgNo				:= 533,
+//		i_str_Text				:= 'Produktentnahme quittieren',
+//		i_t_DelayOn				:= T#0MS,
+//		i_t_DelayOff			:= T#0MS,
+//		i_str_WildCard			:= F_BuildWcString(
+//									i_str_Wildcard1	:= l_str_BMKSensor1,
+//									i_str_Wildcard2	:= l_str_BMKSensor2,
+//									i_str_Wildcard3	:= '',
+//									i_str_Wildcard4	:= '',
+//									i_str_Wildcard5	:= '',
+//									i_str_Wildcard6	:= '',
+//									i_str_Wildcard7	:= '',
+//									i_str_Wildcard8	:= ''),
+//		i_e_SignalMode			:= E_FxCompMsgSignalMode.None,
+//		i_ref_stc_MsgControl	:= o_stc_MessageControl);
+//END_IF
+//
+//l_fb_MessageRemoveProdAck(	i_b_Activate := l_b_OpModeValid AND l_b_WaitForQuitt);
+;]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="GftServoStapelstation">
+      <LineId Id="3" Count="11" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.A_General">
+      <LineId Id="2" Count="19" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.A_Init">
+      <LineId Id="2" Count="10" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.A_ItemFormat">
+      <LineId Id="2" Count="50" />
+      <LineId Id="54" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.A_ItemKlemmung">
+      <LineId Id="2" Count="46" />
+      <LineId Id="67" Count="1" />
+      <LineId Id="49" Count="17" />
+      <LineId Id="69" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.A_ItemStopper">
+      <LineId Id="2" Count="50" />
+      <LineId Id="54" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.A_ItemZustellEh">
+      <LineId Id="2" Count="46" />
+      <LineId Id="67" Count="1" />
+      <LineId Id="49" Count="17" />
+      <LineId Id="69" Count="0" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.A_SFC_Reset">
+      <LineId Id="2" Count="37" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.M_InDefinition">
+      <LineId Id="3" Count="33" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.M_Init">
+      <LineId Id="3" Count="6" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.M_MsgErr">
+      <LineId Id="3" Count="0" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="GftServoStapelstation.M_MsgWarn">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -237,14 +237,7 @@ VAR
 	l_stc_ItemInfLift		: stc_FxCompItemInfo;	// Item Info Hub Zylinder/Motor
 	{attribute 'OPC.UA.DA' := '1'}
 	l_stc_ItemInfStopper	: stc_FxCompItemInfo;	// Item Info Stopper
-	
-	l_b_Fw1							   :BOOL;			// "Antrieb 1 vorwärts"
-	l_b_Bw1							   :BOOL;			// "Antrieb 1 rückwärts"
-	l_b_Fw2							   :BOOL;			// "Antrieb 2 vorwärts"
-	l_b_Bw2							   :BOOL;			// "Antrieb 2 rückwärts"
-	l_b_FwLift						   :BOOL;			// "Antrieb Lift vorwärts"
-	l_b_BwLift						   :BOOL;			// "Antrieb Lift rückwärts"
-
+		
 END_VAR
 
 VAR CONSTANT
@@ -369,10 +362,6 @@ o_stc_OutTransferPar3.b_MoveEnable:= l_b_PeriEnable AND l_b_ModeAutoActive;
     <Action Name="A_Init" Id="{440be86e-8594-45f0-a8a2-008f1c9b54bc}">
       <Implementation>
         <ST><![CDATA[
-IF i_b_ExtCmdActive THEN 
-	o_stc_StatusPar.b_InitialPosition := TRUE;
-END_IF
-
 l_fb_STonMinTransTime.i_b_Rst := FALSE;
 
 //manuelle Datenmanipulation (1 delete, 2 copy from BW, 3 copy from FW, 4 set DataHandle)
@@ -458,8 +447,8 @@ l_fb_DriveMc1(
 	i_b_AutoActive			:= l_b_AutoActive, 
 	i_b_AutoFW				:= , 
 	i_b_AutoBW				:= , 
-	i_ref_b_Fw				:= l_b_Fw1, 
-	i_ref_b_Bw				:= l_b_Bw1,
+	i_ref_b_Fw				:= , 
+	i_ref_b_Bw				:= ,
 	i_b_DisableFW			:= , 
 	i_b_DisableBW			:= , 
 	i_ref_b_DriveOk			:= l_b_McConveyorDrive1Error, 
@@ -483,8 +472,8 @@ l_fb_DriveMc2(
 	i_b_AutoActive				:= l_b_AutoActive, 
 	i_b_AutoFW					:= , 
 	i_b_AutoBW					:= , 
-	i_ref_b_Fw					:= l_b_Fw2, 
-	i_ref_b_Bw					:= l_b_Bw2,
+	i_ref_b_Fw					:= , 
+	i_ref_b_Bw					:= ,
 	i_b_DisableFW				:= , 
 	i_b_DisableBW				:= , 
 	i_ref_b_DriveOk				:= l_b_McConveyorDrive2Error, 
@@ -498,8 +487,8 @@ l_fb_DriveMc2(
 	io_ref_stc_MessageControl	:= o_stc_MessageControl);
 	
 //Ansteuerung Interroll Multicontrol Antrieb 1
-IF l_b_Fw1 OR l_b_Bw1 THEN
-	IF (l_b_Bw1 AND NOT i_b_ConfigDrive1RotationInvers) OR (l_b_Fw1 AND i_b_ConfigDrive1RotationInvers) THEN
+IF l_fb_DriveMc1.i_ref_b_Fw OR l_fb_DriveMc1.i_ref_b_Bw THEN
+	IF (l_fb_DriveMc1.i_ref_b_Bw AND NOT i_b_ConfigDrive1RotationInvers) OR (l_fb_DriveMc1.i_ref_b_Fw AND i_b_ConfigDrive1RotationInvers) THEN
 		o_si_McConveyorDrive1Speed := INT_TO_SINT(l_i_VelDrive1) * (-1);
 	ELSE
 		o_si_McConveyorDrive1Speed := INT_TO_SINT(l_i_VelDrive1);
@@ -509,8 +498,8 @@ ELSE
 END_IF
 
 //Ansteuerung Interroll Multicontrol Antrieb 2
-IF l_b_Fw2 OR l_b_Bw2 THEN
-	IF (l_b_Bw2 AND NOT i_b_ConfigDrive2RotationInvers) OR (l_b_Fw2 AND i_b_ConfigDrive2RotationInvers) THEN
+IF l_fb_DriveMc2.i_ref_b_Fw OR l_fb_DriveMc2.i_ref_b_Bw THEN
+	IF (l_fb_DriveMc2.i_ref_b_Bw AND NOT i_b_ConfigDrive2RotationInvers) OR (l_fb_DriveMc2.i_ref_b_Fw AND i_b_ConfigDrive2RotationInvers) THEN
 		o_si_McConveyorDrive2Speed := INT_TO_SINT(l_i_VelDrive2) * (-1);
 	ELSE
 		o_si_McConveyorDrive2Speed := INT_TO_SINT(l_i_VelDrive2);
@@ -609,8 +598,6 @@ l_fb_LiftMot(
 	i_b_AutoActive			:= l_b_AutoActive, 
 	i_b_AutoFW				:= , 
 	i_b_AutoBW				:= , 
-	i_ref_b_Fw				:= l_b_FwLift, 
-	i_ref_b_Bw				:= l_b_BwLift,
 	i_b_DisableFW			:= l_fb_TonLiftOut.Q, 
 	i_b_DisableBW			:= l_fb_TonLiftIn.Q,
 	i_ref_b_DriveOk			:= , 
@@ -626,7 +613,7 @@ l_fb_LiftMot(
 //Ansteuerung Interroll Multicontrol
 //gleiche Drehrichtung für auf und ab => schneller und genauer positionieren
 
-IF (l_fb_LiftMot.o_b_MovingFw AND NOT l_fb_TonLiftOut.Q) OR (l_fb_LiftMot.o_b_MovingBw AND NOT l_fb_TonLiftIn.Q) THEN
+IF (l_fb_LiftMot.i_ref_b_Fw AND NOT l_fb_TonLiftOut.Q) OR (l_fb_LiftMot.i_ref_b_Bw AND NOT l_fb_TonLiftIn.Q) THEN
 	o_si_McLiftDriveSpeed := INT_TO_SINT (ip_i_VelLift);
 ELSE
 	o_si_McLiftDriveSpeed := 0;
@@ -1802,7 +1789,7 @@ l_fb_MsgErrConfigFailAlign(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftWeicheMC.A_Init">
-      <LineId Id="2" Count="45" />
+      <LineId Id="48" Count="41" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftWeicheMC.A_InterfaceLogic">
@@ -1810,7 +1797,7 @@ l_fb_MsgErrConfigFailAlign(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftWeicheMC.A_ItemDrive">
-      <LineId Id="2" Count="87" />
+      <LineId Id="90" Count="87" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftWeicheMC.A_ItemHubCyl">
@@ -1819,7 +1806,7 @@ l_fb_MsgErrConfigFailAlign(
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftWeicheMC.A_ItemHubMot">
-      <LineId Id="2" Count="41" />
+      <LineId Id="44" Count="39" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="PftWeicheMC.A_ItemStopper">
