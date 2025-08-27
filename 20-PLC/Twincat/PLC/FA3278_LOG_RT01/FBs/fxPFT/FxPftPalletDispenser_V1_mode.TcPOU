@@ -10,7 +10,43 @@ VAR
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[]]></ST>
+      <ST><![CDATA[// Eingangsreferenzen lesen
+M_InDefinition();
+//----------------------------------------------------------
+// Aktionen
+SUPER^.M_Execute(); //Aufruf Basisklasse
+
+// Message Methoden aufrufen
+M_MsgWarn();
+M_MsgErr();
+
+M_General();
+M_InitData();
+M_ItemLiftDrive();
+M_ItemClampCyl();
+M_TransferMode();
+
+// MoviMot mit direkter EtherCat Anbindung
+IF i_b_ConfigMoviMotEtc
+THEN
+	M_DriveEtc();
+	o_b_DriveMovementTimedOut 	:= l_fb_DriveEtc.o_b_MovementTimedOut;
+	l_stc_ItemInfDrive			:= l_fb_DriveEtc.o_stc_ItemInfo;
+ELSE
+	M_Drive();
+	o_b_DriveMovementTimedOut 	:= l_fb_Drive.o_b_MovementTimedOut;
+	l_stc_ItemInfDrive			:= l_fb_Drive.o_stc_ItemInfo;
+END_IF
+
+IF NOT i_b_ExtCmdActive
+THEN
+	M_SFC_Auto();
+	M_SFC_Reset();
+END_IF
+
+// Ausgangsreferenzen setzen
+M_OutDefinition();
+]]></ST>
     </Implementation>
     <Method Name="M_InDefinition" Id="{b2ebba7a-b8b5-431e-9582-3cce74b04f69}">
       <Declaration><![CDATA[// Methode, um Eingangsvariablen zu prüfen und Bedingungen herzustellen
@@ -191,6 +227,7 @@ l_fb_MotorProtecionSwitchNio(
       </Implementation>
     </Method>
     <LineIds Name="FxPftPalletDispenser_V1_mode">
+      <LineId Id="10" Count="35" />
       <LineId Id="9" Count="0" />
     </LineIds>
     <LineIds Name="FxPftPalletDispenser_V1_mode.M_InDefinition">
