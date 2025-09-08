@@ -108,6 +108,7 @@ VAR
 	l_fb_MsgWrnNH9                         :fxmessage_V1;
 	l_fb_MsgWrnNH10                        :fxmessage_V1;
 	l_fb_MsgErrNotHaltNOK                  :fxmessage_V1;
+	l_fb_MsgErrFuseNok					   :fxmessage_V1;
 	l_fb_MsgErrSpg24V                      :fxmessage_V1;
 	l_fb_MsgErrUSV24V                      :fxmessage_V1;
 	l_fb_MsgErrDruckWartung                :fxmessage_V1;
@@ -138,6 +139,7 @@ VAR
 	l_fb_DruckLogistikOK                 :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Absperrventil, Abschaltung bei Schlüsselschalter Keba auf Hand
 	l_fb_Spg24VIO                        :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Störung 24V Lastüberwachung
 	l_fb_USV24VIO                        :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Störung 24V Lastüberwachung USV
+	
 	l_fb_StoerungKuelgeraet				 :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK Kühlgerät Sammelstörung
 	l_fb_PFT24VIO                        :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Störung 24V Lastüberwachung PFT
 
@@ -148,7 +150,7 @@ VAR
 	l_fb_GFTRfkEsIO                   	 :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Störung Rückführkreis ES IO	 
 
 	l_fb_AlleSicherungIO_AnlageStop      :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Sicherung I.O Anlagenrelevante 
-	l_fb_Sicherungen                     :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Sicherungen I.O
+	l_fb_SicherungenIO_Warnung           :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Sicherungen I.O
 	l_fb_NHTaster1                       :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Nothalt-Taster gedrückt ([Zelle],[Position])
 	l_fb_NHTaster2                       :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Nothalt-Taster gedrückt ([Zelle],[Position])
 	l_fb_NHTaster3                       :FxIWithBmkAndObservation_V1;		//Zustandsüberwachung mit Meldungsausgabe inkl. BMK	Nothalt-Taster gedrückt ([Zelle],[Position])
@@ -1872,9 +1874,20 @@ l_fb_USV24VIO(
 	//i_t_TimeOut			:= T#2S,
 	);
 	
-	
-
-	]]></ST>
+// Störung Sicherung Anlagestop Ausgelöst
+l_fb_AlleSicherungIO_AnlageStop(
+	i_di_MessageNr			:= 5036,
+	i_ref_b_Signal			:= i_ref_b_SicherungenIO_AnlageStop,
+	io_stc_MsgControl		:= o_stc_MessageControl,
+	i_b_ShowErrorMessages 	:= NOT i_b_PCSimumode,
+	//Optionale Parameter
+	//i_e_MessageType		:= e_MessageType.e_Error,
+	//i_b_RequestReset		:= FALSE,
+	//i_b_AckInHandMode		:= FALSE,
+	//i_di_MessageNr		:= lc_di_MessageNr,
+	//i_t_TimeOut			:= T#2S,
+	);
+]]></ST>
       </Implementation>
     </Method>
     <Method Name="M_MsgInfo" Id="{a34981b3-93f5-44db-b9c5-49993a66e88c}" FolderPath="_Protected\">
@@ -1916,6 +1929,21 @@ METHOD PROTECTED M_MsgWarn : BOOL
 l_fb_StoerungKuelgeraet(
 	i_di_MessageNr			:= 1002,
 	i_ref_b_Signal			:= i_ref_b_StoerungKuelgeraet,
+	io_stc_MsgControl		:= o_stc_MessageControl,
+	i_b_SignalNegation		:= FALSE,
+	i_b_ShowErrorMessages 	:= NOT i_b_PCSimumode,
+	//Optionale Parameter
+	i_e_MessageType		:= e_FxMessageType.e_Warning,
+	//i_b_RequestReset		:= FALSE,
+	//i_b_AckInHandMode		:= FALSE,
+	//i_di_MessageNr		:= lc_di_MessageNr,
+	//i_t_TimeOut			:= T#2S,
+	);
+
+//Warnung Sicherung ausgelöst
+l_fb_StoerungKuelgeraet(
+	i_di_MessageNr			:= 5036,
+	i_ref_b_Signal			:= i_ref_b_SicherungenIO_Meldung,
 	io_stc_MsgControl		:= o_stc_MessageControl,
 	i_b_SignalNegation		:= FALSE,
 	i_b_ShowErrorMessages 	:= NOT i_b_PCSimumode,
@@ -2096,7 +2124,10 @@ l_fb_NHTaster10(
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="CellManagement.M_MsgErr">
-      <LineId Id="3" Count="139" />
+      <LineId Id="3" Count="136" />
+      <LineId Id="144" Count="0" />
+      <LineId Id="146" Count="11" />
+      <LineId Id="145" Count="0" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="CellManagement.M_MsgInfo">
@@ -2104,7 +2135,12 @@ l_fb_NHTaster10(
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="CellManagement.M_MsgWarn">
-      <LineId Id="3" Count="165" />
+      <LineId Id="3" Count="14" />
+      <LineId Id="185" Count="0" />
+      <LineId Id="171" Count="0" />
+      <LineId Id="173" Count="11" />
+      <LineId Id="172" Count="0" />
+      <LineId Id="18" Count="150" />
       <LineId Id="2" Count="0" />
     </LineIds>
   </POU>
