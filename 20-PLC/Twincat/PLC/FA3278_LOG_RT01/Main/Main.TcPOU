@@ -7,9 +7,10 @@ VAR
 	 l_udi_OnlineChangeCntLast                                   :UDINT :=4294967295;
 	 l_b_FirstCycle                                              :BOOL := TRUE;
 	 l_i_FirstCycleCount                                         :INT;
-	 l_GetCurTaskIdx                                             :GETCURTASKINDEX;
 	 l_i_InitFinished                                            :INT;
 	 l_b_TestVar :BOOL;
+	 
+	 l_fb_GetSystemInfo											 :FxGetSystemInfo_V1;					
 
 END_VAR
 ]]></Declaration>
@@ -23,7 +24,15 @@ IF _AppInfo.OnlineChangeCnt <> l_udi_OnlineChangeCntLast THEN
 	l_b_FirstCycle:=TRUE;
 	l_udi_OnlineChangeCntLast:=_AppInfo.OnlineChangeCnt;
 	l_i_InitFinished := 0;// Init-Zähler auf 0 setzen
-END_IF 
+END_IF
+
+// Systeminfos holen
+l_fb_GetSystemInfo(	i_b_Ack					:= gvSYS.g_b_UiSysMsgConfirm,
+
+					o_stc_PlcAppSystemInfo	=> gvSYS.g_SysAppInfo,
+
+					o_stc_PlcTaskSystemInfo	=> gvSYS.g_SysTaskInfo);
+ 
 
 //----------------------------------------------------------
 //Initialisierung der Baugruppen-Funktionsgruppen-Zuordnung
@@ -219,9 +228,6 @@ END_CASE
 //Aufbereitung System- und Taskinfos 
 gvSYS.g_b_PlcmodeRun:=TRUE; 
 gvSYS.g_b_PlcmodeStop:=FALSE;
-gvSYS.g_SysAppInfo:=_AppInfo;
-l_GetCurTaskIdx();
-gvSYS.g_SysTaskInfo:=_TaskInfo[l_GetCurTaskIdx.index];
 
 //Globaler Zeitstempel für GML Schrittschaltwerk 
 _TimeStamp := gvSYS.g_fb_TcSystemManagement.l_fb_Time.systemTime;
@@ -333,9 +339,14 @@ p_Komm_M61();
     </Implementation>
     <LineIds Name="Main">
       <LineId Id="328" Count="1" />
-      <LineId Id="3" Count="57" />
+      <LineId Id="3" Count="7" />
+      <LineId Id="342" Count="1" />
+      <LineId Id="345" Count="4" />
+      <LineId Id="341" Count="0" />
+      <LineId Id="11" Count="49" />
       <LineId Id="62" Count="15" />
-      <LineId Id="79" Count="238" />
+      <LineId Id="79" Count="128" />
+      <LineId Id="211" Count="106" />
       <LineId Id="2" Count="0" />
     </LineIds>
   </POU>
