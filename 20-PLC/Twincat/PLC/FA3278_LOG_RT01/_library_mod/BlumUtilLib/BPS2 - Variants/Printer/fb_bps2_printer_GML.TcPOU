@@ -115,14 +115,14 @@ END_IF
       <Implementation>
         <ST><![CDATA[(* a_mainSequence *)
 
-FOR l_usi_iterCntMainSequence := 1 TO lc_usi_maxNbOfIterMainSequence DO
+FOR l_usi_iterCntMainSequence := 1 TO lc_usi_maxNbOfIterMainSequence DO l_b_loopCycleMainSequence := FALSE;
 
 	CASE l_stepCounterMainSequence OF
 	
 		(* Warte auf execute (GML aktiv) *)
 		sc_waitForExecute:
 		
-			IF io_Gml_DataSet.Aktiv THEN
+			IF io_Gml_DataSet.Aktiv AND NOT io_Gml_DataSet.Reset THEN
 				l_stepCounterMainSequence := l_stepCounterMainSequence + 1;
 				l_b_loopCycleMainSequence := TRUE;
 			END_IF
@@ -213,11 +213,10 @@ FOR l_usi_iterCntMainSequence := 1 TO lc_usi_maxNbOfIterMainSequence DO
 						(* _b_manipulate	:= TRUE; *) (* TC2/3 !!! *)						
 					END_IF
 				END_IF
-			ELSE
-				(* Es wurde während der Ausführung ein Reset der Zeichnung gemacht. In dem Fall die Rückmeldung der Ausführung verwerfen und neu anfangen *)
-				l_stepCounterMainSequence := sc_waitForExecute;
-				l_b_gmlResetDuringExecution := FALSE;				
 			END_IF
+			(* Es wurde während der Ausführung ein Reset der Zeichnung gemacht. In dem Fall die Rückmeldung der Ausführung verwerfen und neu anfangen *)
+			l_stepCounterMainSequence := sc_waitForExecute;
+			l_b_gmlResetDuringExecution := FALSE;	
 			
 			
 		(* Fehler bei der Ausführung der Funktion *)
@@ -237,8 +236,13 @@ FOR l_usi_iterCntMainSequence := 1 TO lc_usi_maxNbOfIterMainSequence DO
 						Es wurde auch bereits ein Fehler durch den unter FB am ZPoint angezeigt und quittiert. Da dies ein Aktionsschritt ist, darf
 						dieser erst verlassen werden, wenn der Befehl erfolgreich ausgeführt wurde. In dem Fall wieder an den Anfang der Schrittkette
 						springen und den Befehl erneut ausführen. *)
-						l_stepCounterMainSequence 		:= sc_waitForExecute;
-						l_b_gmlResetDuringExecution 	:= FALSE;
+						
+						IF NOT l_b_gmlResetDuringExecution THEN
+							l_stepCounterMainSequence := sc_executeFunction;
+						ELSE
+							l_stepCounterMainSequence := sc_waitForExecute;
+							l_b_gmlResetDuringExecution := FALSE;
+						END_IF
 				
 				ELSIF io_Gml_DataSet.Steptype = 1 (* Verzweigungsschritt *) THEN
 					(* Aufruf in einem Verzweigerschritt. Den Fehler an die Fehler Variablen übergeben und den Schritt mit Jump verlassen. *)
@@ -257,21 +261,32 @@ FOR l_usi_iterCntMainSequence := 1 TO lc_usi_maxNbOfIterMainSequence DO
 							io_Gml_DataSet.Ready := TRUE;
 							(* _b_manipulate	:= TRUE; *) (* TC2/3 !!! *)						
 						END_IF
-					ELSE
-						(* Es wurde während der Ausführung ein Reset der Zeichnung gemacht. In dem Fall die Rückmeldung der Ausführung verwerfen und neu anfangen *)
-						l_stepCounterMainSequence := sc_waitForExecute;
-						l_b_gmlResetDuringExecution := FALSE;	
-					END_IF				
+					END_IF	
 					
-				END_IF
-				
+					l_stepCounterMainSequence := sc_waitForExecute;
+					l_b_gmlResetDuringExecution := FALSE;			
+		
+				END_IF			
+	
 			END_IF
 			
 	END_CASE
+	
+	IF NOT l_b_loopCycleMainSequence THEN
+		EXIT;
+	END_IF
 	
 END_FOR
 ]]></ST>
       </Implementation>
     </Action>
+    <LineIds Name="fb_bps2_printer_GML">
+      <LineId Id="3" Count="29" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_bps2_printer_GML.a_mainSequence">
+      <LineId Id="2" Count="163" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
   </POU>
 </TcPlcObject>
