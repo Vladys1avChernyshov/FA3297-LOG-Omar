@@ -18,6 +18,7 @@ VAR
 	 l_str_ManuellProcessNumber									:STRING(25) := '0030200';	(* Prozessnummer (123456) *)
 	 l_i_CounterGftLinks										:INT;
 	 l_i_CounterGftRechts										:INT;
+	 l_fb_RTrigNewOrder 										 :R_TRIG;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -921,13 +922,18 @@ ELSE
 	p_APP_grApplication.l_str_BlumProcessNumber	:= p_KommBlum.l_str_BlumProcessNumber;	
 	p_APP_grApplication.l_str_BlumTypeNumber	:= p_KommBlum.l_str_BlumTypeNumber;	
 	
-	//Palettentyp erst übernehmen wenn neuer Auftrag in ZPoint geladen ist
-	IF (M60_InitInfo.Orders[1].str_OrderNumber = p_APP_grApplication.l_str_BlumOrderNumber) THEN
+		//Palettentyp erst übernehmen wenn neuer Auftrag in ZPoint geladen ist
+	l_fb_RTrigNewOrder(CLK := 	(M60_InitInfo.Orders[1].str_OrderNumber = p_APP_grApplication.l_str_BlumOrderNumber) AND
+								(M60_InitInfo.Orders[1].str_OrderNumber <> '') AND
+								(p_APP_grApplication.l_str_BlumOrderNumber <> ''));
+	IF l_fb_RTrigNewOrder.Q THEN
 		IF _interface_IL43G_to_FPT.str_THM = 'PE1' THEN
 			p_APP_grApplication.l_i_Palettentyp 		:= 101;
 		ELSIF _interface_IL43G_to_FPT.str_THM = 'PK1' THEN
 			p_APP_grApplication.l_i_Palettentyp 		:= 99;		
 		END_IF
+		//Palettentyp auf HMI übernehmen
+		M60_HMI.Order.i_Palettentyp_manuell := p_APP_grApplication.l_i_Palettentyp;
 	END_IF
 
 	M60_HMI.Order.str_Ordernumber	:= p_KommBlum.l_str_BlumOrderNumber;
@@ -961,7 +967,10 @@ l_fb_PowerManagementClient(	ShutdownPlc := l_b_ShutdownPlc,
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="p_APP_grApplication.a_OrderManagement">
-      <LineId Id="2" Count="35" />
+      <LineId Id="2" Count="10" />
+      <LineId Id="40" Count="11" />
+      <LineId Id="39" Count="0" />
+      <LineId Id="21" Count="16" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="p_APP_grApplication.a_PowerManagementClient">
