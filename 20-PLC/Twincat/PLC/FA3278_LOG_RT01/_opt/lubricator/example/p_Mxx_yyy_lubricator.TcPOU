@@ -1,0 +1,78 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="p_Mxx_yyy_lubricator" Id="{fe9f9404-9760-4c1c-8197-d2a9649ce486}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM p_Mxx_yyy_lubricator
+VAR
+(*
+short description	:	parametrize "fb_lubricator"
+version No.			:	1.00
+adaption No. 		:	1.00 <= for version control of the system dependent adjustments
+date					:	2024-09-19
+programmer			:	Zehetner Markus
+
+(c) STIWA, 2005
+
+changes to version		:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+*)
+
+//	CALL p_task_C_user_customer_ix !
+
+l_fb_lubricator	:	fb_lubricator := (
+		i_str_mmi				:= 					'+xx.xxx',?
+		i_by_existing_pumps	:= 					2#00001111,? (* existierende Pumpenausgänge 2.2 - 2.1 - 1.2 - 1.1 *)
+																			(* define here the configuration of the lubricator pump outputs
+																				BitX = 0 = deactivated/not existing
+																				BitX = 1 = activated/existing
+	
+																				Bit0 = Pump 1, Output 1 = A1.1
+																				Bit1 = Pump 1, Output 2 = A1.2
+																				Bit2 = Pump 2, Output 1 = A2.1
+																				Bit3 = Pump 2, Output 2 = A2.2 *)
+																				
+		i_i_axis_type :=								2				(* the number of charges depend on the axis type:
+																				1: IMR 	= 2500+
+																				2: ALSH 	= 1900 max!
+																			
+																				Reason:
+																				The lubricate pressure in an ALSH type can rise up to 70bar.
+																				Over time the lubricate components start to seperate from each other.
+																				==> Critical loss of lubricating properties after 1900 charges! *)
+	);
+
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+l_fb_lubricator(
+	
+	i_b_signal_from_lubricator					:= _b_x_pxxx_sB1_t_TEH_xxx_Schmierstoffgeber_Status,
+	i_b_energy_existing							:=	TRUE,	(* ABF Spannungsversorgung von Schmierstoffgeber *)
+	i_udi_pulse_interval_lubricate_A1		:=	p_machineparameter_ix.FromZpointWithSave.Schmierstoffgeber.udi_interval_to_lubricate_A1,
+	i_udi_pulse_interval_lubricate_A2		:=	p_machineparameter_ix.FromZpointWithSave.Schmierstoffgeber.udi_interval_to_lubricate_A2,
+	i_udi_number_of_lubricate_impuls_A1		:=	p_machineparameter_ix.FromZpointWithSave.Schmierstoffgeber.udi_number_of_lubricate_per_interval_A1,
+	i_udi_number_of_lubricate_impuls_A2		:=	p_machineparameter_ix.FromZpointWithSave.Schmierstoffgeber.udi_number_of_lubricate_per_interval_A2,
+	i_b_switch_on									:= p_machineparameter_ix.FromZpoint.Schmierstoffgeber.b_lubricator_on,
+	i_b_manual_selection_only_A1				:= p_machineparameter_ix.FromZpoint.Schmierstoffgeber.b_manual_selection_only_A1,
+	i_b_manual_selection_only_A2				:=	p_machineparameter_ix.FromZpoint.Schmierstoffgeber.b_manual_selection_only_A2,
+	i_b_reset_counter								:= p_machineparameter_ix.FromZpoint.Schmierstoffgeber.b_quit_lubricator,
+	
+	io_b_signal_cnt_from_modul					:= _b_ix_signal_cnt_from_modul,
+	io_b_start_lubricate_manual				:= p_machineparameter_ix.FromZpoint.Schmierstoffgeber.b_manual_lubricate,
+	io_b_start_bleeding_manual					:= p_machineparameter_ix.FromZpoint.Schmierstoffgeber.b_manual_bleeding,
+	
+	o_b_switch_on									=> _b_x_pxxx_sA1_t_TEH_xxx_Schmierstoffgeber_24V_ein,
+	o_b_signal_to_lubricator					=> _b_x_pxxx_sA2_t_TEH_xxx_Schmierstoffgeber_Control,
+	o_udi_pulse_since_last_interval_A1		=> p_machineparameter_ix.ToZpoint.Schmierstoffgeber.udi_lubricator_numberOfPulseSinceInterval_A1,
+	o_udi_pulse_since_last_interval_A2		=> p_machineparameter_ix.ToZpoint.Schmierstoffgeber.udi_lubricator_numberOfPulseSinceInterval_A2
+);
+]]></ST>
+    </Implementation>
+    <LineIds Name="p_Mxx_yyy_lubricator">
+      <LineId Id="3" Count="22" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

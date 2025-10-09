@@ -1,0 +1,769 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.3">
+  <POU Name="fb_lubricator" Id="{04be9c3e-7f58-428c-b43c-cfd00785c800}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK fb_lubricator
+(*
+short description	:	lubricator
+versionNo.			:	3.00
+adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
+date					:	2014-02-12
+programmer			:	Hofer Stefan
+
+(c) BLUM, 2014
+
+changes to version		:	1.00 		on <2014-04-28> by <ghp>:  - add modul_counter and optimize some funktions
+changes to version		:	1.01 		on <2015-03-11> by <mata>: - add l_udi_number_of_lubricate_impuls (neccesary if pump has 4 outputs)
+																		 <hofs>: - add i_b_energy_existing to hide error message (flexible cell)
+																		 <BucA>: - only lubricate if i_udi_pulse_intervall_lubricate > 0
+changes to version		:	1.02 		on <2015-05-10> by <fled>: - add i_i_axis_type and l_i_ALSH_max_lubrication to distinguish between an IMR and ALSH axis
+																					- changed configuration in a_define_pump
+																					- new/adapted l_i_sc-steps in "main"(step 30 to 100) --> optimization
+																					- german description added
+changes to version		:	1.03 		on <2015-10-01> by <fled>: - new/adapted l_i_sc-steps in "main"(step 600 to 730) --> left/right bleeding
+changes to version		:	1.04 		on <2015-10-15> by <fled>: - description added
+changes to version		:	1.05 		on <2016-05-20> by <fled>: - o_udi_pulse_since_last_intervall get it´s value from the persistent variable lp_udi_pulse_since_last_intervall
+changes to version		:	1.06 		on <2017-10-02> by <fled>: - lp_udi_pulse_since_last_intervall and o_udi_pulse_since_last_intervall are now set to zero regardless of automatic or manuel request (step 100, 630, 730)
+																					  l_i_sc counting eleminated, for more transparency (e.g.: l_i_sc := 20 instead of l_i_sc := l_i_sc + 10) (all steps)
+changes to version		:	1.07 		on <2019-01-11> by <fste>: - both outputs A1/A2 now have an own interval
+																					- various smaller optimizations
+changes to version		:	2.00 		on <2020-12-18> by <fste>: - TC3 version
+------------------------------------------------------------------------
+changes to adaptation	:	?.?? 		on <yyyy-mm-dd> by <name>: - ....
+
+#OBFUSCATOR-OFF#
+#Begin-Wiki "fb_lubricator_DE"#
+
+Baustein steuert den Wittenstein Schmierstoffgeber an.
+Anschlussbelegung M12 Stecker:
+Pin1 braun 24V DC 								(o_b_switch_on)
+Pin2 weiss Ansteuersignal Pumpenausgänge 	(o_b_signal_to_lubricator)
+Pin3 blau Masse 
+Pin4 schwarz Rückmeldesignal (Status) 		(i_b_signal_from_lubricator)
+
+Funktion:
+Der Wittenstein Schmierstoffgeber LUC+400 wird über den Pin2 angesteuert.
+Pumpe mit einem Schmierausgang
+Dosierbetrieb:
+2sec high - 15sec low --> Pumpe dosiert einmalig 0,15cm³ aus
+Entlüften:
+12sec high - 15sec low --> Pumpe dosiert 20 x 0,15cm³ aus. Dies dauert 240sec
+
+Pumpe mit vier Schmierausgängen
+Dosierbetrieb: (Pumpenausgänge können nicht frei ausgewählt werden)
+2sec high - 15sec low --> Pumpe dosiert einmalig 0,15cm³ auf Ausgang 1.1 aus
+2sec high - 15sec low --> Pumpe dosiert einmalig 0,15cm³ auf Ausgang 1.2 aus
+5sec high - 15sec low --> Pumpe dosiert einmalig 0,15cm³ auf Ausgang 2.1 aus
+5sec high - 15sec low --> Pumpe dosiert einmalig 0,15cm³ auf Ausgang 2.2 aus
+Entlüften:
+Pumpe mit vier Schmierausgängen
+12sec high - 15sec low --> Pumpe dosiert pro Ausgang 10 x 0,15cm³ aus. Dies dauert 500sec
+
+Rückmeldesignal auf Pin4 hat Mehrfachfunktion
+Nach Anlegen der 24V DC Versorgungsspannung auf Pin1, schaltet bei fehlerfreiem Zustand der Pumpe der Ausgang auf log.1.
+Dreht die Pumpe geht der Pumpenausgang auf log.0.
+Ist die Pumpe leer (Magnet auf der Kartusche schaltet Reedkontakt auf Sockelboden) beginnt die Pumpe ein 0,5Hz Signal zu senden.
+Wird keine Karutsche aufgesetzt erkennt dies die Pumpe nicht.
+Weiters wird nach erkennen Pumpe leer (0,5Hz Signal), keine Befehle von der Pumpe mehr angenommen. --> Pumpe dreht sich nicht mehr
+Das 0,5Hz Signal wird vom Baustein erkannt und eine Fehlermeldung ausgegeben. Jedoch erfolgt nach Definition kein Anlagenstillstand.
+
+Vorwarnung Behälter leer erfolgt über Zähler und ist daher nicht genau. Löschbar über Varmenü Button.
+
+Schmierstoffgeber im Überblick (verwendete Typen bei Blum):
+
+Der 1-fach Schmierstoffgeber besitzt nur eine Pumpe A1 mit einem Ausgang A1.1, bei dem die restlichen Ausgänge standardmäßig verschlossen sind.
+1x Ausdosiersignal für A1 --> 1x Fett bei A1.1
+2x Ausdosiersignal für A1 --> 2x Fett bei A1.1
+	 ___________________________________
+	|						|						|						
+	|						|						|
+	|		PUMPE A1		|						|
+	|	  		|			|	  					|
+	|		___|			|						|
+	|	  |				|	    	  			|
+	|____|________|___|____|________|___|
+	|	A1.1		A1.2	|	A2.1		A2.2	|
+	|	  |		  X	|	  X		  X	|
+		  V		  
+
+
+
+
+Der 4-fach Schmierstoffgeber besteht aus 2 getrennten Pumpen A1 und A2.
+Jede Pumpe besitzt einen mechanischen Schieber der abwechslungsweise den Ausgang X.1 und X.2 bedient.
+1x Ausdosiersignal für A1 --> 1x Fett bei A1.1 oder A1.2 				(...es kann nicht garantiert werden welcher Ausgang als nächstes an der Reihe ist.)
+2x Ausdosiersignal für A1 --> 1x Fett bei A1.1 und 1x Fett bei A1.2	(...in diesem Fall werden beiden Ausgänge nach einander ausdosiert.)
+	 ___________________________________										 ___________________________________
+	|						|						|										|						|						|						
+	|						|						|										|						|						|
+	|		PUMPE A1		|		PUMPE A2		|										|		PUMPE A1		|		PUMPE A2		|
+	|	  Schieber 1	|	  Schieber 2	|		1x A1 ausdosieren			|	  Schieber 1	|	  Schieber 2	|
+	|		___||			|		___||			|		================>			|		   ||___		|		___||			|
+	|	  |   OR	  |	|	  |   OR	  |	|										|	  |   OR	  |	|	  |   OR	  |	|
+	|____|________|___|____|________|___|										|____|________|___|____|________|___|
+	|	A1.1		A1.2	|	A2.1		A2.2	|										|	A1.1		A1.2	|	A2.1		A2.2	|
+	|	  |		  |	|	  |		  |	|										|	  |		  |	|	  |		  |	|
+		  V		  V		  V		  V												  V		  V		  V		  V
+
+
+
+Es ist möglich nur 2 Ausgänge (A1.1 + A1.2 oder A2.1 + A2.2) einer 4-fach Pumpe zu nutzen, da die Pumpen über entsprechende Schaltsigale direkt ansprechbar sind.
+Es ist nicht möglich 1 Ausgang oder 3 Ausgänge einer 4-fach Pumpe zu nutzen, da die einzelnen Ausgänge nicht dirket auswählbar sind.
+
+Soll mit einem Ausgang einer 4-fach Pumpe nur eine Schmierstelle bedient werden, so müssen trotzdem beide Abgänge angeschlossen und dann auf einen Schlauch zusamengeführt werden.
+Damit die Schmierstoffmenge per Intervall trotzdem korrekt eingestellt werden kann, darf in diesem Fall nur Output 1 ODER Output 2 von Ax auf "existing" gesetzt werden.
+Das Verschließen eines angesteuerten Ausgangs führt zu einem Überdruck und kann den Schmierstoffgeber beschädigen.
+z.B.
+	 __________________
+	|						 |
+	|						 |
+	|		PUMPE A1		 |
+	|	  Schieber 1	 |
+	|		___||			 |
+	|	  |   OR	 	|	 |
+	|____|_________|___|
+	|	A1.1		A1.2	 |
+	|	  |		 	|	 |
+		  |____ ____|	
+		       |
+				 
+
+Kompatibilitätshinweise:	nur TASK C aufrufbar
+
+#End-Wiki "fb_lubricator_DE"#
+#OBFUSCATOR-ON#
+*)
+VAR_INPUT
+	i_str_mmi										:STRING:='MMI';				(* mmi of the pump *)
+
+	i_by_existing_pumps							:BYTE:= 2#00000000;			(* define here the configuration of the lubricator pump outputs
+																							BitX = 0 = deactivated/not existing
+																							BitX = 1 = activated/existing
+
+																							Bit0 = Pump 1, Output 1 = A1.1
+																							Bit1 = Pump 1, Output 2 = A1.2
+																							Bit2 = Pump 2, Output 1 = A2.1
+																							Bit3 = Pump 2, Output 2 = A2.2
+																							*)
+	i_i_axis_type									:INT;								(* the number of charges depend on the axis type:
+																							1: IMR 	= 2500+
+																							2: ALSH 	= 1900 max!
+																							
+																							Reason:
+																							The lubricate pressure in an ALSH type can rise up to 70bar.
+																							Over time the lubricate components start to seperate from each other.
+																							==> Critical loss of lubricating properties after 1900 charges! *)
+	i_b_signal_from_lubricator					:BOOL;							(* signal from lubricator *)
+	i_b_energy_existing							:BOOL;							(* energy existing *)
+	i_udi_pulse_interval_lubricate_A1		:UDINT;							(* interval to lubricate *)
+	i_udi_pulse_interval_lubricate_A2		:UDINT;							(* interval to lubricate *)
+	i_udi_number_of_lubricate_impuls_A1		:UDINT;							(* number of lubricator impulses for A1 *)
+	i_udi_number_of_lubricate_impuls_A2		:UDINT;							(* number of lubricator impulses for A2 *)
+	i_b_switch_on									:BOOL;							(* switch on from ZPOINT *)
+	i_b_manual_selection_only_A1 				:BOOL;							(* manual selection only A1 *)
+	i_b_manual_selection_only_A2 				:BOOL;							(* manual selection only A2 *)
+	i_b_reset_counter								:BOOL;							(* reset counter for lubrications of cartridge *)
+END_VAR
+
+VAR_IN_OUT
+	io_b_signal_cnt_from_modul					:BOOL;							(* modul pulse for counter *)
+	io_b_start_lubricate_manual				:BOOL;							(* request to lubricate manual *)
+	io_b_start_bleeding_manual					:BOOL;							(* request to bleed manual *)
+END_VAR
+
+VAR_OUTPUT
+	o_b_switch_on									:BOOL;							(* switch on *)
+	o_b_signal_to_lubricator					:BOOL;							(* signal to lubricate *)
+	o_udi_pulse_since_last_interval_A1 		:UDINT;							(* Pulse since last interval A1 *)
+	o_udi_pulse_since_last_interval_A2 		:UDINT;							(* Pulse since last interval A2 *)
+END_VAR
+
+VAR
+	l_i_sc											:INT;
+	l_ton_error_time								:TON:=(PT:=t#5s);
+	l_ton_low_time1								:TON:=(PT:=t#15s);
+	l_ton_low_time2								:TON:=(PT:=t#15s);
+	l_ton_switch_off_time						:TON:=(PT:=t#3s);
+	l_ton_high_time1								:TON:=(PT:=t#2s);
+	l_ton_high_time2								:TON:=(PT:=t#5s);
+	l_ton_bleeding_time							:TON:=(PT:=t#12s);
+	l_ton_bleeding_finished						:TON:=(PT:=t#240s);
+	l_b_interval_reached_A1						:BOOL;
+	l_b_interval_reached_A2						:BOOL;
+	l_udi_lubricate_counter_A1					:UDINT;
+	l_udi_lubricate_counter_A2					:UDINT;
+	l_i_bleeding_counter							:INT;
+	l_udi_number_of_lubricate_impuls_A1		:UDINT;
+	l_udi_number_of_lubricate_impuls_A2		:UDINT;
+	l_udi_number_of_bleeding_impuls			:UDINT;
+	l_ui_counter									:UINT;
+	l_ui_counter_old								:UINT;
+	l_udi_difference								:UDINT;
+	l_r_trig											:R_TRIG;
+	l_udi_100msTick								:UDINT;
+	l_b_lubricate_empty							:BOOL;
+
+	l_i_error_1										:INT:=3050;						(* Geber nicht Betriebsbereit *)
+	l_i_error_2										:INT:=3051;						(* Vorwarnung: Kartusche leer *)
+	l_i_error_3										:INT:=3052;						(* Kartusche leer *)
+	l_i_error_4										:INT:=3053;						(* Entlüften links + rechts aktiv *)
+	l_i_error_5										:INT:=3054;						(* Geber am ZPoint deaktiviert *)
+	l_i_error_6										:INT:=3055;						(* Falscher Typ ausgewählt *)
+	l_i_error_7										:INT:=3056;						(* Info: Entlüften links + rechts aktiv *)
+	l_i_error_8										:INT:=3057;						(* Info: Entlüften links aktiv *)
+	l_i_error_9										:INT:=3058;						(* Info: Entlüften rechts aktiv *)
+
+	l_i_number_of_bleeding_outputs			:INT:=20;						(* Schmierstoffgeber "entlüftet" mit Faktor 20 aus. (Fixwert vom Hersteller) *)
+	l_udi_cnt_act_pulse							:UINT;							(* Counter actual pulses *)
+	l_i_ALSH_max_lubrication					:INT:=1900;
+	l_fb_ton_minute								:TON:=(PT:= t#59s900ms);
+	l_i_warning_lubricate_empty				:INT;								(* warning lubricate empty *)
+END_VAR
+
+VAR PERSISTENT
+	lp_i_lubricate_counter						:INT;
+	lp_udi_pulse_since_last_interval_A1	:UDINT;							(* Pulse since last interval for A1 *)
+	lp_udi_pulse_since_last_interval_A2	:UDINT;							(* Pulse since last interval for A2 *)
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* warning lubricate empty *)
+IF i_i_axis_type = 1 THEN								(* Vorwarnung wenn Typ 1 ausgewählt wurde: *)
+	l_i_warning_lubricate_empty := 2500;			(* 2500 = Erfahrungswert; Nach etwa 2550 - 2600 Ausdosierungen ist die Kartusche leer --> daher eine Vorwarnung ab 2500 Ausdosierungen *)
+																(*	Diese Grenze gilt ausschließlich beim Fetten von IMR-Typen = Zahnstangen *)
+																(* Die Kartusche kann und soll bei solch einem Anwendungsfall komplett leer gefahren werden. Vollständig entleert --> Signal vom Geber --> siehe a_error_and_warnings *)
+
+ELSIF i_i_axis_type = 2 THEN							(* Vorwarnung wenn Typ 2 ausgewählt wurde: *)
+	l_i_warning_lubricate_empty := 1880;			(* 1880 = Berechneter Wert/Vorgabe von Wittenstein; Durch den höheren Druck im Fettschlauch/in der Pumpe, muss die Kartusche nach spätestens 1900 Ausdosierungen getauscht werden! *)
+																(*	Diese Grenze gilt beim Fetten von ALSH-Typen = Motoren *)
+ELSE
+	_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepC.i_i_e_mode 			:= error;
+	_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+	_fb_displayErrRepC.i_i_quitMode 			:= withoutQuit;
+	_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_6;		(* Falscher Typ ausgewählt *)
+	_fb_displayErrRepC.i_b_start 				:= TRUE;
+	_fb_displayErrRepC();
+
+	io_b_start_lubricate_manual := FALSE;
+	o_b_signal_to_lubricator := FALSE;
+END_IF
+
+(* lubricator switch off *)
+IF NOT i_b_switch_on OR NOT i_b_energy_existing THEN
+	a_reset();
+END_IF
+
+CASE l_i_sc OF
+
+	00: 	(* lubricator switch on *)
+		IF i_b_switch_on AND i_b_energy_existing THEN
+			o_b_switch_on := TRUE;
+			l_i_sc	:= 10;
+		END_IF
+
+	10:	(* lubricator no error *)
+		l_ton_error_time(IN:=TRUE);
+		IF i_b_signal_from_lubricator THEN
+			l_ton_error_time(IN:=FALSE);
+			l_i_sc	:= 20;
+		ELSIF l_ton_error_time.Q THEN
+			l_i_sc	:= 1000;
+		END_IF
+
+	20:(* request lubricate A1 *)
+		IF l_b_interval_reached_A1 OR
+			(io_b_start_lubricate_manual AND (i_b_manual_selection_only_A1 OR NOT i_b_manual_selection_only_A2)) AND	(* Ausdosier-Ablauf *)
+			(i_b_signal_from_lubricator OR l_b_lubricate_empty) AND
+			(i_by_existing_pumps.0 OR i_by_existing_pumps.1) THEN		(* min. 1 ausgang von A1 aktiv *)
+			a_define_pump();
+			l_i_sc	:= 30;
+
+		(* request lubricate A2 *)
+		ELSIF l_b_interval_reached_A2 OR
+			(io_b_start_lubricate_manual AND (i_b_manual_selection_only_A2 OR NOT i_b_manual_selection_only_A1)) AND	(* Ausdosier-Ablauf *)
+			(i_b_signal_from_lubricator OR l_b_lubricate_empty) AND
+			(i_by_existing_pumps.2 OR i_by_existing_pumps.3) THEN		(* min. 1 ausgang von A2 aktiv *)
+			a_define_pump();
+			l_i_sc	:= 70;
+
+	(* ==================== Anfang Auswahl der Entlüftungsmethode ==================== *)
+		(* 1 oder 4 Ausgänge entlüften --> Nur 1-Fach oder 4-Fach Geber *)
+		ELSIF io_b_start_bleeding_manual AND NOT
+				(i_b_manual_selection_only_A1 XOR i_b_manual_selection_only_A2) AND		(* XNOR --> links + rechts nicht ausgewählt, oder links + rechts ausgewählt *)
+				(i_b_signal_from_lubricator OR l_b_lubricate_empty) AND
+				((i_by_existing_pumps.0 OR i_by_existing_pumps.1) AND (i_by_existing_pumps.2 OR i_by_existing_pumps.3)) THEN (* min. 1 Ausgang je Pumpe aktiv *)
+				a_define_pump();
+				l_i_sc	:= 500;
+
+		(* A1 Ausgänge entlüften *)
+		ELSIF io_b_start_bleeding_manual AND
+				(i_b_manual_selection_only_A1 OR
+				 (NOT i_b_manual_selection_only_A2 AND NOT i_by_existing_pumps.2 AND NOT i_by_existing_pumps.3)) AND	(* A1-Einstellung am ZPoint, oder A2 vollständig deaktiviert *)
+				(i_b_signal_from_lubricator OR l_b_lubricate_empty) AND
+				(i_by_existing_pumps.0 OR i_by_existing_pumps.1) THEN
+				a_define_pump();
+				l_i_sc	:= 600;
+
+		(* A2 Ausgänge entlüften *)
+		ELSIF io_b_start_bleeding_manual AND
+				(i_b_manual_selection_only_A2 OR
+				 (NOT i_b_manual_selection_only_A1 AND NOT i_by_existing_pumps.0 AND NOT i_by_existing_pumps.1)) AND	(* A2-Einstellung am ZPoint, oder A1 vollständig deaktiviert *)
+				(i_b_signal_from_lubricator OR l_b_lubricate_empty) AND
+				(i_by_existing_pumps.2 OR i_by_existing_pumps.3) THEN
+				a_define_pump();
+				l_i_sc	:= 700;
+	(* ==================== Ende Auswahl der Entlüftungsmethode ==================== *)
+
+		ELSE
+			io_b_start_lubricate_manual := FALSE;
+			io_b_start_bleeding_manual := FALSE;
+
+			(* Fehler *)
+			IF NOT i_b_signal_from_lubricator AND NOT l_b_lubricate_empty THEN
+				l_i_sc	:= 1000;
+			END_IF
+		END_IF
+
+	30:	(* number of lubricate impuls finished A1 *)
+		IF l_udi_lubricate_counter_A1 >= l_udi_number_of_lubricate_impuls_A1 THEN
+			l_b_interval_reached_A1 := FALSE;
+			lp_udi_pulse_since_last_interval_A1 := 0; 			(* Reset Pulse since last interval *)
+			l_i_sc	:= 60;		(* erforderliche Anzahl wurde erreicht *)
+		ELSE
+			o_b_signal_to_lubricator := TRUE;
+			l_i_sc	:= 40;		(* erforderliche Anzahl noch nicht erreicht *)
+		END_IF
+
+	40:	(* lubricate high time *)
+		l_ton_high_time1(IN:=TRUE);
+		IF l_ton_high_time1.Q THEN
+			(* high time is up *)
+			l_ton_high_time1(IN:=FALSE);
+			o_b_signal_to_lubricator := FALSE;
+			l_i_sc	:= 50;
+		END_IF
+
+	50:	(* lubricate low time *)
+		l_ton_low_time1(IN:=TRUE);
+		IF l_ton_low_time1.Q THEN
+			(* low time is up *)
+			l_ton_low_time1(IN:=FALSE);
+			l_udi_lubricate_counter_A1 := l_udi_lubricate_counter_A1 + 1;
+			lp_i_lubricate_counter := lp_i_lubricate_counter + 1;
+			l_i_sc	:= 30;
+		END_IF
+
+	60:(* request lubricate A2 *)
+		IF l_b_interval_reached_A2 OR
+			(io_b_start_lubricate_manual AND (i_b_manual_selection_only_A2 OR NOT i_b_manual_selection_only_A1)) AND	(* Ausdosier-Ablauf *)
+			(i_b_signal_from_lubricator OR l_b_lubricate_empty) AND
+			i_by_existing_pumps >= 1 AND i_by_existing_pumps <= 15 THEN		(* Einer/Mehrere der Ausgänge 1 - 4 aktiv *)
+			a_define_pump();
+			l_i_sc	:= 70;
+		ELSE
+			l_i_sc	:= 100;
+		END_IF
+
+	70:	(* number of lubricate impuls finished A2 *)
+		IF l_udi_lubricate_counter_A2 >= l_udi_number_of_lubricate_impuls_A2 THEN
+			l_b_interval_reached_A2 := FALSE;
+			lp_udi_pulse_since_last_interval_A2 := 0; 			(* Reset Pulse since last interval *)
+			l_i_sc	:= 100;		(* erforderliche Anzahl wurde erreicht *)
+		ELSE
+			o_b_signal_to_lubricator := TRUE;
+			l_i_sc	:= 80;		(* erforderliche Anzahl noch nicht erreicht *)
+		END_IF
+
+	80:	(* lubricate high time *)
+		l_ton_high_time2(IN:=TRUE);
+		IF l_ton_high_time2.Q THEN
+			(* high time is up *)
+			l_ton_high_time2(IN:=FALSE);
+			o_b_signal_to_lubricator := FALSE;
+			l_i_sc	:= 90;
+		END_IF
+
+	90:	(* lubricate low time *)
+		l_ton_low_time2(IN:=TRUE);
+		IF l_ton_low_time2.Q THEN
+			(* low time is up *)
+			l_ton_low_time2(IN:=FALSE);
+			l_udi_lubricate_counter_A2 := l_udi_lubricate_counter_A2 + 1;
+			lp_i_lubricate_counter := lp_i_lubricate_counter + 1;
+			l_i_sc	:= 70;
+		END_IF
+
+	100:	(* lubricate finished *)
+		io_b_start_lubricate_manual := FALSE;
+		l_udi_lubricate_counter_A1 := 0;
+		l_udi_lubricate_counter_A2 := 0;
+		l_i_sc	:= 10;
+
+	(*
+	=======================
+	Alle Ausgänge entlüften
+	=======================
+	*)
+	500: 	(* bleeding 12s high signal to start *)
+		l_ton_bleeding_time(IN:=TRUE);
+		IF l_ton_bleeding_time.Q THEN
+			o_b_signal_to_lubricator := FALSE;
+			l_ton_bleeding_time(IN:=FALSE);
+			lp_i_lubricate_counter := lp_i_lubricate_counter + l_i_number_of_bleeding_outputs;
+			l_i_sc	:= 510;
+		ELSE
+			o_b_signal_to_lubricator := TRUE;
+		END_IF
+
+	510: (* bleeding finished *)
+		_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+		_fb_displayErrRepC.i_i_e_mode 			:= error;
+		_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+		_fb_displayErrRepC.i_i_quitMode 			:= withoutQuit;
+		_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_4;
+		_fb_displayErrRepC.i_b_start 				:= TRUE;
+		_fb_displayErrRepC();
+
+		l_ton_bleeding_finished(IN:= TRUE);
+		IF l_ton_bleeding_finished.Q THEN
+			l_ton_bleeding_finished(IN:= FALSE);
+			io_b_start_bleeding_manual := FALSE;
+			l_i_sc	:= 10;
+		END_IF
+
+	(*
+	=========================
+	A1 entlüften/schmieren
+	=========================
+	*)
+	600:	(* bleeding A1 *)
+		IF l_i_bleeding_counter >= l_i_number_of_bleeding_outputs THEN
+			l_i_sc	:= 630;		(* erforderliche Anzahl wurde erreicht *)
+		ELSE
+			o_b_signal_to_lubricator := TRUE;
+			l_i_sc	:= 610;		(* erforderliche Anzahl noch nicht erreicht *)
+		END_IF
+
+	610:	(* lubricate high time *)
+		l_ton_high_time1(IN:=TRUE);
+		IF l_ton_high_time1.Q THEN
+			(* high time is up *)
+			l_ton_high_time1(IN:=FALSE);
+			o_b_signal_to_lubricator := FALSE;
+			l_i_sc	:= 620;
+		END_IF
+
+	620:	(* lubricate low time *)
+		l_ton_low_time1(IN:=TRUE);
+		IF l_ton_low_time1.Q THEN
+			(* low time is up *)
+			l_ton_low_time1(IN:=FALSE);
+			l_i_bleeding_counter := l_i_bleeding_counter + 1;
+			l_i_sc	:= 600;
+		END_IF
+
+	630: (* bleeding finished *)
+		l_i_bleeding_counter := 0;					(* Counter reset *)
+		io_b_start_bleeding_manual := FALSE;
+		l_i_sc	:= 10;
+
+	(*
+	==========================
+	A2 entlüften/schmieren
+	==========================
+	*)
+	700:	(* bleeding A2 *)
+		IF l_i_bleeding_counter >= l_i_number_of_bleeding_outputs THEN
+			l_i_sc	:= 730;		(* erforderliche Anzahl wurde erreicht *)
+		ELSE
+			o_b_signal_to_lubricator := TRUE;
+			l_i_sc	:= 710;		(* erforderliche Anzahl noch nicht erreicht *)
+		END_IF
+
+	710:	(* lubricate high time *)
+		l_ton_high_time2(IN:=TRUE);
+		IF l_ton_high_time2.Q THEN
+			(* high time is up *)
+			l_ton_high_time2(IN:=FALSE);
+			o_b_signal_to_lubricator := FALSE;
+			l_i_sc	:= 720;
+		END_IF
+
+	720:	(* lubricate low time *)
+		l_ton_low_time2(IN:=TRUE);
+		IF l_ton_low_time2.Q THEN
+			(* low time is up *)
+			l_ton_low_time2(IN:=FALSE);
+			l_i_bleeding_counter := l_i_bleeding_counter + 1;
+			l_i_sc	:= 700;
+		END_IF
+
+	730: (* bleeding finished *)
+		l_i_bleeding_counter := 0;					(* Counter reset *)
+		io_b_start_bleeding_manual := FALSE;
+		l_i_sc	:= 10;
+
+	(*
+	======
+	Fehler
+	======
+	*)
+	1000:	(* error *)
+		_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+		_fb_displayErrRepC.i_i_e_mode 			:= error;
+		_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+		_fb_displayErrRepC.i_i_quitMode 			:= quitFromZPointOrModul;
+		_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_1;
+		_fb_displayErrRepC.i_b_start 				:= TRUE;
+		_fb_displayErrRepC();
+
+		io_b_start_lubricate_manual := FALSE;
+		o_b_signal_to_lubricator := FALSE;
+
+		IF _fb_displayErrRepC.o_b_tryToQuit THEN
+			o_b_switch_on := FALSE;
+			o_b_signal_to_lubricator := FALSE;
+			l_i_sc	:= 1010;
+		END_IF
+
+	1010:	(* switch off time *)
+		l_ton_switch_off_time(IN:=TRUE);
+
+		IF l_ton_switch_off_time.Q THEN
+			l_ton_switch_off_time(IN:=FALSE);
+			l_i_sc	:= 0;
+		END_IF
+
+END_CASE
+
+a_counter_modul_pulse();
+a_errors_and_warnings();]]></ST>
+    </Implementation>
+    <Action Name="a_counter_modul_pulse" Id="{5aa40c80-a270-4ee3-a5f6-66260288ac02}">
+      <Implementation>
+        <ST><![CDATA[(* generate count-signal *)
+IF io_b_signal_cnt_from_modul AND 
+	i_b_switch_on 
+THEN
+	IF i_by_existing_pumps.0 OR 
+		i_by_existing_pumps.1 
+	THEN
+		lp_udi_pulse_since_last_interval_A1:= lp_udi_pulse_since_last_interval_A1 + 1;		(* Persistenter Zähler + 1 *)
+	ELSE
+		lp_udi_pulse_since_last_interval_A1:= 0;
+	END_IF
+	IF i_by_existing_pumps.2 OR 
+		i_by_existing_pumps.3 
+	THEN
+		lp_udi_pulse_since_last_interval_A2:= lp_udi_pulse_since_last_interval_A2 + 1;		(* Persistenter Zähler + 1 *)
+	ELSE
+		lp_udi_pulse_since_last_interval_A2:= 0;
+	END_IF
+	io_b_signal_cnt_from_modul := FALSE;
+END_IF
+
+(* Intervall ready A1? *)
+IF lp_udi_pulse_since_last_interval_A1 >= i_udi_pulse_interval_lubricate_A1 AND 
+	i_udi_pulse_interval_lubricate_A1 > 0 
+THEN
+	l_b_interval_reached_A1 := TRUE;
+END_IF
+
+(* Intervall ready A2? *)
+IF lp_udi_pulse_since_last_interval_A2 >= i_udi_pulse_interval_lubricate_A2 AND 
+	i_udi_pulse_interval_lubricate_A2 > 0 
+THEN
+	l_b_interval_reached_A2 := TRUE;
+END_IF
+
+(* Wert des persistenten Zähler auf Ausgang schreiben, dient zur Anzeige am ZPoint *)
+o_udi_pulse_since_last_interval_A1 := lp_udi_pulse_since_last_interval_A1;			
+o_udi_pulse_since_last_interval_A2 := lp_udi_pulse_since_last_interval_A2;
+]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_define_pump" Id="{5f00a614-cdf0-4d34-ae47-36b001bf4ad2}">
+      <Implementation>
+        <ST><![CDATA[(* define time to control the pump 1 *)
+IF i_by_existing_pumps.0 OR 
+	i_by_existing_pumps.1 
+THEN
+	(* pump output 1.1 or 1.2 is existent *)
+	IF i_by_existing_pumps.0 AND 
+		i_by_existing_pumps.1 
+	THEN
+		(* pump output 1.1 and 1.2 are existent *)
+		l_udi_number_of_lubricate_impuls_A1 := 2 * i_udi_number_of_lubricate_impuls_A1;	(* 1 pump with 2 outputs --> 2 impuls = lubricate 1 time per output *)
+	ELSE
+		l_udi_number_of_lubricate_impuls_A1 := i_udi_number_of_lubricate_impuls_A1;		(* 1 pump with 1 output  --> 1 impuls = lubricate 1 time per output *)
+	END_IF
+
+ELSE	(* pump output 1.1 and 1.2 are not existent *)
+	l_udi_number_of_lubricate_impuls_A1 := 0;
+END_IF
+
+
+(* define time to control the pump 2 *)
+IF i_by_existing_pumps.2 OR 
+	i_by_existing_pumps.3
+THEN	
+	(* pump output 2.1 or 2.2 is existent *)
+	IF i_by_existing_pumps.2 AND 
+		i_by_existing_pumps.3
+	THEN	
+		(* pump output 1.1 and 1.2 are existent *)
+		l_udi_number_of_lubricate_impuls_A2 := 2 * i_udi_number_of_lubricate_impuls_A2;	(* 1 pump with 2 outputs --> 2 impuls = lubricate 1 time per output *)
+	ELSE
+		l_udi_number_of_lubricate_impuls_A2 := i_udi_number_of_lubricate_impuls_A2;	(* 1 pump with 1 output  --> 1 impuls = lubricate 1 time per output *)
+	END_IF
+
+ELSE	(* pump output 2.1 and 2.2 are not existent *)
+	l_udi_number_of_lubricate_impuls_A2 := 0;
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_errors_and_warnings" Id="{a5efb611-5865-4109-adfa-4c38045160b8}">
+      <Implementation>
+        <ST><![CDATA[(* report warning lubricate empty *)
+IF lp_i_lubricate_counter >= l_i_warning_lubricate_empty THEN
+	_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepC.i_i_e_mode 			:= report;
+	_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+	_fb_displayErrRepC.i_i_quitMode 			:= withoutQuit;
+	_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_2;		(* Vorwarnung: Kartusche leer *)
+	_fb_displayErrRepC.i_b_start 				:= TRUE;
+	_fb_displayErrRepC();
+END_IF
+
+(* reset report lubricate empty *)
+IF i_b_reset_counter THEN
+	lp_i_lubricate_counter := 0;
+END_IF
+
+(* error lubricate empty *)
+l_r_trig(CLK:=i_b_signal_from_lubricator);
+IF l_r_trig.Q THEN
+	l_ui_counter := l_ui_counter + 1;
+END_IF
+
+l_udi_100msTick := l_udi_100msTick + 1;
+
+IF l_udi_100msTick MOD 600 = 0 THEN
+	(* every minute check *)
+	IF l_ui_counter >= l_ui_counter_old THEN
+		l_udi_difference := l_ui_counter - l_ui_counter_old;
+	ELSE
+		l_udi_difference := (65535 - l_ui_counter_old) + l_ui_counter;
+	END_IF
+
+l_ui_counter_old := l_ui_counter;
+l_udi_100msTick := 0;
+
+END_IF
+
+(* error lubricate empty 20 x per second*)
+IF l_udi_difference > 20 OR (i_i_axis_type = 2 AND (lp_i_lubricate_counter >= l_i_ALSH_max_lubrication)) THEN
+	l_b_lubricate_empty := TRUE;
+	o_b_switch_on:= FALSE;
+	o_b_signal_to_lubricator:= FALSE;
+	l_ton_bleeding_time(IN:=FALSE);
+	l_ton_bleeding_finished(IN:=FALSE);
+	_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepC.i_i_e_mode 			:= error;
+	_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+	_fb_displayErrRepC.i_i_quitMode 			:= withoutQuit;
+	_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_3;		(* Kartusche leer *)
+	_fb_displayErrRepC.i_b_start 				:= TRUE;
+	_fb_displayErrRepC();
+ELSE
+	l_b_lubricate_empty := FALSE;
+END_IF
+
+(* error lubricate deactivated *)
+IF NOT i_b_switch_on AND i_b_energy_existing THEN
+	_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepC.i_i_e_mode 			:= report;
+	_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+	_fb_displayErrRepC.i_i_quitMode 			:= withoutQuit;
+	_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_5;		(* Geber am ZPoint deaktiviert *)
+	_fb_displayErrRepC.i_b_start 				:= TRUE;
+	_fb_displayErrRepC();
+END_IF
+
+
+(* Hilfsmeldungen für Entlüftungsvorgang *)
+
+(* error lubricate deactivated *)
+IF  (l_i_sc >= 500 AND l_i_sc <= 510) THEN
+	_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepC.i_i_e_mode 			:= report;
+	_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+	_fb_displayErrRepC.i_i_quitMode 			:= withoutQuit;
+	_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_7;		(* Entlüften links + rechts aktiv *)
+	_fb_displayErrRepC.i_b_start 				:= TRUE;
+	_fb_displayErrRepC();
+END_IF
+
+(* error lubricate deactivated *)
+IF  (l_i_sc >= 600 AND l_i_sc <= 630) THEN
+	_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepC.i_i_e_mode 			:= report;
+	_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+	_fb_displayErrRepC.i_i_quitMode 			:= withoutQuit;
+	_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_8;		(* Entlüften links aktiv *)
+	_fb_displayErrRepC.i_b_start 				:= TRUE;
+	_fb_displayErrRepC();
+END_IF
+
+(* error lubricate deactivated *)
+IF  (l_i_sc >= 700 AND l_i_sc <= 730) THEN
+	_fb_displayErrRepC.i_i_numberOfLines 	:= 1;
+	_fb_displayErrRepC.i_i_e_mode 			:= report;
+	_fb_displayErrRepC.i_str_e_text1			:= i_str_mmi;
+	_fb_displayErrRepC.i_i_quitMode 			:= withoutQuit;
+	_fb_displayErrRepC.i_i_e_errRepType1	:= l_i_error_9;		(* Entlüften rechts aktiv *)
+	_fb_displayErrRepC.i_b_start 				:= TRUE;
+	_fb_displayErrRepC();
+END_IF]]></ST>
+      </Implementation>
+    </Action>
+    <Action Name="a_reset" Id="{07d7fb51-2988-42f9-a37e-8d38ebf46733}">
+      <Implementation>
+        <ST><![CDATA[(* reset *)
+io_b_start_bleeding_manual 	:= FALSE;
+io_b_start_lubricate_manual 	:= FALSE;
+o_b_switch_on						:= FALSE;
+o_b_signal_to_lubricator		:= FALSE;
+l_ton_error_time(IN				:= FALSE);
+l_ton_low_time1(IN				:= FALSE);
+l_ton_low_time2(IN				:= FALSE);
+l_ton_switch_off_time(IN		:= FALSE);
+l_ton_high_time1(IN				:= FALSE);
+l_ton_high_time2(IN				:= FALSE);
+l_ton_bleeding_time(IN			:= FALSE);
+l_ton_bleeding_finished(IN		:= FALSE);
+l_i_sc								:= 0;]]></ST>
+      </Implementation>
+    </Action>
+    <LineIds Name="fb_lubricator">
+      <LineId Id="3" Count="310" />
+      <LineId Id="2" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_lubricator.a_counter_modul_pulse">
+      <LineId Id="2" Count="37" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_lubricator.a_define_pump">
+      <LineId Id="2" Count="34" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_lubricator.a_errors_and_warnings">
+      <LineId Id="2" Count="99" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_lubricator.a_reset">
+      <LineId Id="2" Count="12" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -5,13 +5,15 @@
 FUNCTION_BLOCK fb_OperationModeSelection
 (*
 short description	:	Bildet die Bedienlogik eines Moduls über mehrere Bedienstellen (A-Pulte) ab.
-versionNo.			:	1.11
+versionNo.			:	1.20
 adaptationNo. 		:	1.00 <= for version control of system-dependent adjustments 
 date					:	2025-01-14
 programmer			:	Alge Thomas
 
 (c) Blum, 2025
 
+
+changes to version 		: 1.11 	on <2025-09-30> by <alt>: - A_MsgWrn hinzugefügt
 changes to version 		: 1.01 	on <2025-07-03> by <alt>: - FlexOP A-Pult Anschaltung integriert
 changes to version 		: 1.00 	on <2025-04-17> by <alt>: - Codebereinigung
 changes to version 		: ?.?? 	on <yyyy-mm-dd> by <name>: - ....
@@ -143,6 +145,8 @@ VAR
 	l_fb_TonResetCentralStartReq							:TON:=(pt:=T#3S);	(* Externe Anforderung Automatikbetrieb aktivieren. für 3s speichern um evtl. Schutz quittieren zu können *)
 	l_fb_TonTimeoutResetRequestPending						:TON:=(pt:=T#3S);	(* Resetanforderung ist aktiv. Nach Ablauf der Zeit wird der Status gelöscht. Reset wurd nicht angenommen *)
 
+	l_fb_MessageWrnOperationModeSwitch_AutomaticSelectionVBPult	:FxMessage_V1;	(* Meldung - Automatik nicht angewählt VB Bedienpult *)
+	l_fb_MessageWrnOperationModeSwitch_AutomaticSelectionFlexOp	:FxMessage_V1;	(* Meldung - Automatik nicht angewählt FlexOP *)
 END_VAR                                                         
 VAR CONSTANT                                                    
 	lc_i_ConfigErrorMsgNr									:INT:=31099;
@@ -150,7 +154,13 @@ VAR CONSTANT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[(* GroupState in lesbares Format *)
+      <ST><![CDATA[a_init();
+
+IF NOT __ISVALIDREF(i_ref_fb_GroupManagment)THEN
+	RETURN;
+END_IF
+
+(* GroupState in lesbares Format *)
 l_u_GroupState.by_State := i_ref_fb_GroupManagment.o_by_GroupState;
 
 (* 
@@ -173,6 +183,8 @@ a_groupMangament();
 //GroupState vom GroupManagment erweitern damit der Zustand des APults am FlexOp dargestellt werden kann.
 a_GroupStateFlexOpAPult();
 
+//Warnungen ausgeben
+a_MsgWrn();
 
 IF i_ref_fb_GroupManagment.i_stc_CmdGroup.i_GroupNo <> 0 AND FALSE THEN
 	//Der Eingang "i_stc_CmdGroup" darf nicht angehängt sein. Alle Signale in dieser Struktur werden via Methoden vom GroupManagment über diesen FB bedient (a_groupManagement).	
@@ -582,6 +594,29 @@ _modulInternal[_i_currModuleNumbTaskA].Start_direct 		:= l_b_StartDirect;
 ]]></ST>
       </Implementation>
     </Action>
+    <Action Name="A_MsgWrn" Id="{95ea53ad-cc9c-4944-8507-a1693b78dc86}">
+      <Implementation>
+        <ST><![CDATA[IF  __ISVALIDREF (i_ref_fb_GroupManagment) THEN
+	IF NOT i_b_AutomaticSelection_VB THEN
+		_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1 	:= 30003; //keine Automatikanwahl
+		_fb_displayErrRepA.i_str_e_text1		:= 'STIWA virtual A-Pult:_modulinternal[].AutomaticSelection_VB';
+		_fb_displayErrRepA.i_i_e_mode			:= Error;
+		_fb_displayErrRepA.i_b_start			:= TRUE;
+		_fb_displayErrRepA();
+	END_IF
+	
+	IF NOT l_fb_FlexOpVirtualAPult.o_b_AutomaticSelection THEN
+		_fb_displayErrRepA.i_i_numberOfLines 	:= 1;
+		_fb_displayErrRepA.i_i_e_errRepType1 	:= 30003; //keine Automatikanwahl
+		_fb_displayErrRepA.i_str_e_text1		:= 'FlexOP:...UiSysModeAuto,...UiSysAutoStart';
+		_fb_displayErrRepA.i_i_e_mode			:= Error;
+		_fb_displayErrRepA.i_b_start			:= TRUE;
+		_fb_displayErrRepA();
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Action>
     <Action Name="a_ResetSSW" Id="{62344de3-1e47-4f9f-abe1-39676fd202fa}">
       <Implementation>
         <ST><![CDATA[IF _i_currModuleNumbTaskA = 0 THEN 
@@ -629,7 +664,7 @@ END_CASE]]></ST>
       </Implementation>
     </Action>
     <LineIds Name="fb_OperationModeSelection">
-      <LineId Id="3" Count="36" />
+      <LineId Id="3" Count="44" />
       <LineId Id="2" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_APult_moduleLogic">
@@ -650,6 +685,10 @@ END_CASE]]></ST>
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_modulInternal">
       <LineId Id="2" Count="11" />
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="fb_OperationModeSelection.A_MsgWrn">
+      <LineId Id="2" Count="17" />
       <LineId Id="1" Count="0" />
     </LineIds>
     <LineIds Name="fb_OperationModeSelection.a_ResetSSW">
